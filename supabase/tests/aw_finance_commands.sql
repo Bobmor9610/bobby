@@ -113,4 +113,174 @@ begin
   raise notice 'task5 hardening: ok';
 end;
 $$;
+-- Task 6: company profile, settings, customer accounts, branches, proof files
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); own bigint := (select id from fx where name = 'own');
+  adm bigint := (select id from fx where name = 'adm'); techu bigint := (select id from fx where name = 'techu');
+  res jsonb; res2 jsonb; company bigint; branch bigint; k uuid; au int; ev int; cev int;
+  oid_key text := 'finance/refund_proof/1/' || gen_random_uuid()::text || '/' || repeat('a', 64) || '.pdf';
+begin
+  if public.fin_read_supplier_profile() <> '{"configured": false}'::jsonb then raise exception 'profile must not be seeded'; end if;
+  begin
+    perform public.fin_save_supplier_profile('{"legalNameAr":"x"}', gen_random_uuid(), repeat('c', 64), adm);
+    raise exception 'plain admin saved the company profile';
+  exception when others then if sqlerrm not like '%FIN_OWNER_REQUIRED%' then raise; end if; end;
+  begin
+    perform public.fin_save_supplier_profile('{"legalNameAr":"x"}', gen_random_uuid(), repeat('c', 64), acc);
+    raise exception 'accountant saved the company profile';
+  exception when others then if sqlerrm not like '%FIN_OWNER_REQUIRED%' then raise; end if; end;
+  select count(*) into au from public.audit_logs; select count(*) into ev from public.finance_events;
+  k := gen_random_uuid();
+  res := public.fin_save_supplier_profile(jsonb_build_object(
+    'legalNameAr', 'شركة التركيب المحترف السريع', 'legalNameEn', 'Altarkib Almuharif Alsarie Company',
+    'brandNameAr', 'تركيب برو', 'vatNumber', '313011062100003', 'crNumber', '7050108765',
+    'addressLine', 'حي الغدير، اللؤلؤ', 'city', 'سيهات/القطيف', 'postalCode', '32451',
+    'phone', '+966506112224', 'email', 'customer.service@trkeebpro.com'), k, repeat('d', 64), own);
+  if (res->>'version')::int <> 1 then raise exception 'first profile version %', res; end if;
+  if (select count(*) from public.audit_logs) - au <> 1 or (select count(*) from public.finance_events) - ev <> 1 then
+    raise exception 'profile must write one event and one audit row'; end if;
+  res2 := public.fin_save_supplier_profile('{}', k, repeat('d', 64), own);
+  if res2->>'replayed' <> 'true' or (select count(*) from public.finance_supplier_profiles) <> 1 then raise exception 'profile replay'; end if;
+  begin
+    perform public.fin_save_supplier_profile('{"legalNameAr":"x","bogus":"y"}', gen_random_uuid(), repeat('c', 64), own);
+    raise exception 'unknown key accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_save_supplier_profile('{"legalNameAr":"شركة","legalNameEn":"Co","vatNumber":"123","crNumber":"7050108765","addressLine":"abc","city":"Riyadh"}',
+      gen_random_uuid(), repeat('c', 64), own);
+    raise exception 'bad VAT accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  res := public.fin_save_supplier_profile(jsonb_build_object('legalNameAr', 'شركة التركيب', 'legalNameEn', 'Co 2',
+    'vatNumber', '313011062100003', 'crNumber', '7050108765', 'addressLine', 'abc', 'city', 'Riyadh'), gen_random_uuid(), repeat('d', 64), own);
+  if (res->>'version')::int <> 2 or public.fin_read_supplier_profile()->>'legalNameEn' <> 'Co 2' then raise exception 'second version %', res; end if;
+
+  -- settings
+  begin
+    perform public.fin_save_settings(1, '100.00', 30, gen_random_uuid(), repeat('c', 64), adm);
+    raise exception 'plain admin saved settings';
+  exception when others then if sqlerrm not like '%FIN_OWNER_REQUIRED%' then raise; end if; end;
+  begin
+    perform public.fin_save_settings(2, '100.00', 30, gen_random_uuid(), repeat('c', 64), own);
+    raise exception 'stale settings version accepted';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin
+    perform public.fin_save_settings(null, '100.00', 30, gen_random_uuid(), repeat('c', 64), own);
+    raise exception 'null expected version accepted';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin
+    perform public.fin_save_settings(1, '100.00', 0, gen_random_uuid(), repeat('c', 64), own);
+    raise exception 'zero late minutes accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  res := public.fin_save_settings(1, '2500.00', 45, gen_random_uuid(), repeat('c', 64), own);
+  if (res->>'version')::int <> 2 or public.fin_read_settings()->>'payoutOwnerThreshold' <> '2500.00'
+     or (public.fin_read_settings()->>'lateCollectionMinutes')::int <> 45 then raise exception 'settings %', res; end if;
+
+  -- customer accounts
+  begin
+    perform public.fin_save_customer_account(null, null, '{"kind":"individual","legalName":"x"}', gen_random_uuid(), repeat('e', 64), adm);
+    raise exception 'non accountant saved an account';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  select count(*) into au from public.audit_logs; select count(*) into cev from public.customer_account_events;
+  k := gen_random_uuid();
+  res := public.fin_save_customer_account(null, null, jsonb_build_object(
+    'kind', 'company', 'legalName', '[CHECK] Company A', 'vatStatus', 'registered', 'vatNumber', '300000000000003',
+    'crNumber', '1010101010', 'address', jsonb_build_object('city', 'Riyadh', 'line', 'King Fahd Rd'),
+    'invoiceChannel', 'email', 'invoiceRecipient', 'ap@example.test', 'paymentTermsDays', 30), k, repeat('e', 64), acc);
+  company := (res->>'id')::bigint;
+  insert into fx values ('company', company);
+  if (select count(*) from public.audit_logs) - au <> 1 or (select count(*) from public.customer_account_events) - cev <> 1 then
+    raise exception 'account must write one event and one audit row'; end if;
+  res2 := public.fin_save_customer_account(null, null, '{}', k, repeat('e', 64), acc);
+  if res2->>'replayed' <> 'true' or (res2->>'id')::bigint <> company then raise exception 'account replay'; end if;
+  begin
+    perform public.fin_save_customer_account(null, null, jsonb_build_object(
+      'kind', 'company', 'legalName', '[CHECK] Company A dup', 'vatStatus', 'registered', 'vatNumber', '300000000000003',
+      'crNumber', '1010101010', 'address', jsonb_build_object('city', 'Riyadh')), gen_random_uuid(), repeat('f', 64), acc);
+    raise exception 'duplicate entity accepted';
+  exception when others then if sqlerrm not like '%FIN_CUSTOMER_ACCOUNT_EXISTS%' then raise; end if; end;
+  -- VAT number without a CR is also one entity (nulls not distinct)
+  perform public.fin_save_customer_account(null, null, jsonb_build_object('kind', 'individual', 'legalName', '[CHECK] Person',
+    'vatStatus', 'registered', 'vatNumber', '300000000000013'), gen_random_uuid(), repeat('1', 64), acc);
+  begin
+    perform public.fin_save_customer_account(null, null, jsonb_build_object('kind', 'individual', 'legalName', '[CHECK] Person 2',
+      'vatStatus', 'registered', 'vatNumber', '300000000000013'), gen_random_uuid(), repeat('2', 64), acc);
+    raise exception 'duplicate VAT without CR accepted';
+  exception when others then if sqlerrm not like '%FIN_CUSTOMER_ACCOUNT_EXISTS%' then raise; end if; end;
+  begin
+    perform public.fin_save_customer_account(null, null, '{"kind":"individual","legalName":"x","unknown":1}', gen_random_uuid(), repeat('3', 64), acc);
+    raise exception 'unknown key accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_save_customer_account(null, null, '{"legalName":"No kind"}', gen_random_uuid(), repeat('4', 64), acc);
+    raise exception 'missing kind accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_save_customer_account(company, 1, '{"kind":"individual"}', gen_random_uuid(), repeat('5', 64), acc);
+    raise exception 'kind change accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_save_customer_account(company, 9, '{"phone":"1"}', gen_random_uuid(), repeat('6', 64), acc);
+    raise exception 'stale account version accepted';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  res := public.fin_save_customer_account(company, 1, '{"phone":"0500000001","paymentTermsDays":45}', gen_random_uuid(), repeat('7', 64), acc);
+  if (res->>'version')::int <> 2 or res->>'phone' <> '0500000001' or (res->>'paymentTermsDays')::int <> 45
+     or res->>'legalName' <> '[CHECK] Company A' then raise exception 'account update %', res; end if;
+  if (select count(*) from public.customer_account_events where customer_account_id = company and action = 'updated' and before_state is not null) <> 1 then
+    raise exception 'update event'; end if;
+
+  -- branches
+  res := public.fin_save_customer_branch(company, null, 'Branch Riyadh', '{"city":"Riyadh"}', 'active', gen_random_uuid(), repeat('0', 64), acc);
+  branch := (res->>'id')::bigint;
+  insert into fx values ('branch', branch);
+  if (res->>'version')::int <> 1 then raise exception 'branch version %', res; end if;
+  begin
+    perform public.fin_save_customer_branch(company, null, 'Branch Riyadh', '{}', 'active', gen_random_uuid(), repeat('8', 64), acc);
+    raise exception 'duplicate branch accepted';
+  exception when others then if sqlerrm not like '%FIN_BRANCH_DUPLICATE%' then raise; end if; end;
+  select count(*) into au from public.audit_logs; select count(*) into cev from public.customer_account_events;
+  res := public.fin_save_customer_branch(company, branch, 'Branch Riyadh 2', '{"city":"Jeddah"}', 'inactive', gen_random_uuid(), repeat('9', 64), acc);
+  if (res->>'version')::int <> 2 or res->>'status' <> 'inactive' or res->>'name' <> 'Branch Riyadh 2' then raise exception 'branch update %', res; end if;
+  if (select count(*) from public.audit_logs) - au <> 1 or (select count(*) from public.customer_account_events) - cev <> 1 then
+    raise exception 'branch must write one event and one audit row'; end if;
+  begin
+    perform public.fin_save_customer_branch(company, -1, 'x', '{}', 'active', gen_random_uuid(), repeat('a', 64), acc);
+    raise exception 'missing branch accepted';
+  exception when others then if sqlerrm not like '%FIN_BRANCH_NOT_FOUND%' then raise; end if; end;
+
+  -- proof files
+  select count(*) into au from public.audit_logs; select count(*) into ev from public.finance_events;
+  res := public.fin_attach_file('refund_proof', oid_key, 'proof.pdf', 'application/pdf', 1000, repeat('a', 64), techu);
+  if res->>'replayed' <> 'false' then raise exception 'file attach %', res; end if;
+  if (select count(*) from public.audit_logs) - au <> 1 or (select count(*) from public.finance_events) - ev <> 1 then
+    raise exception 'file must write one event and one audit row'; end if;
+  res2 := public.fin_attach_file('refund_proof', oid_key, 'proof.pdf', 'application/pdf', 1000, repeat('a', 64), techu);
+  if res2->>'replayed' <> 'true' or res2->>'id' <> res->>'id' or (select count(*) from public.finance_events) - ev <> 1 then raise exception 'file replay'; end if;
+  begin
+    perform public.fin_attach_file('refund_proof', oid_key, 'proof.pdf', 'application/pdf', 1000, repeat('b', 64), techu);
+    raise exception 'changed file accepted for same key';
+  exception when others then if sqlerrm not like '%FIN_FILE_EXISTS%' then raise; end if; end;
+  begin
+    perform public.fin_attach_file('bank_proof', 'finance/bank_proof/1/' || gen_random_uuid()::text || '/' || repeat('a', 64) || '.pdf',
+      'p.pdf', 'application/pdf', 1000, repeat('a', 64), techu);
+    raise exception 'technician attached a bank proof';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_attach_file('bank_proof', 'bad key', 'p.pdf', 'application/pdf', 1000, repeat('a', 64), acc);
+    raise exception 'bad object key accepted';
+  exception when others then if sqlerrm not like '%FIN_FILE_INVALID%' then raise; end if; end;
+  perform public.fin_attach_file('bank_proof', 'finance/bank_proof/1/' || gen_random_uuid()::text || '/' || repeat('a', 64) || '.pdf',
+    'p.pdf', 'application/pdf', 1000, repeat('a', 64), acc);
+
+  -- hardening facts: security invoker, empty search_path, service_role only
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+      and p.proname in ('fin_text', 'fin_save_supplier_profile', 'fin_read_supplier_profile', 'fin_save_settings', 'fin_read_settings',
+        'fin_customer_account_json', 'fin_save_customer_account', 'fin_save_customer_branch', 'fin_attach_file')
+      and (p.prosecdef or not coalesce(p.proconfig, '{}') @> array['search_path=""']
+        or has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')
+        or not has_function_privilege('service_role', p.oid, 'execute'))) then
+    raise exception 'task6 function hardening';
+  end if;
+  raise notice 'task6 parties: ok';
+end;
+$$;
 rollback;
