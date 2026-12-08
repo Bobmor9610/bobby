@@ -822,13 +822,16 @@ begin
   -- Fix round 1 checks.
   -- 1. Normalized reference, duplicate ignores purpose but not direction.
   perform public.fin_record_bank_transaction('in', today, '77.00', 'DUP-1', '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('f1a'), acc);
-  if (select bank_reference from public.finance_bank_transactions where amount = 77.00 and value_date = today) <> 'DUP-1' then raise exception 'ref stored normalized'; end if;
-  foreach k_ref in array array['dup-1', ' DUP -1 ', '  d u p-1 '] loop
+  if (select bank_reference from public.finance_bank_transactions where amount = 77.00 and value_date = today) <> 'DUP1' then raise exception 'ref stored normalized'; end if;
+  foreach k_ref in array array['DUP-1', 'DUP 1', 'dup/1', ' d u p-1 '] loop
     begin perform public.fin_record_bank_transaction('in', today, '77.00', k_ref, '', 'customer_receipt', null, null, null, gen_random_uuid(), pg_temp.fp('f1b' || k_ref), acc);
       raise exception 'duplicate accepted %', k_ref;
     exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_EXISTS%' then raise; end if; end;
   end loop;
   perform public.fin_record_bank_transaction('out', today, '77.00', 'DUP-1', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('f1c'), acc);
+  begin perform public.fin_record_bank_transaction('in', today, '78.00', ' -/ ', '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('f1d'), acc);
+    raise exception 'empty normalized reference';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
   -- 2. Direct transfer received_at must fall on the value date (Asia/Riyadh).
   txn := (public.fin_record_bank_transaction('in', today, '115.00', 'F2-1', '', 'customer_receipt', null, null, null, gen_random_uuid(), pg_temp.fp('f2a'), acc)->>'id')::bigint;
   res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),

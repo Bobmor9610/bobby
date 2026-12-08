@@ -77,11 +77,12 @@ begin
     if resolved is null then raise exception 'AW_CONTRACTOR_UNRESOLVED' using errcode = 'PT409'; end if;
     if resolved <> p_contractor_technician_id then raise exception 'FIN_CONTRACTOR_INVALID' using errcode = 'P0001'; end if;
   end if;
-  -- One real transfer is one row: the reference is normalized and the duplicate check ignores purpose
+  -- One real transfer is one row: the reference is normalized (alphanumerics only, upper case) and the duplicate check ignores purpose
   -- (direction stays in it, an incoming and an outgoing transfer may share a reference).
-  ref := upper(regexp_replace(btrim(coalesce(p_bank_reference, '')), '\s+', '', 'g'));
+  ref := upper(regexp_replace(coalesce(p_bank_reference, ''), '[^[:alnum:]]', '', 'g'));
+  if ref = '' then raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   amt := public.aw_parse_money(p_amount);
-  if ref <> '' and p_direction is not null then
+  if p_direction is not null then
     perform pg_advisory_xact_lock(hashtextextended('fin_bank_txn:' || p_direction || ':' || p_value_date::text || ':' || amt::text || ':' || ref, 0));
     if exists (select 1 from public.finance_bank_transactions
                 where direction = p_direction and value_date = p_value_date and amount = amt and bank_reference = ref) then
