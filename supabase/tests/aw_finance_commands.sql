@@ -1861,7 +1861,7 @@ begin
   begin
     perform public.fin_confirm_payout_transfer((b2->>'id')::bigint, (b2->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('pb7'), acc2);
     raise exception 'bank line reused';
-  exception when others then if sqlerrm not like '%FIN_BATCH_TOTAL_MISMATCH%' and sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
+  exception when others then if sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
   -- Cancel a draft batch: payable returns to ready and can be batched again.
   res := public.fin_cancel_payout_batch((b2->>'id')::bigint, (b2->>'version')::int, 'wrong contractor', gen_random_uuid(), pg_temp.fp('pb8'), acc);
   if res->>'status' <> 'canceled' or (select status from public.contractor_payables where id = pw) <> 'ready' then raise exception 'cancel batch %', res; end if;
@@ -1871,6 +1871,16 @@ begin
   exception when others then if sqlerrm not like '%AW_INVALID_STATE%' and sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
   b2 := public.fin_create_payout_batch(tm, array[pw], '[]', gen_random_uuid(), pg_temp.fp('pb10'), acc);
   res := public.fin_cancel_payout_batch((b2->>'id')::bigint, (b2->>'version')::int, 'again', gen_random_uuid(), pg_temp.fp('pb11'), acc);
+  -- A canceled batch cannot be confirmed.
+  begin
+    perform public.fin_confirm_payout_transfer((b2->>'id')::bigint, (res->>'version')::int, pg_temp.payout_out('300.00', 'PO-CXL'), gen_random_uuid(), pg_temp.fp('pb12'), acc2);
+    raise exception 'confirmed a canceled batch';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  -- Unknown receivable in an offset list.
+  begin
+    perform public.fin_create_payout_batch(tm, array[pw], '[{"receivableId":"999999999","amount":"1.00"}]', gen_random_uuid(), pg_temp.fp('pb13'), acc);
+    raise exception 'unknown receivable accepted';
+  exception when others then if sqlerrm not like '%FIN_RECEIVABLE_NOT_FOUND%' then raise; end if; end;
 
   -- R3-6: one line of X canceled after the combined payout -> receivable for X's net share only; Y stays paid.
   res := public.aw_report_execution(x, (select version from public.aw_requests where id = x), jsonb_build_array(jsonb_build_object(
@@ -1880,6 +1890,12 @@ begin
   select * into recv from public.contractor_receivables where request_id = x;
   if recv.amount <> 100.00 or recv.status <> 'open' then raise exception 'R3-6 receivable %', recv; end if;
   if exists (select 1 from public.contractor_receivables where request_id = y) then raise exception 'R3-6 other request untouched'; end if;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('bank_proof', 'finance/bank_proof/1/00000000-0000-4000-8000-000000000001/' || repeat('a', 64) || '.pdf', 'p.pdf', 'application/pdf', 10, repeat('a', 64), acc);
+  begin
+    perform public.fin_record_installation_offset(recv.id, '40.00', 'INST-PAY-2026-12-01', (select max(id) from public.finance_files), gen_random_uuid(), pg_temp.fp('r36c0'), acc);
+    raise exception 'wrong evidence purpose accepted';
+  exception when others then if sqlerrm not like '%FIN_FILE_INVALID%' then raise; end if; end;
   res := public.fin_record_installation_offset(recv.id, '40.00', 'INST-PAY-2026-12-01', null, gen_random_uuid(), pg_temp.fp('r36c'), acc);
   if (select status from public.contractor_receivables where id = recv.id) <> 'partially_offset' or res->>'remaining' <> '60.00' then raise exception 'manual offset %', res; end if;
   begin
@@ -1924,12 +1940,28 @@ begin
   res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37f'), own);
   if res->>'status' <> 'transferred' or (res->>'confirmedByUserId')::bigint <> own then raise exception 'owner confirm %', res; end if;
   if (select status from public.contractor_receivables where id = recv.id) <> 'settled' then raise exception 'R3-7 settled'; end if;
-  -- At or below the threshold a single accountant confirms alone.
+  -- At or below the threshold a lone accountant still cannot confirm its own batch; the owner can.
   perform public.fin_save_settings((public.fin_read_settings()->>'version')::int, '100.00', 45, gen_random_uuid(), pg_temp.fp('r37t'), own);
   x := pg_temp.paid_individual('1'); px := (select id from public.contractor_payables where request_id = x);
   b := public.fin_create_payout_batch(tm, array[px], '[]', gen_random_uuid(), pg_temp.fp('r37u'), acc);
-  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, pg_temp.payout_out('100.00', 'PO-SMALL'), gen_random_uuid(), pg_temp.fp('r37v'), acc);
-  if res->>'status' <> 'transferred' then raise exception 'single accountant at threshold %', res; end if;
+  t1 := pg_temp.payout_out('100.00', 'PO-SMALL');
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37v0'), acc);
+    raise exception 'creator confirmed its own batch';
+  exception when others then if sqlerrm not like '%FIN_SECOND_CONFIRMATION_REQUIRED%' then raise; end if; end;
+  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37v'), own);
+  if res->>'status' <> 'transferred' then raise exception 'owner at threshold %', res; end if;
+  -- Self-confirmation is refused on the owner path too: an owner holding the accountant role cannot confirm its own batch.
+  insert into public.user_workspace_roles (user_id, role) values (own, 'accountant');
+  y := pg_temp.paid_individual('1'); py := (select id from public.contractor_payables where request_id = y);
+  b := public.fin_create_payout_batch(tm, array[py], '[]', gen_random_uuid(), pg_temp.fp('r37w'), own);
+  t1 := pg_temp.payout_out('100.00', 'PO-OWN');
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37x'), own);
+    raise exception 'owner confirmed its own batch';
+  exception when others then if sqlerrm not like '%FIN_SECOND_CONFIRMATION_REQUIRED%' then raise; end if; end;
+  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37y'), acc);
+  if res->>'status' <> 'transferred' then raise exception 'second person confirm %', res; end if;
   update public.users set status = 'active' where id = acc2;
   raise notice 'task13 payouts: ok';
 end;

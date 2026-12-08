@@ -83,7 +83,8 @@ begin
   for agg in select (x->>'receivableId')::bigint as receivable_id, sum(public.aw_parse_money(x->>'amount')) as amount
       from jsonb_array_elements(offs_in) x group by 1 order by 1 loop
     select * into rv from public.contractor_receivables where id = agg.receivable_id for update;
-    if not found or rv.contractor_technician_id is distinct from p_contractor_technician_id then
+    if not found then raise exception 'FIN_RECEIVABLE_NOT_FOUND' using errcode = 'P0001'; end if;
+    if rv.contractor_technician_id is distinct from p_contractor_technician_id then
       raise exception 'FIN_CONTRACTOR_MISMATCH' using errcode = 'PT409'; end if;
     if agg.amount <= 0 or agg.amount > public.fin_receivable_remaining(rv.id) then
       raise exception 'FIN_OFFSET_EXCEEDS_RECEIVABLE' using errcode = 'PT409'; end if;
@@ -108,7 +109,7 @@ create or replace function public.fin_confirm_payout_transfer(
   p_batch_id bigint, p_expected_version integer, p_bank_transaction_id bigint, p_idempotency_key uuid, p_fingerprint text,
   p_actor_user_id bigint, p_worker_request_id text default '')
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
-declare replay jsonb; role_name text; is_owner boolean; batch public.contractor_payout_batches%rowtype; t public.finance_bank_transactions%rowtype;
+declare replay jsonb; role_name text; is_owner boolean; paid_rows integer; item_rows integer; batch public.contractor_payout_batches%rowtype; t public.finance_bank_transactions%rowtype;
   accountants integer; threshold numeric; o record;
 begin
   is_owner := public.aw_actor_is_system_owner(p_actor_user_id);
@@ -133,17 +134,23 @@ begin
     select count(*) into accountants from public.users u where u.status = 'active'
       and (u.role = 'accountant' or exists (select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = 'accountant'));
     select payout_owner_threshold into threshold from public.finance_settings where id;
-    if accountants >= 2 and batch.created_by_user_id = p_actor_user_id then
-      raise exception 'FIN_SECOND_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
+    if threshold is null then raise exception 'FIN_SETTINGS_MISSING' using errcode = 'P0001'; end if;
     if accountants < 2 and batch.transfer_amount > threshold then
       raise exception 'FIN_OWNER_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
   end if;
+  -- Rule 7 ruling: a second confirmation always means a different person, on every path (including the system owner), after the
+  -- threshold check so a lone accountant over the threshold is told the owner must confirm.
+  if batch.created_by_user_id = p_actor_user_id then
+    raise exception 'FIN_SECOND_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
   perform 1 from public.contractor_payables where id in (select payable_id from public.contractor_payout_batch_items where batch_id = batch.id and active)
     order by id for update;
   update public.contractor_payout_batches set status = 'transferred', bank_transaction_id = t.id, confirmed_by_user_id = p_actor_user_id,
     transferred_at = now(), version = version + 1 where id = batch.id;
   update public.contractor_payables set status = 'paid', version = version + 1, updated_at = now()
     where id in (select payable_id from public.contractor_payout_batch_items where batch_id = batch.id and active) and status = 'in_batch';
+  get diagnostics paid_rows = row_count;
+  select count(*) into item_rows from public.contractor_payout_batch_items where batch_id = batch.id and active;
+  if paid_rows <> item_rows then raise exception 'FIN_PAYABLE_NOT_READY' using errcode = 'PT409'; end if;
   for o in select receivable_id from public.contractor_receivable_offsets where batch_id = batch.id order by receivable_id loop
     perform public.fin_refresh_receivable(o.receivable_id);
   end loop;
@@ -193,8 +200,8 @@ begin
   if not found then raise exception 'FIN_RECEIVABLE_NOT_FOUND' using errcode = 'P0001'; end if;
   amt := public.aw_parse_money(p_amount);
   if length(ref) not between 2 and 200 then raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
-  if p_evidence_file_id is not null and not exists (select 1 from public.finance_files where id = p_evidence_file_id) then
-    raise exception 'FIN_FILE_NOT_FOUND' using errcode = 'P0001'; end if;
+  if p_evidence_file_id is not null and not exists (select 1 from public.finance_files where id = p_evidence_file_id and purpose = 'offset_proof') then
+    raise exception 'FIN_FILE_INVALID' using errcode = 'P0001'; end if;
   if amt <= 0 or amt > public.fin_receivable_remaining(rv.id) then raise exception 'FIN_OFFSET_EXCEEDS_RECEIVABLE' using errcode = 'PT409'; end if;
   insert into public.contractor_receivable_offsets (receivable_id, kind, external_reference, evidence_file_id, amount, created_by_user_id)
     values (rv.id, 'installation_manual', ref, p_evidence_file_id, amt, p_actor_user_id) returning id into oid_;
