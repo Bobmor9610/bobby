@@ -87,4 +87,30 @@ begin
   raise notice 'task5 events: ok';
 end;
 $$;
+
+-- Task 5 hardening
+do $$
+declare c text; k text; acc bigint := (select id from fx where name = 'acc');
+begin
+  begin perform public.aw_audit('e', 't', 1, 'l', 'act', -1, 'r', null, null, null); raise exception 'accepted';
+  exception when others then if sqlerrm not like '%AW_ACTOR_NOT_FOUND%' then raise; end if; end;
+  for c, k in select * from (values ('Bad-Cmd', repeat('a', 64)), ('ab', repeat('a', 64)), (null, repeat('a', 64)), ('chk_cmd', null), ('chk_cmd', 'zz')) v(c, k) loop
+    begin perform public.aw_idempotency_begin(acc, '22222222-2222-4222-8222-222222222222', c, k); raise exception 'accepted %', c;
+    exception when others then if sqlerrm not like '%AW_IDEMPOTENCY_INVALID%' then raise; end if; end;
+  end loop;
+  begin perform public.aw_idempotency_begin(null, '22222222-2222-4222-8222-222222222222', 'chk_cmd', repeat('a', 64)); raise exception 'accepted null actor';
+  exception when others then if sqlerrm not like '%AW_IDEMPOTENCY_INVALID%' then raise; end if; end;
+  begin perform public.aw_idempotency_begin(acc, null, 'chk_cmd', repeat('a', 64)); raise exception 'accepted null key';
+  exception when others then if sqlerrm not like '%AW_IDEMPOTENCY_INVALID%' then raise; end if; end;
+  begin perform public.aw_line_amounts(null, 1, 0, 0.15); raise exception 'accepted null qty';
+  exception when others then if sqlerrm not like '%AW_MONEY_INVALID%' then raise; end if; end;
+  begin perform public.aw_line_amounts(1, 1, null, 0.15); raise exception 'accepted null discount';
+  exception when others then if sqlerrm not like '%AW_MONEY_INVALID%' then raise; end if; end;
+  begin perform public.aw_line_amounts(1, 10, -1, 0.15); raise exception 'accepted negative discount';
+  exception when others then if sqlerrm not like '%AW_MONEY_INVALID%' then raise; end if; end;
+  begin perform public.aw_recompute_request_totals(-1); raise exception 'accepted missing request';
+  exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+  raise notice 'task5 hardening: ok';
+end;
+$$;
 rollback;

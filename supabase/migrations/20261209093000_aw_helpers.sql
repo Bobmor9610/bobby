@@ -32,7 +32,10 @@ create or replace function public.aw_line_amounts(
   out line_net numeric, out line_vat numeric, out line_gross numeric)
 language plpgsql immutable security invoker set search_path = '' as $$
 begin
-  line_net := round(p_quantity * p_unit_price, 2) - coalesce(p_discount, 0);
+  if p_quantity is null or p_unit_price is null or p_discount is null or p_vat_rate is null or p_discount < 0 then
+    raise exception 'AW_MONEY_INVALID' using errcode = 'P0001';
+  end if;
+  line_net := round(p_quantity * p_unit_price, 2) - p_discount;
   if line_net < 0 then raise exception 'AW_DISCOUNT_EXCEEDS_LINE' using errcode = 'P0001'; end if;
   line_vat := round(line_net * p_vat_rate, 2);
   line_gross := line_net + line_vat;
@@ -81,7 +84,8 @@ create or replace function public.aw_idempotency_begin(p_actor_user_id bigint, p
 returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare existing public.aw_command_log%rowtype;
 begin
-  if p_key is null or p_fingerprint is null or p_fingerprint !~ '^[0-9a-f]{64}$' then
+  if p_actor_user_id is null or p_key is null or p_fingerprint is null or p_fingerprint !~ '^[0-9a-f]{64}$'
+     or p_command is null or p_command !~ '^[a-z_]{3,64}$' then
     raise exception 'AW_IDEMPOTENCY_INVALID' using errcode = 'P0001';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_actor_user_id::text || ':' || p_key::text, 0));
@@ -106,7 +110,8 @@ $$;
 create or replace function public.aw_audit(
   p_event_type text, p_target_type text, p_target_id bigint, p_label text, p_action text,
   p_actor_user_id bigint, p_actor_role text, p_before jsonb, p_after jsonb, p_metadata jsonb)
-returns void language sql security invoker set search_path = '' as $$
+returns void language plpgsql security invoker set search_path = '' as $$
+begin
   insert into public.audit_logs (
     event_type, actor_user_id, actor_name, actor_email, actor_role, target_type, target_id,
     target_label, action, before_json, after_json, metadata_json, ip_address, user_agent
@@ -114,6 +119,8 @@ returns void language sql security invoker set search_path = '' as $$
       coalesce(p_label, ''), p_action, coalesce(p_before, '{}'::jsonb), coalesce(p_after, '{}'::jsonb),
       coalesce(p_metadata, '{}'::jsonb), '', ''
     from public.users u where u.id = p_actor_user_id;
+  if not found then raise exception 'AW_ACTOR_NOT_FOUND' using errcode = 'P0001'; end if;
+end;
 $$;
 
 create or replace function public.aw_request_snapshot(p_request_id bigint)
@@ -173,12 +180,15 @@ begin
 end;
 $$;
 
+-- This helper OWNS the version bump for the aw_requests row: callers must not bump aw_requests.version
+-- again in the same command.
 create or replace function public.aw_recompute_request_totals(p_request_id bigint)
 returns void language plpgsql security invoker set search_path = '' as $$
 declare n numeric; v numeric;
 begin
   select coalesce(sum(line_net), 0), coalesce(sum(line_vat), 0) into n, v from public.aw_request_lines where request_id = p_request_id;
   update public.aw_requests set net_total = n, vat_total = v, gross_total = n + v, version = version + 1 where id = p_request_id;
+  if not found then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'PT409'; end if;
 end;
 $$;
 
