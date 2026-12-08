@@ -1410,4 +1410,315 @@ begin
   raise notice 'task11 fix1: ok';
 end;
 $$;
+
+-- Task 12: external invoice references, allocations, credit balance, quantity corrections, financial close
+create function pg_temp.company_ready(p_item bigint, p_qty text, p_exec text default null) returns bigint language plpgsql as $f$
+declare res jsonb; rid bigint;
+  techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+begin
+  res := public.aw_submit_request(pg_temp.fx_order(), 'company', jsonb_build_array(jsonb_build_object('catalogItemId', p_item, 'quantity', p_qty)),
+    null, gen_random_uuid(), pg_temp.fp('cr' || random()), techu);
+  rid := (res->>'id')::bigint;
+  res := public.aw_assign_buyer(rid, (res->>'version')::int, (select id from fx where name = 'company'), null, gen_random_uuid(), pg_temp.fp('cr' || random()), acc);
+  res := public.aw_record_company_approval(rid, (res->>'version')::int, 'ممثل', res->>'grossTotal', 'PO-' || rid, null, gen_random_uuid(), pg_temp.fp('cr' || random()), acc);
+  res := public.aw_report_execution(rid, (res->>'version')::int, jsonb_build_array(jsonb_build_object(
+    'lineId', (select id from public.aw_request_lines where request_id = rid), 'executedQuantity', coalesce(p_exec, p_qty), 'shortfallReason', 'لم ينفذ')),
+    gen_random_uuid(), pg_temp.fp('cr' || random()), techu);
+  res := public.aw_review_execution(rid, (res->>'version')::int, 'approve', (now() at time zone 'Asia/Riyadh')::date,
+    (now() at time zone 'Asia/Riyadh')::date + 30, '', gen_random_uuid(), pg_temp.fp('cr' || random()), acc);
+  return rid;
+end;
+$f$;
+create function pg_temp.invoice(p_request bigint, p_number text) returns bigint language sql as $f$
+  select (public.aw_record_external_invoice(p_request, 'invoice', p_number, (now() at time zone 'Asia/Riyadh')::date,
+    (select to_char(final_gross_total, 'FM9999999990.00') from public.aw_requests where id = p_request), null, null, null, '',
+    gen_random_uuid(), pg_temp.fp(p_number), (select id from fx where name = 'acc'))->>'id')::bigint;
+$f$;
+
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); company bigint := (select id from fx where name = 'company');
+  techu bigint := (select id from fx where name = 'techu');
+  pipe bigint := (select id from fx where name = 'pipe'); item434 bigint; a bigint; b bigint; c bigint; i1 bigint; i2 bigint; i3 bigint; i4 bigint;
+  t1 bigint; t2 bigint; t3 bigint; k uuid := gen_random_uuid(); res jsonb; today date := (now() at time zone 'Asia/Riyadh')::date;
+  rc bigint; inv_rc bigint; corr bigint; cn_rc bigint; r31 bigint := (select id from fx where name = 'req_r31'); refund_r31 public.finance_refunds%rowtype;
+  inv31 bigint; tout bigint; ev int; au int; fev int; rid bigint; v int; rf jsonb;
+begin
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price, quantity_kind, max_quantity,
+    created_by_user_id, updated_by_user_id) values ('chk_434', 'بند 434.78', 'Item 434.78', 'قطعة', 'pc', 434.78, 'integer', 5, acc, acc) returning id into item434;
+  a := pg_temp.company_ready(pipe, '1'); b := pg_temp.company_ready(pipe, '2'); c := pg_temp.company_ready(item434, '1');
+  select count(*) into ev from public.aw_request_events where request_id = a;
+  select count(*) into au from public.audit_logs;
+  k := gen_random_uuid();
+  res := public.aw_record_external_invoice(a, 'invoice', 'EXT-INV-115', today, '115.00', null, null, null, 'billing@example.test', k, pg_temp.fp('EXT-INV-115'), acc);
+  i1 := (res->>'id')::bigint;
+  if (select count(*) from public.aw_request_events where request_id = a) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'invoice reference must write one event and one audit row'; end if;
+  if (public.aw_record_external_invoice(a, 'invoice', 'EXT-INV-115', today, '115.00', null, null, null, 'billing@example.test', k, pg_temp.fp('EXT-INV-115'), acc))->>'replayed' <> 'true'
+     or (select count(*) from public.aw_external_invoices where request_id = a) <> 1 then raise exception 'invoice replay'; end if;
+  i2 := pg_temp.invoice(b, 'EXT-INV-230'); i3 := pg_temp.invoice(c, 'EXT-INV-500');
+  if public.aw_invoice_due(i3) <> 500.00 then raise exception '434.78 + 65.22 = 500.00'; end if;
+  -- validation
+  begin perform public.aw_record_external_invoice(a, 'invoice', 'EXT-INV-X', today, '114.99', null, null, null, '', gen_random_uuid(), pg_temp.fp('x'), acc);
+    raise exception 'wrong invoice amount accepted';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_EXISTS%' then raise; end if; end;
+  begin perform public.aw_record_external_invoice(a, 'invoice', 'EXT-INV-X', today, '115.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('x2'), acc);
+    raise exception 'second invoice accepted';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_EXISTS%' then raise; end if; end;
+  rid := pg_temp.company_ready(pipe, '1');
+  begin perform public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-BAD', today, '114.99', null, null, null, '', gen_random_uuid(), pg_temp.fp('x3'), acc);
+    raise exception 'mismatched amount accepted';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_AMOUNT_MISMATCH%' then raise; end if; end;
+  begin perform public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-115', today, '115.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('x4'), acc);
+    raise exception 'duplicate number accepted';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_NUMBER_EXISTS%' then raise; end if; end;
+  begin perform public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-F', today + 3, '115.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('x5'), acc);
+    raise exception 'future issue date accepted';
+  exception when others then if sqlerrm not like '%AW_ISSUE_DATE_INVALID%' then raise; end if; end;
+  begin perform public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-T', today, '115.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('x6'), techu);
+    raise exception 'technician recorded invoice';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_record_external_invoice(rid, 'credit_note', 'EXT-CN-NO', today, '10.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('x7'), acc);
+    raise exception 'credit note without invoice';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_REQUIRED%' then raise; end if; end;
+
+  -- R2-7 then R2-6: 315 covers invoice 115 only; 200 stays as credit; later 200 credit + new 300 settle invoice 500.
+  t1 := (public.fin_record_bank_transaction('in', current_date - 2, '315.00', 'CO-T1', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('t1'), acc)->>'id')::bigint;
+  select count(*) into fev from public.finance_events; select count(*) into au from public.audit_logs;
+  res := public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '115.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', i1, 'amount', '115.00')), gen_random_uuid(), pg_temp.fp('al1'), acc);
+  if (select count(*) from public.finance_events) <> fev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'allocation must write one event and one audit row'; end if;
+  if public.aw_invoice_due(i1) <> 0 or public.fin_source_available('bank_transaction', t1) <> 200.00 then raise exception 'R2-7'; end if;
+  if (select status from public.contractor_payables where request_id = a) <> 'ready' then raise exception 'R2-7 payable ready'; end if;
+  if (select status from public.contractor_payables where request_id = b) <> 'awaiting_funds' then raise exception 'R2-7 others stay open'; end if;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '200.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', i3, 'amount', '200.00')), gen_random_uuid(), pg_temp.fp('alp'), acc);
+    raise exception 'partial invoice allocation';
+  exception when others then if sqlerrm not like '%FIN_ALLOCATION_PARTIAL_INVOICE%' then raise; end if; end;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '230.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', i2, 'amount', '230.00')), gen_random_uuid(), pg_temp.fp('alq'), acc);
+    raise exception 'over-allocated source';
+  exception when others then if sqlerrm not like '%FIN_ALLOCATION_EXCEEDS_SOURCE%' then raise; end if; end;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '100.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', i1, 'amount', '100.00')), gen_random_uuid(), pg_temp.fp('alr'), acc);
+    raise exception 'paid invoice allocated again';
+  exception when others then if sqlerrm not like '%FIN_ALLOCATION_EXCEEDS_DUE%' then raise; end if; end;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '200.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', i2, 'amount', '230.00')), gen_random_uuid(), pg_temp.fp('als'), acc);
+    raise exception 'unbalanced';
+  exception when others then if sqlerrm not like '%FIN_ALLOCATION_UNBALANCED%' then raise; end if; end;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '100.00'),
+        jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '100.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', i2, 'amount', '200.00')), gen_random_uuid(), pg_temp.fp('alt'), acc);
+    raise exception 'duplicate source';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '200.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', i3, 'amount', '200.00')), gen_random_uuid(), pg_temp.fp('alu'), techu);
+    raise exception 'technician allocated';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  t2 := (public.fin_record_bank_transaction('in', current_date - 1, '300.00', 'CO-T2', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('t2'), acc)->>'id')::bigint;
+  res := public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t1, 'amount', '200.00'),
+      jsonb_build_object('kind', 'bank_transaction', 'id', t2, 'amount', '300.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', i3, 'amount', '500.00')), gen_random_uuid(), pg_temp.fp('al2'), acc);
+  if public.aw_invoice_due(i3) <> 0 or public.fin_source_available('bank_transaction', t1) <> 0 or public.fin_source_available('bank_transaction', t2) <> 0 then
+    raise exception 'R2-6'; end if;
+  if not exists (select 1 from public.finance_bank_transactions where id = t1 and amount = 315.00 and value_date = current_date - 2)
+     or not exists (select 1 from public.finance_bank_transactions where id = t2 and amount = 300.00 and value_date = current_date - 1) then
+    raise exception 'R2-6 bank lines keep their amounts and dates'; end if;
+  if (select status from public.contractor_payables where request_id = c) <> 'ready' then raise exception 'R2-6 payable ready'; end if;
+
+  -- R2-5: one transfer 345 for invoices 115 and 230 -> one bank line, two allocations; the replay keeps balances.
+  i4 := pg_temp.invoice(pg_temp.company_ready(pipe, '1'), 'EXT-INV-115-B');
+  t3 := (public.fin_record_bank_transaction('in', current_date, '345.00', 'CO-T3', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('t3'), acc)->>'id')::bigint;
+  k := gen_random_uuid();
+  res := public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t3, 'amount', '345.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', i4, 'amount', '115.00'), jsonb_build_object('externalInvoiceId', i2, 'amount', '230.00')),
+    k, pg_temp.fp('al3'), acc);
+  res := public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t3, 'amount', '345.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', i4, 'amount', '115.00'), jsonb_build_object('externalInvoiceId', i2, 'amount', '230.00')),
+    k, pg_temp.fp('al3'), acc);
+  if res->>'replayed' <> 'true' or (select count(*) from public.finance_allocations where allocation_group = k) <> 2
+     or public.fin_source_available('bank_transaction', t3) <> 0 then raise exception 'R2-5'; end if;
+
+  -- R3-4: a consumed credit cannot be refunded; an unused balance can, once, up to what is available.
+  begin
+    perform public.fin_approve_credit_refund('bank_transaction', t1, '1.00', 'طلب العميل', gen_random_uuid(), pg_temp.fp('r34'), acc);
+    raise exception 'R3-4 refunded consumed credit';
+  exception when others then if sqlerrm not like '%FIN_REFUND_EXCEEDS_AVAILABLE%' then raise; end if; end;
+  t1 := (public.fin_record_bank_transaction('in', current_date, '90.00', 'CO-T4', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('t4'), acc)->>'id')::bigint;
+  begin
+    perform public.fin_approve_credit_refund('bank_transaction', t1, '90.00', 'x', gen_random_uuid(), pg_temp.fp('r34b'), acc);
+    raise exception 'short reason';
+  exception when others then if sqlerrm not like '%AW_REASON_REQUIRED%' then raise; end if; end;
+  rf := public.fin_approve_credit_refund('bank_transaction', t1, '60.00', 'طلب العميل', gen_random_uuid(), pg_temp.fp('r34c'), acc);
+  if rf->>'scope' <> 'credit_balance' or rf->>'status' <> 'approved' or public.fin_source_available('bank_transaction', t1) <> 30.00 then raise exception 'credit refund %', rf; end if;
+  begin
+    perform public.fin_approve_credit_refund('bank_transaction', t1, '30.01', 'طلب العميل', gen_random_uuid(), pg_temp.fp('r34d'), acc);
+    raise exception 'refund above available';
+  exception when others then if sqlerrm not like '%FIN_REFUND_EXCEEDS_AVAILABLE%' then raise; end if; end;
+
+  -- Company correction after invoicing: 10 units executed, one corrected (R3-1 shape on the company invoice; R3-2 over-correction refused).
+  rc := pg_temp.company_ready(pipe, '10');
+  begin
+    perform public.aw_record_quantity_correction(rc, (select version from public.aw_requests where id = rc),
+      jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rc), 'quantity', '1')),
+      'نقص متر', gen_random_uuid(), pg_temp.fp('qc0'), acc);
+    raise exception 'correction before invoice';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_REQUIRED%' then raise; end if; end;
+  inv_rc := pg_temp.invoice(rc, 'EXT-INV-RC');
+  if public.aw_invoice_due(inv_rc) <> 1150.00 then raise exception 'rc invoice due'; end if;
+  select count(*) into ev from public.aw_request_events where request_id = rc; select count(*) into au from public.audit_logs;
+  v := (select version from public.aw_requests where id = rc);
+  res := public.aw_record_quantity_correction(rc, v,
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rc), 'quantity', '1')),
+    'نقص متر بعد الإصدار', gen_random_uuid(), pg_temp.fp('qc1'), acc);
+  corr := (res->>'correctionId')::bigint;
+  if res->>'grossAmount' <> '115.00' or (res->>'version')::int <> v + 1 or res->>'finalGrossTotal' <> '1035.00' then raise exception 'correction amount %', res; end if;
+  if (select count(*) from public.aw_request_events where request_id = rc) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'correction must write one event and one audit row'; end if;
+  if (select amount from public.contractor_payables where request_id = rc) <> 900.00 then raise exception 'payable follows the net correction'; end if;
+  begin
+    perform public.aw_record_quantity_correction(rc, (select version from public.aw_requests where id = rc),
+      jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rc), 'quantity', '10')),
+      'again', gen_random_uuid(), pg_temp.fp('qc2'), acc);
+    raise exception 'R3-2 over-correction';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_ALREADY_CORRECTED%' then raise; end if; end;
+  begin
+    perform public.aw_record_quantity_correction(rc, (select version from public.aw_requests where id = rc),
+      jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rc), 'quantity', '1')),
+      'تقني', gen_random_uuid(), pg_temp.fp('qc3'), techu);
+    raise exception 'technician corrected';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin
+    perform public.aw_record_external_invoice(rc, 'credit_note', 'EXT-CN-BAD', today, '114.99', inv_rc, null, corr, '', gen_random_uuid(), pg_temp.fp('cn0'), acc);
+    raise exception 'credit note with another amount';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_AMOUNT_MISMATCH%' then raise; end if; end;
+  begin
+    perform public.aw_close_request(rc, (select version from public.aw_requests where id = rc), gen_random_uuid(), pg_temp.fp('cl-rc0'), acc);
+    raise exception 'closed with the correction credit note missing';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_TOTAL_MISMATCH%' then raise; end if; end;
+  cn_rc := (public.aw_record_external_invoice(rc, 'credit_note', 'EXT-CN-RC', today, '115.00', inv_rc, null, corr, '',
+    gen_random_uuid(), pg_temp.fp('cn1'), acc)->>'id')::bigint;
+  if public.aw_invoice_due(inv_rc) <> 1035.00 then raise exception 'credit note reduced the open invoice'; end if;
+  begin
+    perform public.aw_record_external_invoice(rc, 'credit_note', 'EXT-CN-RC2', today, '115.00', inv_rc, null, corr, '', gen_random_uuid(), pg_temp.fp('cn1b'), acc);
+    raise exception 'second credit note for one correction';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_CREDIT_NOTE_EXISTS%' then raise; end if; end;
+  begin
+    perform public.aw_close_request(rc, (select version from public.aw_requests where id = rc), gen_random_uuid(), pg_temp.fp('cl-rc1'), acc);
+    raise exception 'closed with an unpaid invoice';
+  exception when others then if sqlerrm not like '%AW_INVOICE_UNPAID%' then raise; end if; end;
+  t2 := (public.fin_record_bank_transaction('in', current_date, '1035.00', 'CO-T5', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('t5'), acc)->>'id')::bigint;
+  perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t2, 'amount', '1035.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', inv_rc, 'amount', '1035.00')), gen_random_uuid(), pg_temp.fp('al-rc'), acc);
+  res := public.aw_close_request(rc, (select version from public.aw_requests where id = rc), gen_random_uuid(), pg_temp.fp('cl-rc2'), acc);
+  if res->>'status' <> 'closed' then raise exception 'company close %', res; end if;
+  if (select status from public.contractor_payables where request_id = rc) <> 'ready' then raise exception 'payout is not a close condition'; end if;
+
+  -- A credit note raised after the invoice was paid becomes a credit balance that can be refunded.
+  rid := pg_temp.company_ready(pipe, '2');
+  inv_rc := pg_temp.invoice(rid, 'EXT-INV-PAID');
+  t2 := (public.fin_record_bank_transaction('in', current_date, '230.00', 'CO-T6', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('t6'), acc)->>'id')::bigint;
+  perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t2, 'amount', '230.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', inv_rc, 'amount', '230.00')), gen_random_uuid(), pg_temp.fp('al-p'), acc);
+  res := public.aw_record_quantity_correction(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rid), 'quantity', '1')),
+    'نقص', gen_random_uuid(), pg_temp.fp('qp1'), acc);
+  cn_rc := (public.aw_record_external_invoice(rid, 'credit_note', 'EXT-CN-PAID', today, '115.00', inv_rc, null, (res->>'correctionId')::bigint, '',
+    gen_random_uuid(), pg_temp.fp('qp2'), acc)->>'id')::bigint;
+  if public.fin_source_available('credit_note', cn_rc) <> 115.00 or public.aw_invoice_due(inv_rc) <> 0 then raise exception 'credit balance'; end if;
+  rf := public.fin_approve_credit_refund('credit_note', cn_rc, '100.00', 'استرداد الرصيد', gen_random_uuid(), pg_temp.fp('qp3'), acc);
+  if rf->>'scope' <> 'credit_balance' or public.fin_source_available('credit_note', cn_rc) <> 15.00 then raise exception 'credit note refund %', rf; end if;
+  begin
+    perform public.fin_approve_credit_refund('credit_note', cn_rc, '20.00', 'استرداد', gen_random_uuid(), pg_temp.fp('qp4'), acc);
+    raise exception 'credit note over-refunded';
+  exception when others then if sqlerrm not like '%FIN_REFUND_EXCEEDS_AVAILABLE%' then raise; end if; end;
+  res := public.aw_close_request(rid, (select version from public.aw_requests where id = rid), gen_random_uuid(), pg_temp.fp('qp5'), acc);
+  if res->>'status' <> 'closed' then raise exception 'close with credit balance %', res; end if;
+
+  -- Close: individual R3-1 request needs invoice 103.50, credit note 31.05 and the executed refund.
+  begin
+    perform public.aw_close_request(r31, (select version from public.aw_requests where id = r31), gen_random_uuid(), pg_temp.fp('cl0'), acc);
+    raise exception 'closed without reference';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_REQUIRED%' then raise; end if; end;
+  begin
+    perform public.aw_close_request(r31, (select version from public.aw_requests where id = r31), gen_random_uuid(), pg_temp.fp('cl0t'), techu);
+    raise exception 'technician closed';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  inv31 := (public.aw_record_external_invoice(r31, 'invoice', 'EXT-INV-R31', today, '103.50', null, null, null, '',
+    gen_random_uuid(), pg_temp.fp('i31'), acc)->>'id')::bigint;
+  begin
+    perform public.aw_close_request(r31, (select version from public.aw_requests where id = r31), gen_random_uuid(), pg_temp.fp('cl1'), acc);
+    raise exception 'closed with mismatched references';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_TOTAL_MISMATCH%' then raise; end if; end;
+  select * into refund_r31 from public.finance_refunds where request_id = r31;
+  perform public.aw_record_external_invoice(r31, 'credit_note', 'EXT-CN-R31', today, '31.05', inv31, refund_r31.id, null, '',
+    gen_random_uuid(), pg_temp.fp('cn31'), acc);
+  begin
+    perform public.aw_close_request(r31, (select version from public.aw_requests where id = r31), gen_random_uuid(), pg_temp.fp('cl2'), acc);
+    raise exception 'closed with pending refund';
+  exception when others then if sqlerrm not like '%AW_REFUND_PENDING%' then raise; end if; end;
+  tout := (public.fin_record_bank_transaction('out', current_date, '31.05', 'RF-R31', 'customer', 'customer_refund', null, null, null,
+    gen_random_uuid(), pg_temp.fp('o31'), acc)->>'id')::bigint;
+  perform public.fin_execute_company_refund(refund_r31.id, refund_r31.version, tout, gen_random_uuid(), pg_temp.fp('x31'), acc);
+  res := public.aw_close_request(r31, (select version from public.aw_requests where id = r31), gen_random_uuid(), pg_temp.fp('cl3'), acc);
+  if res->>'status' <> 'closed' then raise exception 'close %', res; end if;
+  begin
+    perform public.aw_close_request(r31, (res->>'version')::int, gen_random_uuid(), pg_temp.fp('cl4'), acc);
+    raise exception 'closed twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  raise notice 'task12 billing: ok';
+end;
+$$;
+
+-- Task 12: zero-supply requests close without an external invoice (every line canceled)
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); techu bigint := (select id from fx where name = 'techu');
+  pipe bigint := (select id from fx where name = 'pipe'); rid bigint; res jsonb; f public.finance_refunds%rowtype; tout bigint; today date := (now() at time zone 'Asia/Riyadh')::date;
+  inv bigint;
+begin
+  -- Company: no receipt, no payable, no invoice.
+  rid := pg_temp.company_ready(pipe, '2', '0');
+  if (select final_gross_total from public.aw_requests where id = rid) <> 0 then raise exception 'zero supply final'; end if;
+  if exists (select 1 from public.contractor_payables where request_id = rid) then raise exception 'zero supply has no payable'; end if;
+  begin
+    perform public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-ZERO', today, '0.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('z0'), acc);
+    raise exception 'zero invoice accepted';
+  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_AMOUNT_MISMATCH%' then raise; end if; end;
+  res := public.aw_close_request(rid, (select version from public.aw_requests where id = rid), gen_random_uuid(), pg_temp.fp('z1'), acc);
+  if res->>'status' <> 'closed' then raise exception 'company zero-supply close %', res; end if;
+  if (select count(*) from public.aw_external_invoices where request_id = rid) <> 0 then raise exception 'no external invoice was needed'; end if;
+
+  -- Individual: paid by direct transfer, nothing executed, full refund must be executed first.
+  rid := pg_temp.fx_paid('zs1', 'direct');
+  res := public.aw_report_execution(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rid), 'executedQuantity', '0', 'shortfallReason', 'رفض العميل')),
+    gen_random_uuid(), pg_temp.fp('z2'), techu);
+  res := public.aw_review_execution(rid, (res->>'version')::int, 'approve', today, null, 'لم ينفذ', gen_random_uuid(), pg_temp.fp('z3'), acc);
+  if res->>'finalGrossTotal' <> '0.00' then raise exception 'zero final %', res; end if;
+  select * into f from public.finance_refunds where request_id = rid;
+  begin
+    perform public.aw_close_request(rid, (select version from public.aw_requests where id = rid), gen_random_uuid(), pg_temp.fp('z4'), acc);
+    raise exception 'closed with pending refund';
+  exception when others then if sqlerrm not like '%AW_REFUND_PENDING%' then raise; end if; end;
+  tout := (public.fin_record_bank_transaction('out', current_date, '115.00', 'RF-ZS1', 'customer', 'customer_refund', null, null, null,
+    gen_random_uuid(), pg_temp.fp('z5'), acc)->>'id')::bigint;
+  perform public.fin_execute_company_refund(f.id, f.version, tout, gen_random_uuid(), pg_temp.fp('z6'), acc);
+  res := public.aw_close_request(rid, (select version from public.aw_requests where id = rid), gen_random_uuid(), pg_temp.fp('z7'), acc);
+  if res->>'status' <> 'closed' or (select count(*) from public.aw_external_invoices where request_id = rid) <> 0 then raise exception 'individual zero-supply close %', res; end if;
+  raise notice 'task12 zero supply: ok';
+end;
+$$;
 rollback;
