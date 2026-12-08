@@ -888,4 +888,228 @@ begin
   raise notice 'task9 cancellation gaps: ok';
 end;
 $$;
+
+-- Task 10: settlement helper, full cancellation, refunds
+create function pg_temp.fx_paid(p_tag text, p_method text) returns bigint language plpgsql as $f$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  pipe bigint := (select id from fx where name = 'pipe'); res jsonb; txn bigint;
+begin
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp(p_tag || 's'), techu);
+  if p_method = 'custody' then
+    res := public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, '115.00', now(), gen_random_uuid(), pg_temp.fp(p_tag || 'c'), techu);
+  else
+    txn := (public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '115.00', 'FX' || p_tag, 'customer', 'customer_receipt',
+      null, null, null, gen_random_uuid(), pg_temp.fp(p_tag || 't'), acc)->>'id')::bigint;
+    res := public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now(), gen_random_uuid(), pg_temp.fp(p_tag || 'v'), acc);
+  end if;
+  return (res->>'id')::bigint;
+end;
+$f$;
+create function pg_temp.fx_proof(p_tag text, p_user bigint) returns bigint language sql as $f$
+  select (public.fin_attach_file('refund_proof', 'finance/refund_proof/' || p_user || '/' || p_tag || '/' || repeat('a', 64) || '.pdf',
+    'proof.pdf', 'application/pdf', 1000, repeat('a', 64), p_user)->>'id')::bigint;
+$f$;
+
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  adm bigint := (select id from fx where name = 'adm'); r2 bigint := (select id from fx where name = 'req_custody');
+  rd bigint := (select id from fx where name = 'req_direct'); res jsonb; ref public.finance_refunds%rowtype; file_id bigint; txn bigint;
+begin
+  -- Admin may not decide pricing (read-only except full cancellation).
+  begin
+    perform public.aw_decide_pricing(r2, 1, '[]', '', gen_random_uuid(), pg_temp.fp('adm'), adm);
+    raise exception 'admin decided pricing';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+
+  -- Full cancel while the cash is still with the contractor: the contractor refunds the customer.
+  res := public.aw_cancel_request(r2, (select version from public.aw_requests where id = r2), 'العميل ألغى قبل البدء', gen_random_uuid(), pg_temp.fp('fc1'), acc);
+  if res->>'status' <> 'cancellation_pending_refund' then raise exception 'full cancel %', res; end if;
+  select * into ref from public.finance_refunds where request_id = r2;
+  if ref.payer <> 'contractor' or ref.amount <> 115.00 or ref.net_amount <> 100.00 or ref.vat_amount <> 15.00 or ref.scope <> 'full' or ref.status <> 'approved' then
+    raise exception 'refund %', ref; end if;
+  if (select status from public.contractor_payables where request_id = r2) <> 'canceled' then raise exception 'payable canceled'; end if;
+  if public.aw_next_action(r2) <> 'record_refund_proof' then raise exception 'technician must record proof'; end if;
+  file_id := pg_temp.fx_proof(gen_random_uuid()::text, techu);
+  res := public.fin_record_refund_proof(ref.id, ref.version, file_id, gen_random_uuid(), pg_temp.fp('fc2'), techu);
+  if (select status from public.aw_requests where id = r2) <> 'cancellation_pending_refund' then raise exception 'R3-5 stays pending until verified'; end if;
+  res := public.fin_verify_contractor_refund(ref.id, ref.version + 1, gen_random_uuid(), pg_temp.fp('fc3'), acc);
+  if (select status from public.aw_requests where id = r2) <> 'canceled_refunded' or public.aw_custody_balance(r2) <> 0 then
+    raise exception 'refunded and custody closed'; end if;
+  if (select count(*) from public.finance_customer_receipts where request_id = r2) <> 1 then raise exception 'original receipt kept'; end if;
+
+  -- Full cancel after the money reached the company: admin may cancel; the company refunds by transfer.
+  res := public.aw_cancel_request(rd, (select version from public.aw_requests where id = rd), 'إلغاء كامل', gen_random_uuid(), pg_temp.fp('fc4'), adm);
+  select * into ref from public.finance_refunds where request_id = rd;
+  if ref.payer <> 'company' then raise exception 'company payer'; end if;
+  txn := (public.fin_record_bank_transaction('out', (now() at time zone 'Asia/Riyadh')::date, '115.00', 'RF-0001', 'customer', 'customer_refund',
+    null, null, null, gen_random_uuid(), pg_temp.fp('fc5'), acc)->>'id')::bigint;
+  res := public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('fc6'), acc);
+  if (select status from public.aw_requests where id = rd) <> 'canceled_refunded' then raise exception 'company refund closes cancellation'; end if;
+  begin
+    perform public.aw_cancel_request(rd, (select version from public.aw_requests where id = rd), 'again', gen_random_uuid(), pg_temp.fp('fc7'), acc);
+    raise exception 'refund twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' and sqlerrm not like '%AW_EXECUTED_CANNOT_CANCEL%' then raise; end if; end;
+  raise notice 'task10 settlement: ok';
+end;
+$$;
+
+-- Task 10 hardening: roles, versions, counts, rulings (receipt never canceled silently), payable and receivable reductions.
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  adm bigint := (select id from fx where name = 'adm'); tmu bigint := (select id from fx where name = 'tmu'); tm bigint := (select id from fx where name = 'tm');
+  tech bigint := (select id from fx where name = 'tech'); pipe bigint := (select id from fx where name = 'pipe');
+  res jsonb; rid bigint; v int; ref public.finance_refunds%rowtype; file_id bigint; txn bigint; ev int; au int; fev int; k uuid := gen_random_uuid();
+  today date := (now() at time zone 'Asia/Riyadh')::date; batch bigint; pay public.contractor_payables%rowtype; ouser bigint;
+begin
+  -- Cancel before payment: roles, versions, reason, counts, no refund.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('h1'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  begin perform public.aw_cancel_request(rid, v, 'سبب', gen_random_uuid(), pg_temp.fp('h1a'), techu); raise exception 'technician canceled';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_cancel_request(rid, null, 'سبب', gen_random_uuid(), pg_temp.fp('h1b'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_cancel_request(rid, v + 2, 'سبب', gen_random_uuid(), pg_temp.fp('h1c'), acc); raise exception 'stale version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_cancel_request(rid, v, ' a ', gen_random_uuid(), pg_temp.fp('h1d'), acc); raise exception 'short reason';
+  exception when others then if sqlerrm not like '%AW_REASON_REQUIRED%' then raise; end if; end;
+  begin perform public.aw_cancel_request(rid, v, repeat('x', 1001), gen_random_uuid(), pg_temp.fp('h1e'), acc); raise exception 'long reason';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.aw_cancel_request(rid, v, null, gen_random_uuid(), pg_temp.fp('h1f'), acc); raise exception 'null reason';
+  exception when others then if sqlerrm not like '%AW_REASON_REQUIRED%' then raise; end if; end;
+  -- A receipt on a request that is still awaiting_payment (fixture) forces the refund path: never canceled_before_payment.
+  insert into public.finance_customer_receipts (request_id, method, amount, received_at, late_recording, received_by_technician_id, recorded_by_user_id, status)
+    values (rid, 'contractor_collected', 115.00, now(), false, tech, techu, 'recorded');
+  begin perform public.aw_cancel_request(rid, v, 'سبب', gen_random_uuid(), pg_temp.fp('h1g'), acc); raise exception 'canceled with receipt';
+  exception when others then if sqlerrm not like '%AW_RECEIPT_EXISTS%' then raise; end if; end;
+  if (select status from public.aw_requests where id = rid) <> 'awaiting_payment' then raise exception 'receipt cancel changed state'; end if;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('h2'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs; select count(*) into fev from public.finance_events;
+  res := public.aw_cancel_request(rid, v, 'سبب', k, pg_temp.fp('h2a'), adm);
+  if res->>'status' <> 'canceled_before_payment' or (res->>'version')::int <> v + 1 or res->'refund' <> 'null'::jsonb then raise exception 'cancel before payment %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select count(*) from public.finance_events) <> fev then raise exception 'cancel: one event + one audit'; end if;
+  if (select count(*) from public.finance_refunds where request_id = rid) <> 0 then raise exception 'no refund before payment'; end if;
+  if (public.aw_cancel_request(rid, v, 'سبب', k, pg_temp.fp('h2a'), adm)->>'replayed') <> 'true' then raise exception 'cancel replay'; end if;
+  begin perform public.aw_cancel_request(rid, v + 1, 'سبب', gen_random_uuid(), pg_temp.fp('h2b'), adm); raise exception 'canceled twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+
+  -- Contractor refund: roles, versions, wrong payer, counts, custody (refunded_to_customer), never negative.
+  rid := pg_temp.fx_paid('t10c', 'custody');
+  begin perform public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('h3a'), techu);
+    raise exception 'technician canceled paid';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs; select count(*) into fev from public.finance_events;
+  res := public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('h3b'), acc);
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select count(*) from public.finance_events) <> fev then raise exception 'refund cancel: one event + one audit'; end if;
+  if (select final_gross_total from public.aw_requests where id = rid) <> 0 or (select cancel_reason from public.aw_requests where id = rid) <> 'سبب' then
+    raise exception 'final totals zero'; end if;
+  select * into ref from public.finance_refunds where request_id = rid;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, 1, gen_random_uuid(), pg_temp.fp('h3c'), acc); raise exception 'company path on contractor refund';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_INVALID%' then raise; end if; end;
+  begin perform public.fin_verify_contractor_refund(ref.id, ref.version, gen_random_uuid(), pg_temp.fp('h3d'), acc); raise exception 'verify without proof';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  begin perform public.fin_record_refund_proof(ref.id, ref.version, 1, gen_random_uuid(), pg_temp.fp('h3e'), acc); raise exception 'accountant proof';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  file_id := pg_temp.fx_proof(gen_random_uuid()::text, tmu);
+  begin perform public.fin_record_refund_proof(ref.id, null, file_id, gen_random_uuid(), pg_temp.fp('h3f'), techu); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.fin_record_refund_proof(ref.id, ref.version, pg_temp.fx_proof(gen_random_uuid()::text, acc), gen_random_uuid(), pg_temp.fp('h3g'), techu);
+    raise exception 'file uploaded by someone else';
+  exception when others then if sqlerrm not like '%FIN_FILE_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_refund_proof(987654321, 1, file_id, gen_random_uuid(), pg_temp.fp('h3h'), techu); raise exception 'unknown refund';
+  exception when others then if sqlerrm not like '%FIN_REFUND_NOT_FOUND%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs; select count(*) into fev from public.finance_events;
+  res := public.fin_record_refund_proof(ref.id, ref.version, file_id, gen_random_uuid(), pg_temp.fp('h3i'), tmu);
+  if res->>'status' <> 'executed_pending_verification' or (res->>'version')::int <> ref.version + 1 then raise exception 'proof by manager %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select count(*) from public.finance_events) <> fev then raise exception 'proof: one event + one audit'; end if;
+  begin perform public.fin_record_refund_proof(ref.id, ref.version + 1, file_id, gen_random_uuid(), pg_temp.fp('h3j'), techu); raise exception 'proof twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  begin perform public.fin_verify_contractor_refund(ref.id, ref.version + 1, gen_random_uuid(), pg_temp.fp('h3k'), techu); raise exception 'technician verified';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_verify_contractor_refund(ref.id, null, gen_random_uuid(), pg_temp.fp('h3l'), acc); raise exception 'null version verify';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs; select count(*) into fev from public.finance_events;
+  res := public.fin_verify_contractor_refund(ref.id, ref.version + 1, gen_random_uuid(), pg_temp.fp('h3m'), acc);
+  if res->>'status' <> 'executed' then raise exception 'verify %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select count(*) from public.finance_events) <> fev then raise exception 'verify: one event + one audit'; end if;
+  if (select kind || ':' || amount from public.contractor_custody_entries where request_id = rid and kind = 'refunded_to_customer') <> 'refunded_to_customer:115.00' then
+    raise exception 'custody refunded_to_customer'; end if;
+  if (select status from public.aw_requests where id = rid) <> 'canceled_refunded' then raise exception 'closed after verify'; end if;
+  -- Company refund: bank row checks, amount mismatch, reuse, roles, counts.
+  rid := pg_temp.fx_paid('t10d', 'direct');
+  res := public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('h4a'), acc);
+  select * into ref from public.finance_refunds where request_id = rid;
+  begin perform public.fin_record_refund_proof(ref.id, ref.version, file_id, gen_random_uuid(), pg_temp.fp('h4b'), techu); raise exception 'proof on company refund';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  begin perform public.fin_verify_contractor_refund(ref.id, ref.version, gen_random_uuid(), pg_temp.fp('h4c'), acc); raise exception 'verify on company refund';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  txn := (public.fin_record_bank_transaction('in', today, '115.00', 'RF-IN', '', 'customer_receipt', null, null, null, gen_random_uuid(), pg_temp.fp('h4d'), acc)->>'id')::bigint;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4e'), acc); raise exception 'incoming transfer';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_INVALID%' then raise; end if; end;
+  txn := (public.fin_record_bank_transaction('out', today, '110.00', 'RF-LOW', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('h4f'), acc)->>'id')::bigint;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4g'), acc); raise exception 'amount differs';
+  exception when others then if sqlerrm not like '%FIN_AMOUNT_MISMATCH%' then raise; end if; end;
+  txn := (public.fin_record_bank_transaction('out', today, '115.00', 'RF-OK', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('h4h'), acc)->>'id')::bigint;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4i'), techu); raise exception 'technician executed';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_execute_company_refund(ref.id, null, txn, gen_random_uuid(), pg_temp.fp('h4j'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, null, gen_random_uuid(), pg_temp.fp('h4k'), acc); raise exception 'null bank';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_INVALID%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs; select count(*) into fev from public.finance_events;
+  res := public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4l'), acc);
+  if res->>'status' <> 'executed' or (res->>'bankTransactionId')::bigint <> txn then raise exception 'execute %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select count(*) from public.finance_events) <> fev then raise exception 'execute: one event + one audit'; end if;
+  -- The same outgoing transfer cannot refund another request.
+  rid := pg_temp.fx_paid('t10e', 'direct');
+  res := public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('h5a'), acc);
+  select * into ref from public.finance_refunds where request_id = rid;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h5b'), acc); raise exception 'transfer reused';
+  exception when others then if sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
+
+  -- Settlement helper: a payable in a draft batch refuses the cancellation; a paid payable opens a receivable on the net share.
+  rid := pg_temp.fx_paid('t10f', 'direct');
+  select * into pay from public.contractor_payables where request_id = rid;
+  insert into public.contractor_payout_batches (contractor_technician_id, items_total, transfer_amount, status, created_by_user_id)
+    values (tm, pay.amount, pay.amount, 'draft', acc) returning id into batch;
+  insert into public.contractor_payout_batch_items (batch_id, payable_id, amount) values (batch, pay.id, pay.amount);
+  update public.contractor_payables set status = 'in_batch', version = version + 1 where id = pay.id;
+  begin perform public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('h6a'), acc);
+    raise exception 'canceled while in draft batch';
+  exception when others then if sqlerrm not like '%FIN_PAYABLE_IN_DRAFT_BATCH%' then raise; end if; end;
+  if (select status from public.aw_requests where id = rid) <> 'ready_to_execute' or (select count(*) from public.finance_refunds where request_id = rid) <> 0 then
+    raise exception 'draft batch refusal left state'; end if;
+  txn := (public.fin_record_bank_transaction('out', today, '100.00', 'PO-1', 'tm', 'contractor_payout', null, tm, null, gen_random_uuid(), pg_temp.fp('h6b'), acc)->>'id')::bigint;
+  select id into ouser from public.users where email = 'chk.own@local.test';
+  update public.contractor_payout_batches set status = 'transferred', bank_transaction_id = txn, confirmed_by_user_id = ouser, transferred_at = now(),
+    version = version + 1 where id = batch;
+  update public.contractor_payables set status = 'paid', version = version + 1 where id = pay.id;
+  res := public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('h6c'), acc);
+  if res->>'status' <> 'cancellation_pending_refund' or (select payer from public.finance_refunds where request_id = rid) <> 'company' then
+    raise exception 'cancel after payout %', res; end if;
+  if (select amount || ':' || status || ':' || reason_kind from public.contractor_receivables where request_id = rid) <> '100.00:open:full_cancel' then
+    raise exception 'receivable on net share'; end if;
+  if (select amount from public.contractor_payables where id = pay.id) <> 100.00 or (select status from public.contractor_payables where id = pay.id) <> 'paid' then
+    raise exception 'paid payable untouched'; end if;
+
+  -- Helper guards: invalid reductions raise stable codes, no refund when nothing was paid.
+  begin perform public.fin_apply_reduction(rid, 10, 20, 'full_cancel', 'full', '{}', 'سبب', acc); raise exception 'net above gross';
+  exception when others then if sqlerrm not like '%FIN_REDUCTION_INVALID%' then raise; end if; end;
+  begin perform public.fin_apply_reduction(rid, 10, 5, 'bogus', 'full', '{}', 'سبب', acc); raise exception 'bad reason kind';
+  exception when others then if sqlerrm not like '%FIN_REDUCTION_INVALID%' then raise; end if; end;
+  begin perform public.fin_apply_reduction((select id from fx where name = 'req_direct'), 115, 100, 'full_cancel', 'full', '{}', 'سبب', acc); raise exception 'refund above paid';
+  exception when others then if sqlerrm not like '%FIN_REFUND_EXCEEDS_PAID%' then raise; end if; end;
+  begin perform public.fin_apply_reduction(rid, 115, 100, 'full_cancel', 'full', '{}', 'سبب', acc); raise exception 'receivable above paid share';
+  exception when others then if sqlerrm not like '%FIN_REDUCTION_INVALID%' then raise; end if; end;
+  raise notice 'task10 hardening: ok';
+end;
+$$;
 rollback;
