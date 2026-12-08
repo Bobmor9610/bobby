@@ -500,4 +500,122 @@ begin
   raise notice 'task7 fixes: ok';
 end;
 $$;
+-- Task 8: company buyer, company approval, cancellation request
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  pipe bigint := (select id from fx where name = 'pipe'); company bigint := (select id from fx where name = 'company');
+  branch bigint := (select id from fx where name = 'branch');
+  res jsonb; rid bigint; v int; ev int; au int; k uuid := gen_random_uuid(); r2 jsonb;
+begin
+  res := public.aw_submit_request(pg_temp.fx_order(), 'company',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '10', 'discountRequested', '100.00', 'discountReason', 'عقد سنوي')),
+    null, gen_random_uuid(), pg_temp.fp('co1'), techu);
+  rid := (res->>'id')::bigint;
+  res := public.aw_decide_pricing(rid, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'discount', 'approve')), '', gen_random_uuid(), pg_temp.fp('co2'), acc);
+  if res->>'status' <> 'awaiting_company_approval' or res->>'grossTotal' <> '1035.00' then raise exception 'company priced %', res; end if;
+  v := (res->>'version')::int;
+  begin
+    perform public.aw_record_company_approval(rid, v, 'م. خالد', '1035.00', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co3'), acc);
+    raise exception 'approval without buyer';
+  exception when others then if sqlerrm not like '%AW_BUYER_REQUIRED%' then raise; end if; end;
+  -- roles, null/stale version, bad ids
+  begin perform public.aw_assign_buyer(rid, v, company, branch, gen_random_uuid(), pg_temp.fp('co4a'), techu); raise exception 'technician assigned buyer';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_assign_buyer(rid, null, company, branch, gen_random_uuid(), pg_temp.fp('co4b'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_assign_buyer(rid, v + 5, company, branch, gen_random_uuid(), pg_temp.fp('co4c'), acc); raise exception 'stale version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_assign_buyer(rid, v, 987654321, null, gen_random_uuid(), pg_temp.fp('co4d'), acc); raise exception 'unknown account';
+  exception when others then if sqlerrm not like '%FIN_ACCOUNT_NOT_FOUND%' then raise; end if; end;
+  begin perform public.aw_assign_buyer(rid, v, company, 987654321, gen_random_uuid(), pg_temp.fp('co4e'), acc); raise exception 'unknown branch';
+  exception when others then if sqlerrm not like '%FIN_BRANCH_NOT_FOUND%' then raise; end if; end;
+  begin perform public.aw_assign_buyer(rid, v, null, null, gen_random_uuid(), pg_temp.fp('co4f'), acc); raise exception 'null account';
+  exception when others then if sqlerrm not like '%FIN_ACCOUNT_NOT_FOUND%' then raise; end if; end;
+  begin perform public.aw_assign_buyer(rid, v, company, branch, gen_random_uuid(), pg_temp.fp('co4g'), acc); raise exception 'inactive branch';
+  exception when others then if sqlerrm not like '%FIN_BRANCH_NOT_FOUND%' then raise; end if; end;
+  perform public.fin_save_customer_branch(company, branch, 'Branch Riyadh 2', '{"city":"Jeddah"}', 'active', gen_random_uuid(), pg_temp.fp('co4h'), acc);
+  select count(*) into ev from public.aw_request_events where request_id = rid;
+  select count(*) into au from public.audit_logs;
+  res := public.aw_assign_buyer(rid, v, company, branch, k, pg_temp.fp('co4'), acc);
+  if (res->>'version')::int <> v + 1 or (res->>'customerAccountId')::bigint <> company or (res->>'branchId')::bigint <> branch
+     or res->>'status' <> 'awaiting_company_approval' or res->>'priceLockedAt' is not null then raise exception 'buyer assigned %', res; end if;
+  if (select count(*) from public.aw_request_events where request_id = rid) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'assign_buyer must write one event and one audit row'; end if;
+  r2 := public.aw_assign_buyer(rid, v, company, branch, k, pg_temp.fp('co4'), acc);
+  if r2->>'replayed' <> 'true' or (r2->>'version')::int <> v + 1 then raise exception 'assign replay %', r2; end if;
+  v := (res->>'version')::int;
+  -- approval validations
+  begin perform public.aw_record_company_approval(rid, v, 'م. خالد', '1000.00', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co5'), acc);
+    raise exception 'approval below due';
+  exception when others then if sqlerrm not like '%AW_APPROVAL_BELOW_DUE%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, null, 'م. خالد', '1035.00', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co5a'), acc);
+    raise exception 'null version approval';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, v, null, '1035.00', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co5b'), acc);
+    raise exception 'null representative';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, v, 'م. خالد', '1035.00', repeat('x', 201), null, gen_random_uuid(), pg_temp.fp('co5c'), acc);
+    raise exception 'long reference';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, v, 'م. خالد', '1035.00', 'PO-77', 987654321, gen_random_uuid(), pg_temp.fp('co5d'), acc);
+    raise exception 'unknown evidence file';
+  exception when others then if sqlerrm not like '%FIN_FILE_INVALID%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, v, 'م. خالد', '1035', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co5e'), acc);
+    raise exception 'bad money';
+  exception when others then if sqlerrm not like '%AW_MONEY_FORMAT_INVALID%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, v, 'م. خالد', '1035.00', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co5f'), techu);
+    raise exception 'technician approved';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events where request_id = rid;
+  select count(*) into au from public.audit_logs;
+  res := public.aw_record_company_approval(rid, v, 'م. خالد', '1035.00', 'PO-77', null, gen_random_uuid(), pg_temp.fp('co6'), acc);
+  if res->>'status' <> 'ready_to_execute' or res->>'priceLockedAt' is null or res->>'nextAction' <> 'report_execution'
+     or (res->>'version')::int <> v + 1 then raise exception 'company approved %', res; end if;
+  if (select count(*) from public.aw_request_events where request_id = rid) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'approval must write one event and one audit row'; end if;
+  -- buyer is frozen once the price is locked
+  begin perform public.aw_assign_buyer(rid, (res->>'version')::int, company, null, gen_random_uuid(), pg_temp.fp('co7'), acc);
+    raise exception 'buyer changed after lock';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  begin perform public.aw_record_company_approval(rid, (res->>'version')::int, 'م. خالد', '1035.00', 'PO-78', null, gen_random_uuid(), pg_temp.fp('co8'), acc);
+    raise exception 'second approval';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  insert into fx values ('req_company', rid);
+
+  -- Technician cancels before payment: immediate, no money.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('cb1'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  begin perform public.aw_request_cancellation(rid, v, 'العميل اعتذر', gen_random_uuid(), pg_temp.fp('cb2a'), acc); raise exception 'accountant canceled';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_request_cancellation(rid, null, 'العميل اعتذر', gen_random_uuid(), pg_temp.fp('cb2b'), techu); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_request_cancellation(rid, v, 'x', gen_random_uuid(), pg_temp.fp('cb2c'), techu); raise exception 'short reason';
+  exception when others then if sqlerrm not like '%AW_REASON_REQUIRED%' then raise; end if; end;
+  begin perform public.aw_request_cancellation(rid, v, repeat('x', 1001), gen_random_uuid(), pg_temp.fp('cb2d'), techu); raise exception 'long reason';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  res := public.aw_request_cancellation(rid, v, 'العميل اعتذر', gen_random_uuid(), pg_temp.fp('cb2'), techu);
+  if res->>'status' <> 'canceled_before_payment' or (res->>'version')::int <> v + 1 then raise exception 'cancel before payment %', res; end if;
+  begin perform public.aw_request_cancellation(rid, (res->>'version')::int, 'مرة ثانية', gen_random_uuid(), pg_temp.fp('cb3'), techu); raise exception 'cancel twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+
+  -- The top-level team manager may cancel for a direct member; an unrelated technician may not.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('cm1'), techu);
+  res := public.aw_request_cancellation((res->>'id')::bigint, (res->>'version')::int, 'المدير ألغى', gen_random_uuid(), pg_temp.fp('cm2'),
+    (select id from fx where name = 'tmu'));
+  if res->>'status' <> 'canceled_before_payment' then raise exception 'manager cancel %', res; end if;
+
+  -- In ready_to_execute the technician only records a request for the accountant.
+  rid := (select id from fx where name = 'req_company');
+  v := (select version from public.aw_requests where id = rid);
+  res := public.aw_request_cancellation(rid, v, 'العميل غير رأيه', gen_random_uuid(), pg_temp.fp('cb4'), techu);
+  if res->>'status' <> 'ready_to_execute' or (res->>'version')::int <> v + 1 or res->>'nextAction' <> 'none'
+     or (select cancellation_requested_at from public.aw_requests where id = rid) is null then raise exception 'cancellation requested %', res; end if;
+  begin perform public.aw_request_cancellation(rid, (res->>'version')::int, 'مرة ثانية', gen_random_uuid(), pg_temp.fp('cb5'), techu); raise exception 'request twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  raise notice 'task8 buyer: ok';
+end;
+$$;
 rollback;
