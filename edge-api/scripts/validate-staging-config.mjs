@@ -218,6 +218,17 @@ function validateLocalConfig() {
       readString(productionVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "true",
     { value: "staging=true,production=true" },
   );
+  const awFinanceFlags = ["AW_V2_HTTP_ENABLED", "AW_V2_WRITES_ENABLED", "FINANCE_HTTP_ENABLED", "FINANCE_WRITES_ENABLED"];
+  addCheck(
+    "aw_finance_flags_off_in_production",
+    awFinanceFlags.every((flag) => readString(productionVars, flag) === "false"),
+    { value: awFinanceFlags.map((flag) => `${flag}=${readString(productionVars, flag) || "missing"}`).join(",") },
+  );
+  addCheck(
+    "aw_finance_flags_declared_in_staging",
+    awFinanceFlags.every((flag) => ["true", "false"].includes(readString(stagingVars, flag))),
+    { value: awFinanceFlags.map((flag) => `${flag}=${readString(stagingVars, flag) || "missing"}`).join(",") },
+  );
   const missingSecretDeclarations = REQUIRED_SECRETS.filter((name) => !requiredSecrets.includes(name));
   addCheck("staging_secret_declarations", missingSecretDeclarations.length === 0, {
     missing: missingSecretDeclarations,
