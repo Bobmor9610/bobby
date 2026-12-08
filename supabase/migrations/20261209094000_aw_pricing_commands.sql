@@ -82,7 +82,7 @@ begin
     select * into parent from public.aw_requests where id = root_id for update;
     if not found or parent.service_order_id <> o.id then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'P0001'; end if;
     if parent.price_locked_at is null or parent.cancellation_requested_at is not null
-       or parent.status in ('cancellation_pending_refund', 'canceled_refunded') then
+       or parent.status in ('cancellation_pending_refund', 'canceled_refunded', 'canceled_before_payment', 'closed') then
       raise exception 'AW_PARENT_NOT_PAID' using errcode = 'PT409'; end if;
     if parent.buyer_kind <> p_buyer_kind then raise exception 'AW_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   elsif exists (select 1 from public.aw_requests where service_order_id = o.id and parent_request_id is null

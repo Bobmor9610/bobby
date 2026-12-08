@@ -110,6 +110,9 @@ begin
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'aw_cancel_request', p_fingerprint);
   if replay is not null then return replay; end if;
   r := public.aw_lock_request(p_request_id, p_expected_version);
+  if r.parent_request_id is null and exists (select 1 from public.aw_requests c where c.parent_request_id = r.id
+      and c.status not in ('closed', 'canceled_before_payment', 'canceled_refunded')) then
+    raise exception 'AW_OPEN_INCREASE_EXISTS' using errcode = 'PT409'; end if;
   if length(reason) < 3 then raise exception 'AW_REASON_REQUIRED' using errcode = 'P0001'; end if;
   if length(reason) > 1000 then raise exception 'AW_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   select * into receipt from public.finance_customer_receipts where request_id = r.id and status in ('recorded', 'verified') for update;
@@ -220,6 +223,7 @@ begin
   select t.amount - coalesce(sum(x.amount), 0) into used from public.finance_refunds x where x.bank_transaction_id = t.id;
   if used is distinct from t.amount then raise exception 'FIN_SOURCE_ALREADY_USED' using errcode = 'PT409'; end if;
   if t.amount <> f.amount then raise exception 'FIN_AMOUNT_MISMATCH' using errcode = 'P0001'; end if;
+  if t.value_date < (f.approved_at at time zone 'Asia/Riyadh')::date then raise exception 'FIN_REFUND_DATE_MISMATCH' using errcode = 'PT409'; end if;
   begin
     update public.finance_refunds set status = 'executed', bank_transaction_id = t.id, executed_by_user_id = p_actor_user_id, executed_at = now(),
       version = version + 1 where id = f.id;

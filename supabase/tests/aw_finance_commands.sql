@@ -1056,6 +1056,9 @@ begin
   txn := (public.fin_record_bank_transaction('out', today, '110.00', 'RF-LOW', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('h4f'), acc)->>'id')::bigint;
   begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4g'), acc); raise exception 'amount differs';
   exception when others then if sqlerrm not like '%FIN_AMOUNT_MISMATCH%' then raise; end if; end;
+  txn := (public.fin_record_bank_transaction('out', today - 1, '115.00', 'RF-OLD', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('h4h0'), acc)->>'id')::bigint;
+  begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4h1'), acc); raise exception 'transfer before approval';
+  exception when others then if sqlerrm not like '%FIN_REFUND_DATE_MISMATCH%' then raise; end if; end;
   txn := (public.fin_record_bank_transaction('out', today, '115.00', 'RF-OK', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('h4h'), acc)->>'id')::bigint;
   begin perform public.fin_execute_company_refund(ref.id, ref.version, txn, gen_random_uuid(), pg_temp.fp('h4i'), techu); raise exception 'technician executed';
   exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
@@ -1109,6 +1112,27 @@ begin
   exception when others then if sqlerrm not like '%FIN_REFUND_EXCEEDS_PAID%' then raise; end if; end;
   begin perform public.fin_apply_reduction(rid, 115, 100, 'full_cancel', 'full', '{}', 'سبب', acc); raise exception 'receivable above paid share';
   exception when others then if sqlerrm not like '%FIN_REDUCTION_INVALID%' then raise; end if; end;
+  -- Fix round 1: open increases block the root cancel; a canceled parent takes no increase.
+  rid := pg_temp.fx_paid('t10g', 'custody');
+  res := public.aw_submit_request((select service_order_id from public.aw_requests where id = rid), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), rid, gen_random_uuid(), pg_temp.fp('i1'), techu);
+  v := (res->>'id')::bigint;
+  begin perform public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('i2'), acc);
+    raise exception 'root canceled with open increase';
+  exception when others then if sqlerrm not like '%AW_OPEN_INCREASE_EXISTS%' then raise; end if; end;
+  perform public.aw_cancel_request(v, (select version from public.aw_requests where id = v), 'سبب', gen_random_uuid(), pg_temp.fp('i3'), acc);
+  if (select status from public.aw_requests where id = v) <> 'canceled_before_payment' then raise exception 'increase canceled'; end if;
+  res := public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('i4'), acc);
+  if res->>'status' <> 'cancellation_pending_refund' then raise exception 'root cancel after increase canceled %', res; end if;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('i5'), techu);
+  rid := (res->>'id')::bigint;
+  update public.aw_requests set price_locked_at = now(), version = version + 1 where id = rid;
+  perform public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'سبب', gen_random_uuid(), pg_temp.fp('i6'), acc);
+  begin perform public.aw_submit_request((select service_order_id from public.aw_requests where id = rid), 'individual',
+      jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), rid, gen_random_uuid(), pg_temp.fp('i7'), techu);
+    raise exception 'increase on canceled_before_payment parent';
+  exception when others then if sqlerrm not like '%AW_PARENT_NOT_PAID%' then raise; end if; end;
   raise notice 'task10 hardening: ok';
 end;
 $$;
