@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLang } from '../context/LangContext';
 import repository from '../repositories/additionalWorksRepository';
@@ -36,7 +36,7 @@ function Photos({ request, lang }) {
   </section>;
 }
 
-function LegacyTechnicianAdditionalWorks({ view = 'list', readOnly = false }) {
+function LegacyTechnicianAdditionalWorks({ view = 'list', readOnly = false, embedded = false }) {
   const { orderId } = useParams();
   const { lang } = useLang(); const ar = lang === 'ar';
   const [order, setOrder] = useState(null);
@@ -86,11 +86,11 @@ function LegacyTechnicianAdditionalWorks({ view = 'list', readOnly = false }) {
   };
   const saved = detail => { setSelected(detail); setEditing(false); if (view === 'list') readList(); };
 
-  return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}>
-    <header className="panel"><h1>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h1>
+  return <section className={embedded ? undefined : 'page-shell'} dir={ar ? 'rtl' : 'ltr'}>
+    {embedded ? null : <header className="panel"><h1>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h1>
       <p>{ar ? 'طلباتك وطلبات فريقك بحسب الصلاحية. ارفع الطلب من صفحة أمر الخدمة المحدد.' : 'Your scoped requests and team requests. Submit from a specific service order.'}</p>
       <Link className="btn-light" to="/technician">{ar ? 'العودة للمهام' : 'Back to tasks'}</Link>{view === 'create' ? <Link className="btn-light" to="/technician/additional-works">{ar ? 'قائمة الأعمال الإضافية' : 'Additional works list'}</Link> : null}
-    </header>
+    </header>}
     {error ? <p className="panel" role="alert">{error}</p> : null}
     {loading ? <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p> : null}
     {view === 'create' && order && !selected ? <section className="panel">
@@ -127,45 +127,49 @@ function LegacyTechnicianAdditionalWorks({ view = 'list', readOnly = false }) {
 function TechnicianAwV2({ view, orderId, lang }) {
   const ar = lang === 'ar';
   const [rows, setRows] = useState([]); const [cursor, setCursor] = useState(null); const [selected, setSelected] = useState(null);
-  const [error, setError] = useState(''); const [parentRequestId, setParentRequestId] = useState(null);
+  const [error, setError] = useState(''); const [increase, setIncrease] = useState(false);
+  const [loading, setLoading] = useState(false); const [loaded, setLoaded] = useState(false);
+  const busy = useRef(false);
   const load = async (next) => {
-    try { const page = await v2Repository.listTechnician(next); setRows((old) => (next ? [...old, ...page.items] : page.items)); setCursor(page.nextCursor || null); setError(''); }
+    if (busy.current) return;
+    busy.current = true; setLoading(true);
+    try { const page = await v2Repository.listTechnician(next); setRows((old) => (next ? [...old, ...page.items] : page.items)); setCursor(page.nextCursor || null); setError(''); setLoaded(true); }
     catch (cause) { setError(awV2Message(cause, lang)); }
+    finally { busy.current = false; setLoading(false); }
   };
   // The list is read once per view change.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (view !== 'create') load(null); }, [view]);
-  useEffect(() => {
-    if (view !== 'create' || !orderId) return undefined;
-    let active = true;
-    v2Repository.quoteContext(orderId).then((ctx) => {
-      const paidRoot = (ctx.requests || []).find((r) => !r.parentRequestId && r.paid && !['closed', 'canceled_refunded'].includes(r.status));
-      if (active) setParentRequestId(ctx.openRootRequestId && paidRoot ? paidRoot.id : null);
-    }).catch(() => { if (active) setParentRequestId(null); });
-    return () => { active = false; };
-  }, [view, orderId]);
+  const onMode = useCallback((mode) => setIncrease(Boolean(mode.increase)), []);
+  const backToTasks = <Link className="btn-light" to="/technician">{ar ? 'العودة للمهام' : 'Back to tasks'}</Link>;
   const help = <details className="panel"><summary>{ar ? 'كيف تعمل الأعمال الإضافية' : 'How additional works work'}</summary><ol>
     <li>{ar ? 'اختر البند والكمية؛ السعر من قائمة المنشأة ولا يُعدَّل.' : 'Pick the item and quantity; the price comes from the company list and cannot be edited.'}</li>
     <li>{ar ? 'اطلب الخصم بالريال مع السبب، وانتظر قرار المحاسب قبل التحصيل.' : 'Request a discount in riyals with a reason, and wait for the accountant before collecting.'}</li>
     <li>{ar ? 'حصّل المبلغ المعروض كاملًا، وورّد كل طلب بتحويل مستقل.' : 'Collect the displayed amount in full, and remit each request in a separate transfer.'}</li></ol></details>;
   if (view === 'create') {
-    return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}><header className="panel"><h1>{parentRequestId ? (ar ? 'زيادة كمية على طلب مدفوع' : 'Increase on a paid request') : (ar ? 'طلب أعمال إضافية' : 'Additional works request')}</h1></header>
+    return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}><header className="panel"><h1>{increase ? (ar ? 'زيادة كمية على طلب مدفوع' : 'Increase on a paid request') : (ar ? 'طلب أعمال إضافية' : 'Additional works request')}</h1>
+      {backToTasks}<Link className="btn-light" to="/technician/additional-works">{ar ? 'قائمة الأعمال الإضافية' : 'Additional works list'}</Link></header>
       {help}
-      <article className="panel"><AwRequestForm key={orderId} orderId={orderId} lang={lang} parentRequestId={parentRequestId} onSubmitted={(r) => setSelected(r.id)} onOpenRequest={setSelected} /></article>
+      <article className="panel"><AwRequestForm key={orderId} orderId={orderId} lang={lang} onMode={onMode} onSubmitted={(r) => setSelected(r.id)} onOpenRequest={setSelected} /></article>
       {selected ? <AwRequestDetail requestId={selected} lang={lang} onBack={() => setSelected(null)} /> : null}</section>;
   }
-  if (selected) return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}><AwRequestDetail requestId={selected} lang={lang} onBack={() => { setSelected(null); load(null); }} /></section>;
+  if (selected) return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}>
+    <header className="panel"><h1>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h1>{backToTasks}</header>
+    <AwRequestDetail requestId={selected} lang={lang} onBack={() => { setSelected(null); load(null); }} /></section>;
   return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}>
-    <header className="panel"><h1>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h1></header>
+    <header className="panel"><h1>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h1>{backToTasks}</header>
     {help}
     <AwCustodyPanel lang={lang} />
-    <article className="panel">{rows.map((row) => <div className="aw2-row" key={row.id}><div><strong>{row.requestNumber}</strong>
-      <p>{awV2Status(row.status, lang)} · <span className="aw2-amount">{formatSar(row.grossTotal, lang)}</span></p><p>{awV2NextAction(row.nextAction, lang)}</p></div>
+    <article className="panel">
+      {loading && !rows.length ? <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p> : null}
+      {loaded && !rows.length && !error ? <p role="status" data-empty>{ar ? 'لا توجد طلبات.' : 'No requests.'}</p> : null}
+      {rows.map((row) => <div className="aw2-row" key={row.id}><div><strong>{row.requestNumber}</strong>
+      <p>{awV2Status(row.status, lang)} · <span className="aw2-amount">{row.status === 'pricing_pending' ? (ar ? 'بانتظار التسعير' : 'Awaiting price') : formatSar(row.grossTotal, lang)}</span></p><p>{awV2NextAction(row.nextAction, lang)}</p></div>
       <button type="button" className="btn-primary" onClick={() => setSelected(row.id)}>{ar ? 'فتح' : 'Open'}</button></div>)}
-      {cursor ? <button type="button" className="btn-light" onClick={() => load(cursor)}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
+      {cursor ? <button type="button" className="btn-light" data-action="load-more" disabled={loading} onClick={() => load(cursor)}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
       {error ? <p role="alert" className="form-error">{error}</p> : null}</article>
     <h2>{ar ? 'طلبات سابقة (النظام السابق)' : 'Earlier requests (previous system)'}</h2>
-    <LegacyTechnicianAdditionalWorks view="list" readOnly />
+    <LegacyTechnicianAdditionalWorks view="list" readOnly embedded />
   </section>;
 }
 

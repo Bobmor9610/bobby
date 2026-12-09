@@ -12,7 +12,7 @@ const INTEGER = /^[1-9]\d{0,7}$/;
 
 // Technician request form. The list price is shown, never typed (the server decides it).
 // One submit = one frozen {key, body}; any input change drops the pair so the next submit is a new command.
-export default function AwRequestForm({ orderId, lang, parentRequestId = null, onSubmitted, onOpenRequest }) {
+export default function AwRequestForm({ orderId, lang, parentRequestId = null, onSubmitted, onOpenRequest, onMode }) {
   const ar = lang === 'ar';
   const t = (arabic, english) => (ar ? arabic : english);
   const [context, setContext] = useState(null);
@@ -36,6 +36,8 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
   const rootPaid = Boolean(openRootSummary?.paid);
   // An explicit parent wins; otherwise a paid open root turns the form into an increase.
   const effectiveParent = parentRequestId || (openRootId && rootPaid ? openRootId : null);
+  const isIncrease = Boolean(parentRequestId || (openRootId && rootPaid));
+  useEffect(() => { onMode?.({ increase: isIncrease }); }, [isIncrease, onMode]);
   const blockedByUnpaidRoot = !parentRequestId && Boolean(openRootId) && !rootPaid;
 
   useEffect(() => {
@@ -57,6 +59,7 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
   const items = context?.items || [];
   const itemOf = (line) => items.find((item) => String(item.id) === String(line.catalogItemId));
   const cancellationRequested = Boolean(root?.cancellationRequestedAt);
+  const rootClosedForIncrease = Boolean(root) && (root.status === 'cancellation_pending_refund' || /^canceled_/.test(root.status || ''));
   const rootPending = Boolean(effectiveParent) && !root;
 
   function quantityProblem(line, item) {
@@ -112,7 +115,7 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
 
   async function submit(event) {
     event.preventDefault();
-    if (inFlight.current || done || cancellationRequested || blockedByUnpaidRoot || rootPending) return;
+    if (inFlight.current || done || cancellationRequested || rootClosedForIncrease || blockedByUnpaidRoot || rootPending) return;
     const problem = validate();
     setError(problem);
     if (problem) return;
@@ -147,11 +150,12 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
   if (done) return <p className="aw2-notice" role="status">{t('أُرسل الطلب.', 'The request was sent.')}</p>;
 
   const buyerLocked = Boolean(effectiveParent);
-  const lock = cancellationRequested || rootPending;
+  const lock = cancellationRequested || rootClosedForIncrease || rootPending;
   return <form className="aw2-form" onSubmit={submit} noValidate>
     <fieldset className="aw2-body" disabled={busy}>
     {effectiveParent ? <p className="muted">{t('زيادة على طلب مدفوع: يبقى المشتري كما في الطلب الأصلي.', 'Increase on a paid request: the buyer stays as in the original.')}</p> : null}
     {cancellationRequested ? <p role="alert" className="form-error">{t('طُلب إلغاء الطلب الأصلي؛ لا يمكن إضافة زيادة الآن.', 'Cancellation was requested on the original; no increase now.')}</p> : null}
+    {rootClosedForIncrease && !cancellationRequested ? <p role="alert" className="form-error">{t('الطلب الأصلي ملغى أو قيد الإلغاء؛ لا يمكن إضافة زيادة عليه.', 'The original request is canceled or being canceled; no increase can be added.')}</p> : null}
     <fieldset className="aw2-buyer" disabled={buyerLocked}>
       <legend>{t('المشتري', 'Buyer')}</legend>
       {['individual', 'company'].map((kind) => <label key={kind}>

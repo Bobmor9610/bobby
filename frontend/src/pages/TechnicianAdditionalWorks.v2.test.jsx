@@ -108,3 +108,36 @@ describe('Production is unchanged: November page and no v2 request', () => {
     [repository.listTechnician, repository.getTechnician, repository.quoteContext, repository.submit, repository.custody].forEach((fn) => expect(fn).not.toHaveBeenCalled());
   });
 });
+
+test('an unpriced pricing_pending row shows awaiting-price text, not 0.00; empty list says so; no double h1; back link', async () => {
+  useAwStatus.mockReturnValue({ ...ALL_OFF, awHttp: true, awWrites: true });
+  repository.custody.mockRejectedValue(new Error('x'));
+  repository.listTechnician.mockResolvedValue({ items: [{ id: 5, requestNumber: 'AWR-2026-000005', status: 'pricing_pending', grossTotal: '0.00', nextAction: 'await_decision' }], nextCursor: null });
+  await renderList();
+  expect(container.textContent).toContain('بانتظار التسعير');
+  expect(container.textContent).not.toContain('0.00 ر.س');
+  expect(container.querySelectorAll('h1')).toHaveLength(1);
+  expect([...container.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/technician')).toBe(true);
+});
+
+test('empty v2 list shows the empty state; load more is disabled while loading and hidden without a cursor', async () => {
+  useAwStatus.mockReturnValue({ ...ALL_OFF, awHttp: true, awWrites: true });
+  repository.custody.mockRejectedValue(new Error('x'));
+  repository.listTechnician.mockResolvedValue({ items: [], nextCursor: null });
+  await renderList();
+  expect(container.querySelector('[data-empty]')).not.toBeNull();
+  expect(container.querySelector('[data-action="load-more"]')).toBeNull();
+  repository.listTechnician.mockReset();
+  let release;
+  repository.listTechnician.mockResolvedValueOnce({ items: [{ id: 1, requestNumber: 'A1', status: 'closed', grossTotal: '1.00' }], nextCursor: { id: 1 } })
+    .mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+  await act(async () => { root.unmount(); }); root = createRoot(container); resetAwStatusCache();
+  await renderList();
+  const more = () => container.querySelector('[data-action="load-more"]');
+  await act(async () => { more().click(); await flush(); });
+  expect(more().disabled).toBe(true);
+  await act(async () => { more().click(); await flush(); });
+  expect(repository.listTechnician).toHaveBeenCalledTimes(2);
+  await act(async () => { release({ items: [], nextCursor: null }); await flush(); });
+  expect(more()).toBeNull();
+});

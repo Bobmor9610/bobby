@@ -75,7 +75,6 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload, o
       for (const line of request.lines || []) {
         const value = normalizeDecimalInput(valueOf(line));
         if (!isQuantityText(value)) { setError(t('الكمية المنفذة غير صحيحة.', 'Invalid executed quantity.')); return; }
-        if (line.quantityKind === 'integer' && !/^\d+$/.test(value)) { setError(t('الكمية لهذا البند عدد صحيح.', 'The quantity for this item is a whole number.')); return; }
         const done = toHundredths(value);
         const ordered = toHundredths(line.orderedQuantity);
         if (done > ordered) { setError(t('الكمية المنفذة أكبر من المطلوبة.', 'The executed quantity exceeds the ordered quantity.')); return; }

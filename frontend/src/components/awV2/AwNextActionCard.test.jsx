@@ -187,6 +187,28 @@ describe('detail', () => {
 
   const full = { ...collectRequest, requestNumber: 'AW-2', lines: [{ id: 1, labelAr: 'بند', orderedQuantity: '1.00', listUnitPrice: '90.00', lineNet: '90.00', lineVat: '13.50', lineGross: '103.50' }] };
 
+  test('detail total shows awaiting-price while unpriced', async () => {
+    repository.getTechnician.mockResolvedValue(detail);
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    expect(container.querySelector('p strong.aw2-amount').textContent).toBe('بانتظار التسعير');
+  });
+
+  test('after a cancellation request the form does not come back and the reason is cleared; receipt is kept', async () => {
+    const base = { ...full, status: 'awaiting_payment', cancellationRequestedAt: null, receipt: { id: 4 } };
+    repository.getTechnician.mockResolvedValue(base);
+    repository.requestCancellation.mockResolvedValue({ id: 1, version: 4, status: 'awaiting_payment', nextAction: null, lines: base.lines });
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    const area = container.querySelector('textarea[name="cancelReason"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, 'العميل ألغى');
+      area.dispatchEvent(new Event('input', { bubbles: true })); await flush();
+    });
+    repository.getTechnician.mockReturnValue(new Promise(() => {}));
+    await click('button[data-action="cancel"]');
+    expect(container.querySelector('textarea[name="cancelReason"]')).toBeNull();
+    expect(container.querySelector('button[data-action="receipt"]')).not.toBeNull();
+  });
+
   test('409 with current: text survives the card remount', async () => {
     const current = { ...full, version: 4 };
     repository.getTechnician.mockResolvedValue(full);
@@ -261,12 +283,4 @@ test('labels follow the language and a missing refund is explained', async () =>
   expect(container.textContent).toContain('Copper run (m)');
   await render({ ...refundRequest, refunds: [] });
   expect(container.textContent).toContain('لا يوجد ردّ معتمد');
-});
-
-test('integer lines refuse decimals', async () => {
-  await render({ ...execRequest, lines: [{ ...execRequest.lines[0], quantityKind: 'integer', orderedQuantity: '10' }] });
-  await type(container.querySelector('input[name="executed-11"]'), '7.5');
-  await click('button[data-action="report"]');
-  expect(repository.reportExecution).not.toHaveBeenCalled();
-  expect(container.querySelector('[role="alert"]').textContent).toContain('عدد صحيح');
 });

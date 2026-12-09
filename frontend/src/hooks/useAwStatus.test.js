@@ -103,3 +103,12 @@ test('failures and timeouts are not cached, the next mount retries', async () =>
   expect(repository.status).toHaveBeenCalledTimes(2);
   expect(second.at(-1).awHttp).toBe(true);
 });
+
+test('a 404 (Worker without v2) is cached as all off: one request per session, later mounts do not ask', async () => {
+  repository.status.mockRejectedValue(Object.assign(new Error('404'), { response: { status: 404 } }));
+  await mount([]);
+  const again = [];
+  await mount(again);
+  expect(repository.status).toHaveBeenCalledTimes(1);
+  expect(again.at(-1)).toEqual({ loading: false, ...ALL_OFF });
+});

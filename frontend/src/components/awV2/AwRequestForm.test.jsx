@@ -154,6 +154,27 @@ test('the form is disabled while the root has a cancellation request', async () 
   expect(repository.submit).not.toHaveBeenCalled();
 });
 
+test('the form is disabled while the root is canceled or pending refund', async () => {
+  for (const status of ['cancellation_pending_refund', 'canceled_refunded']) {
+    repository.quoteContext.mockResolvedValue({ items: ITEMS, requests: [{ id: 3, paid: true }], openRootRequestId: 3 });
+    repository.getTechnician.mockResolvedValue({ id: 3, buyerKind: 'individual', status, cancellationRequestedAt: null });
+    await render();
+    expect(q('button[type="submit"]').disabled).toBe(true);
+    expect(container.textContent).toContain('ملغى أو قيد الإلغاء');
+    await submit();
+    expect(repository.submit).not.toHaveBeenCalled();
+  }
+});
+
+test('the quote context is read once and the mode is reported', async () => {
+  const onMode = jest.fn();
+  repository.quoteContext.mockResolvedValue({ items: ITEMS, requests: [{ id: 3, paid: true }], openRootRequestId: 3 });
+  repository.getTechnician.mockResolvedValue({ id: 3, buyerKind: 'individual', status: 'ready_to_execute' });
+  await render({ onMode });
+  expect(repository.quoteContext).toHaveBeenCalledTimes(1);
+  expect(onMode).toHaveBeenLastCalledWith({ increase: true });
+});
+
 test('lines can be removed and duplicate catalog items are refused', async () => {
   await render();
   await act(async () => q('button[data-action="add-list"]').click());

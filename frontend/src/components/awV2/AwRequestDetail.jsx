@@ -25,6 +25,7 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
   const seq = useRef(0);
   const guard = useRef(false);
   const [reason, setReason] = useState('');
+  const [cancelSent, setCancelSent] = useState(false);
 
   // Only the latest load of the current screen may apply; older or post-unmount answers are ignored.
   const load = useCallback(() => {
@@ -37,12 +38,17 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
   useEffect(() => { load(); return () => { seq.current += 1; }; }, [load]);
 
   const onChanged = useCallback((updated, source) => {
-    if (updated && Array.isArray(updated.lines)) { seq.current += 1; setRequest(updated); }
+    if (updated && Array.isArray(updated.lines)) {
+      seq.current += 1;
+      // A command result is not a full detail: keep receipt, refunds and cancellationRequestedAt unless it carries them.
+      // A server snapshot ('current') is complete and replaces.
+      setRequest((prev) => (source === 'result' && prev ? { ...prev, ...updated } : updated));
+    }
     if (source !== 'current') { if (source === 'result') setError(''); load(); }
   }, [load]);
   const onCurrent = useCallback((c) => onChanged(c, 'current'), [onChanged]);
-  const onApplied = useCallback((r) => onChanged(r, 'result'), [onChanged]);
-  const cancelCommand = useAwCommand({ lang, onApplied, onCurrent, onReload: load, onMessage: setError, onBusy: setCardBusy, guard });
+  const onCancelApplied = useCallback((r) => { setReason(''); setCancelSent(true); onChanged(r, 'result'); }, [onChanged]);
+  const cancelCommand = useAwCommand({ lang, onApplied: onCancelApplied, onCurrent, onReload: load, onMessage: setError, onBusy: setCardBusy, guard });
   const resetCancel = cancelCommand.reset;
   const version = request?.version;
   useEffect(() => { resetCancel(); }, [version, resetCancel]);
@@ -52,13 +58,14 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
       {error ? <button type="button" className="btn-light" onClick={load}>{t('إعادة المحاولة', 'Retry')}</button> : null}</div>;
   }
 
-  const canCancel = CANCELABLE.includes(request.status) && !request.cancellationRequestedAt;
+  const canCancel = CANCELABLE.includes(request.status) && !request.cancellationRequestedAt && !cancelSent;
   const cancel = () => {
     if (reason.trim().length < 3) { setError(t('اكتب سبب الإلغاء (3 أحرف على الأقل).', 'Give a reason (at least 3 characters).')); return; }
     cancelCommand.run(() => ({ expectedVersion: request.version, reason: reason.trim() }),
       (body, key) => repository.requestCancellation(request.id, body, key));
   };
   const unpriced = (line) => !line.listUnitPrice && !line.customUnitPrice;
+  const awaitingPrice = request.status === 'pricing_pending' && (request.lines || []).some(unpriced);
   const price = (line) => (unpriced(line) && request.status === 'pricing_pending' ? t('بانتظار التسعير', 'Awaiting price')
     : formatSar(line.listUnitPrice || line.customUnitPrice, lang));
   const discount = (line) => (line.discountStatus === 'pending' ? `${formatSar(line.discountRequested, lang)} (${t('مطلوب', 'requested')})`
@@ -78,7 +85,7 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
       <span>{t('الضريبة', 'VAT')}: {formatSar(line.lineVat, lang)}</span>
       <span>{t('الإجمالي', 'Total')}: {formatSar(line.lineGross, lang)}</span>
     </div>)}
-    <p>{t('المستحق شامل الضريبة', 'Due incl. VAT')}: <strong className="aw2-amount">{formatSar(request.grossTotal, lang)}</strong></p>
+    <p>{t('المستحق شامل الضريبة', 'Due incl. VAT')}: <strong className="aw2-amount">{awaitingPrice ? t('بانتظار التسعير', 'Awaiting price') : formatSar(request.grossTotal, lang)}</strong></p>
     {request.receipt ? <button type="button" className="btn-light" data-action="receipt"
       onClick={() => repository.downloadReceipt(request.id).catch((e) => setError(awV2Message(e, lang)))}>
       {t('تنزيل إيصال الاستلام', 'Download payment receipt')}</button> : null}
