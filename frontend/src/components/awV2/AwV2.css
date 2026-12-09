@@ -1,0 +1,23 @@
+/* Additional-works accounting screens: tokens only (styles/tokens.css); smallest text var(--text-xs). */
+.aw2-form { display: grid; gap: var(--space-3); }
+.aw2-body { display: grid; gap: var(--space-3); border: 0; padding: 0; margin: 0; min-width: 0; }
+.aw2-line { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); background: var(--surface); display: grid; gap: var(--space-2); }
+.aw2-line-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.aw2-line label { display: grid; gap: var(--space-1); }
+.aw2-buyer { display: flex; gap: var(--space-4); border: 0; padding: 0; }
+.aw2-buyer label { display: inline-flex; align-items: center; gap: var(--space-1); }
+.aw2-price, .aw2-amount { font-variant-numeric: tabular-nums; }
+.aw2-amount { font-weight: 700; color: var(--fg); }
+.aw2-discount { display: grid; gap: var(--space-2); border-inline-start: 3px solid var(--sec-accent); padding-inline-start: var(--space-2); }
+.aw2-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.aw2-notice { border: 1px solid var(--line); border-inline-start: 4px solid var(--sec-accent); border-radius: var(--radius); padding: var(--space-3); background: var(--surface); display: grid; gap: var(--space-2); }
+.aw2-card { border: 1px solid var(--line); border-inline-start: 4px solid var(--sec-accent); border-radius: var(--radius); padding: var(--space-4); background: var(--surface); display: grid; gap: var(--space-3); }
+.aw2-due { font-size: var(--text-2xl); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--fg); }
+.aw2-state-ok { color: var(--ok-fg); background: var(--ok-bg); }
+.aw2-state-warn { color: var(--warn-fg); background: var(--warn-bg); }
+.aw2-state-bad { color: var(--bad-fg); background: var(--bad-bg); }
+.aw2-state-info { color: var(--info-fg); background: var(--info-bg); }
+.aw2-badge { display: inline-block; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); font-size: var(--text-xs); }
+.aw2-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); background: var(--surface); }
+.aw2-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.aw2-table th, .aw2-table td { border-bottom: 1px solid var(--line); padding: var(--space-1) var(--space-2); text-align: start; }

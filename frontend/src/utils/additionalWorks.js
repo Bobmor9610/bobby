@@ -13,6 +13,7 @@ const messages = {
   IDEMPOTENCY_INVALID: ['مفتاح المحاولة غير صالح. أعد فتح النموذج.', 'Invalid retry key. Reopen the form.'],
   VERSION_CONFLICT: ['تغيّر الطلب منذ فتحه. أعد تحميل أحدث نسخة قبل المتابعة.', 'The request changed. Reload the latest version before continuing.'],
   INVALID_STATE: ['حالة الطلب لا تسمح بهذا الإجراء. أعد تحميله.', 'This action is not allowed in the current state. Reload the request.'],
+  LEGACY_READ_ONLY: ['المسار القديم للقراءة فقط. استخدم المسار الجديد.', 'The old flow is read-only. Use the new flow.'],
   CATALOG_VERSION_CONFLICT: ['تغيّرت قائمة الأسعار. أعد تحميلها قبل الحفظ.', 'The price catalog changed. Reload before saving.'],
   CATALOG_CODE_EXISTS: ['رمز البند مستخدم بالفعل.', 'The item code is already in use.'],
   CATALOG_ITEM_UNAVAILABLE: ['أحد البنود أوقف أو تغير. حدّث قائمة الأسعار واختر بندًا متاحًا.', 'An item is unavailable. Refresh the catalog and choose an active item.'],
