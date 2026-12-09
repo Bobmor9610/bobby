@@ -2,13 +2,14 @@
 import { AW_V2_ROLES, invalid } from "./awV2Common.js";
 import { cursorFrom, limitFrom, normalizeBuyer, normalizeCompanyApproval, normalizeCorrection, normalizeDirectTransfer, normalizeExecutionReview,
   normalizeExternalInvoice, normalizePricingDecision, normalizeReason, normalizeVersionOnly, orderId, requestId } from "./awV2Normalizers.js";
+import { receiptResponse } from "./awV2Receipt.js";
 import { createRequestCommand } from "./awV2RequestCommand.js";
 
 export const ACCOUNTING_QUEUES = Object.freeze(["pricing", "buyer", "company_approval", "execution_review", "cancellations", "refunds",
   "awaiting_external_invoice", "ready_to_close", "late_collections", "all"]);
 
 export function createAwV2AccountingRoutes({ runtime }) {
-  const { read } = runtime;
+  const { read, handle, access } = runtime;
   const requestCommand = createRequestCommand(runtime);
   const READ = [...AW_V2_ROLES.accountingRead]; const ACC = [...AW_V2_ROLES.accountant];
   // Request-scoped commands: a version or state conflict also returns `current`, read with the actor's real role.
@@ -22,6 +23,10 @@ export function createAwV2AccountingRoutes({ runtime }) {
     } }),
     counts: read({ area: "aw", roles: READ, call: (a) => a.awV2.counts({}) }),
     get: read({ area: "aw", roles: READ, call: (a, p) => a.awV2.get({ requestId: requestId(p), actorUserId: a.userId, actorRole: a.role }) }),
+    receipt: handle(async (request, params, env) => {
+      const a = await access(request, env, { area: "aw", roles: READ });
+      return receiptResponse(a, await a.awV2.get({ requestId: requestId(params), actorUserId: a.userId, actorRole: a.role }));
+    }),
     // SQL is actor-less and unscoped: this role check is the only gate. Only the summary contract leaves the Worker.
     orderSummary: read({ area: "aw", roles: [...AW_V2_ROLES.summary], call: async (a, p) => {
       const result = await a.awV2.orderSummary({ serviceOrderId: orderId(p) });

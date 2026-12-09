@@ -2,6 +2,7 @@
 import { AW_V2_ROLES, AwV2Error, MAX_PROOF_BYTES, commandFingerprint, databaseErrorCode, expectedVersion, idempotencyKey, invalid, positiveId, readBoundedBytes, workerRequestId } from "./awV2Common.js";
 import { cursorFrom, limitFrom, normalizeCollection, normalizeExecutionReport, normalizeReason, normalizeSubmit, normalizeVersionOnly, orderId, requestId } from "./awV2Normalizers.js";
 import { createRequestCommand } from "./awV2RequestCommand.js";
+import { receiptResponse } from "./awV2Receipt.js";
 import { photoBytesMatchMimeType, sha256Hex } from "./additionalWorksService.js";
 
 const PROOF_TYPES = Object.freeze({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" });
@@ -55,6 +56,13 @@ export function createAwV2TechnicianRoutes({ runtime, createStorage }) {
     submit: c("submit", "aw_submit_request", normalizeSubmit, true),
     list: read({ area: "aw", roles: T, call: (a, _p, url) => a.awV2.list({ actorUserId: a.userId, actorRole: "technician", queue: "mine", cursorId: cursorFrom(url), limit: limitFrom(url) }) }),
     get: read({ area: "aw", roles: T, call: (a, p) => a.awV2.get({ requestId: requestId(p), actorUserId: a.userId, actorRole: "technician" }) }),
+    // GET .../receipt: «إيصال استلام» PDF. The request is read with the technician's own scope (SQL), so another
+    // technician's request is a 404. Never a tax invoice.
+    receipt: handle(async (request, params, env) => {
+      const a = await access(request, env, { area: "aw", roles: T });
+      const detail = await a.awV2.get({ requestId: requestId(params), actorUserId: a.userId, actorRole: "technician" });
+      return receiptResponse(a, detail);
+    }),
     confirm: r("confirmCustomerPrice", "aw_confirm_customer_price", normalizeVersionOnly),
     collect: r("collect", "fin_record_contractor_collection", normalizeCollection),
     reportExecution: r("reportExecution", "aw_report_execution", normalizeExecutionReport),
