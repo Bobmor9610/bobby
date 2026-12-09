@@ -11,7 +11,7 @@ const localInput = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-
 const DAY = 24 * 60 * 60 * 1000;
 
 // Exactly one action per nextAction. Write buttons need awWrites; the refund proof also needs financeWrites.
-export default function AwNextActionCard({ request, lang, onChanged, onReload }) {
+export default function AwNextActionCard({ request, lang, onChanged, onReload, onMessage, onBusy, guard }) {
   const ar = lang === 'ar';
   const t = (arabic, english) => (ar ? arabic : english);
   const { awWrites, financeWrites } = useAwStatus();
@@ -19,9 +19,9 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload })
     lang,
     onApplied: (result) => onChanged?.(result, 'result'),
     onCurrent: (current) => onChanged?.(current, 'current'),
-    onReload,
+    onReload, onMessage, onBusy, guard,
   });
-  const [receivedAt, setReceivedAt] = useState(() => localInput(new Date()));
+  const [receivedAt, setReceivedAt] = useState(''); // empty = "now" at the moment of submit
   const [executed, setExecuted] = useState({});
   const [reasons, setReasons] = useState({});
   const [proof, setProof] = useState(null);
@@ -35,8 +35,9 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload })
   if (action === 'collect_full' || action === 'collect_after_decision') {
     const now = new Date();
     const submit = () => {
-      const at = new Date(receivedAt);
-      if (!receivedAt || Number.isNaN(at.getTime()) || at.getTime() > now.getTime() + 60000 || at.getTime() < now.getTime() - 30 * DAY) {
+      const fresh = new Date();
+      const at = receivedAt ? new Date(receivedAt) : fresh;
+      if (Number.isNaN(at.getTime()) || at.getTime() > fresh.getTime() + 60000 || at.getTime() < fresh.getTime() - 30 * DAY) {
         setError(t('وقت الاستلام غير صالح. اختر وقتًا خلال آخر 30 يومًا.', 'Invalid receipt time. Choose a time in the last 30 days.'));
         return;
       }
@@ -51,6 +52,7 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload })
           min={localInput(new Date(now.getTime() - 30 * DAY))} max={localInput(now)}
           onChange={(e) => { touch(); setReceivedAt(e.target.value); }} />
       </label>
+      {receivedAt ? null : <p className="muted" data-role="received-now">{t('إن تركته فارغًا يُسجَّل وقت الإرسال (الآن).', 'Left empty, the time you send is used (now).')}</p>}
       <p className="muted">{t('الإدخال المتأخر أكثر من 30 دقيقة يُبلَّغ به المحاسب.', 'Entries more than 30 minutes late are flagged to the accountant.')}</p>
       <button type="button" className="btn-primary" data-action="collect" disabled={busy || !awWrites} onClick={submit}>
         {t(`استلمت ${formatSar(request.grossTotal, lang)} كاملة`, `I received ${formatSar(request.grossTotal, lang)} in full`)}</button>
@@ -73,6 +75,7 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload })
       for (const line of request.lines || []) {
         const value = normalizeDecimalInput(valueOf(line));
         if (!isQuantityText(value)) { setError(t('الكمية المنفذة غير صحيحة.', 'Invalid executed quantity.')); return; }
+        if (line.quantityKind === 'integer' && !/^\d+$/.test(value)) { setError(t('الكمية لهذا البند عدد صحيح.', 'The quantity for this item is a whole number.')); return; }
         const done = toHundredths(value);
         const ordered = toHundredths(line.orderedQuantity);
         if (done > ordered) { setError(t('الكمية المنفذة أكبر من المطلوبة.', 'The executed quantity exceeds the ordered quantity.')); return; }
@@ -85,7 +88,7 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload })
     };
     return wrap(<>
       {(request.lines || []).map((line) => <div className="aw2-line" key={line.id} data-line-id={line.id}>
-        <strong>{line.labelAr}{line.unitAr ? ` (${line.unitAr})` : ''}</strong>
+        <strong>{ar ? line.labelAr : (line.labelEn || line.labelAr)}{line.unitAr ? ` (${ar ? line.unitAr : (line.unitEn || line.unitAr)})` : ''}</strong>
         <p className="muted">{t('المطلوب', 'Ordered')}: <span className="aw2-amount">{line.orderedQuantity}</span></p>
         <label>{t('المنفذ', 'Executed')}
           <input name={`executed-${line.id}`} inputMode="decimal" value={valueOf(line)}
@@ -113,6 +116,10 @@ export default function AwNextActionCard({ request, lang, onChanged, onReload })
           (body, key) => repository.uploadRefundProof(request.id, refund.id, body.file, body.expectedVersion, key))}>
         {financeWrites ? t('رفع إثبات الرد', 'Upload refund proof') : t('رفع الإثبات غير مفعّل حاليًا', 'Proof upload is not enabled right now')}</button>
     </>, 'aw2-state-warn');
+  }
+
+  if (action === 'record_refund_proof') {
+    return wrap(<p className="muted">{t('لا يوجد ردّ معتمد على المقاول لرفع إثباته. حدّث الصفحة أو راجع المحاسبة.', 'No approved contractor refund to attach proof to. Refresh or contact accounting.')}</p>, 'aw2-state-warn');
   }
 
   const waiting = action === 'none' && request.cancellationRequestedAt;

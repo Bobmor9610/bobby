@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import repository from '../../repositories/awV2Repository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
@@ -21,17 +21,31 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
   const { awWrites } = useAwStatus();
   const [request, setRequest] = useState(null);
   const [error, setError] = useState('');
+  const [cardBusy, setCardBusy] = useState(false);
+  const seq = useRef(0);
+  const guard = useRef(false);
   const [reason, setReason] = useState('');
 
-  const load = useCallback(() => repository.getTechnician(requestId)
-    .then((r) => { setRequest(r); setError(''); }).catch((e) => setError(awV2Message(e, lang))), [requestId, lang]);
-  useEffect(() => { load(); }, [load]);
+  // Only the latest load of the current screen may apply; older or post-unmount answers are ignored.
+  const load = useCallback(() => {
+    seq.current += 1;
+    const n = seq.current;
+    return repository.getTechnician(requestId)
+      .then((r) => { if (n === seq.current) setRequest(r); })
+      .catch((e) => { if (n === seq.current) setError(awV2Message(e, lang)); });
+  }, [requestId, lang]);
+  useEffect(() => { load(); return () => { seq.current += 1; }; }, [load]);
 
   const onChanged = useCallback((updated, source) => {
-    if (updated && Array.isArray(updated.lines)) setRequest(updated);
-    if (source !== 'current') load();
+    if (updated && Array.isArray(updated.lines)) { seq.current += 1; setRequest(updated); }
+    if (source !== 'current') { if (source === 'result') setError(''); load(); }
   }, [load]);
-  const cancelCommand = useAwCommand({ lang, onApplied: (r) => onChanged(r, 'result'), onCurrent: (c) => onChanged(c, 'current'), onReload: load });
+  const onCurrent = useCallback((c) => onChanged(c, 'current'), [onChanged]);
+  const onApplied = useCallback((r) => onChanged(r, 'result'), [onChanged]);
+  const cancelCommand = useAwCommand({ lang, onApplied, onCurrent, onReload: load, onMessage: setError, onBusy: setCardBusy, guard });
+  const resetCancel = cancelCommand.reset;
+  const version = request?.version;
+  useEffect(() => { resetCancel(); }, [version, resetCancel]);
 
   if (!request) {
     return <div><p role={error ? 'alert' : 'status'}>{error || t('جارٍ التحميل...', 'Loading...')}</p>
@@ -40,7 +54,7 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
 
   const canCancel = CANCELABLE.includes(request.status) && !request.cancellationRequestedAt;
   const cancel = () => {
-    if (reason.trim().length < 3) { cancelCommand.setError(t('اكتب سبب الإلغاء (3 أحرف على الأقل).', 'Give a reason (at least 3 characters).')); return; }
+    if (reason.trim().length < 3) { setError(t('اكتب سبب الإلغاء (3 أحرف على الأقل).', 'Give a reason (at least 3 characters).')); return; }
     cancelCommand.run(() => ({ expectedVersion: request.version, reason: reason.trim() }),
       (body, key) => repository.requestCancellation(request.id, body, key));
   };
@@ -53,9 +67,10 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
   return <article className="panel aw2-detail">
     <button type="button" className="btn-light" onClick={onBack}>{t('رجوع', 'Back')}</button>
     <h2>{request.requestNumber} · <span className={`aw2-badge ${statusTone(request.status)}`} data-status={request.status}>{awV2Status(request.status, lang)}</span></h2>
-    <AwNextActionCard key={`${request.id}-${request.version}`} request={request} lang={lang} onChanged={onChanged} onReload={load} />
+    <AwNextActionCard key={`${request.id}-${request.version}`} request={request} lang={lang} onChanged={onChanged} onReload={load}
+      onMessage={setError} onBusy={setCardBusy} guard={guard} />
     {(request.lines || []).map((line) => <div className="aw2-row" key={line.id} data-line-id={line.id}>
-      <strong>{line.labelAr}</strong>
+      <strong>{ar ? line.labelAr : (line.labelEn || line.labelAr)}</strong>
       <span>{t('الكمية', 'Qty')}: {line.orderedQuantity}</span>
       <span>{t('السعر الأصلي', 'Original price')}: {price(line)}</span>
       <span>{t('الخصم', 'Discount')}: {discount(line)}</span>
@@ -67,12 +82,11 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
     {request.receipt ? <button type="button" className="btn-light" data-action="receipt"
       onClick={() => repository.downloadReceipt(request.id).catch((e) => setError(awV2Message(e, lang)))}>
       {t('تنزيل إيصال الاستلام', 'Download payment receipt')}</button> : null}
-    {canCancel ? <section className="aw2-cancel"><fieldset className="aw2-body" disabled={cancelCommand.busy}>
+    {canCancel ? <section className="aw2-cancel"><fieldset className="aw2-body" disabled={cardBusy}>
       <label>{t('سبب الإلغاء', 'Cancellation reason')}
         <textarea name="cancelReason" maxLength={1000} value={reason} onChange={(e) => { cancelCommand.touch(); setReason(e.target.value); }} /></label>
-      <button type="button" className="btn-light" data-action="cancel" disabled={cancelCommand.busy || !awWrites} onClick={cancel}>
+      <button type="button" className="btn-light" data-action="cancel" disabled={cardBusy || !awWrites} onClick={cancel}>
         {request.status === 'ready_to_execute' ? t('طلب إلغاء من المحاسب', 'Ask the accountant to cancel') : t('إلغاء الطلب', 'Cancel request')}</button>
-      {cancelCommand.error ? <p role="alert" className="form-error">{cancelCommand.error}</p> : null}
     </fieldset></section> : null}
     {error ? <p role="alert" className="form-error">{error}</p> : null}
   </article>;

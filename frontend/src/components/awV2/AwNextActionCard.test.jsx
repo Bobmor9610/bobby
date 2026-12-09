@@ -184,4 +184,89 @@ describe('detail', () => {
     await click('button[data-action="receipt"]');
     expect(repository.downloadReceipt).toHaveBeenCalledWith(1);
   });
+
+  const full = { ...collectRequest, requestNumber: 'AW-2', lines: [{ id: 1, labelAr: 'بند', orderedQuantity: '1.00', listUnitPrice: '90.00', lineNet: '90.00', lineVat: '13.50', lineGross: '103.50' }] };
+
+  test('409 with current: text survives the card remount', async () => {
+    const current = { ...full, version: 4 };
+    repository.getTechnician.mockResolvedValue(full);
+    repository.collect.mockRejectedValueOnce({ response: { status: 409, data: { code: 'AW_VERSION_CONFLICT', current } } });
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    await click('button[data-action="collect"]');
+    expect(container.textContent).toContain('تغيّر الطلب');
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+
+  test('key reused: reload shows the recorded-before text', async () => {
+    repository.getTechnician.mockResolvedValue(full);
+    repository.collect.mockRejectedValueOnce({ response: { status: 409, data: { code: 'AW_IDEMPOTENCY_KEY_REUSED' } } });
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    repository.getTechnician.mockResolvedValue({ ...full, version: 4 });
+    await click('button[data-action="collect"]');
+    expect(repository.getTechnician).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain('سُجّل هذا الإجراء من قبل');
+  });
+
+  test('out-of-order loads: the older answer is ignored', async () => {
+    let first; let second;
+    repository.getTechnician.mockReturnValueOnce(new Promise((r) => { first = r; })).mockReturnValueOnce(new Promise((r) => { second = r; }));
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    await mount(<AwRequestDetail requestId={2} lang="ar" onBack={jest.fn()} />);
+    await act(async () => { second({ ...full, id: 2, requestNumber: 'NEW' }); await flush(); });
+    await act(async () => { first({ ...full, id: 1, requestNumber: 'OLD' }); await flush(); });
+    expect(container.textContent).toContain('NEW'); expect(container.textContent).not.toContain('OLD');
+  });
+
+  test('Back during load: a late answer is ignored', async () => {
+    let late;
+    repository.getTechnician.mockReturnValueOnce(new Promise((r) => { late = r; }));
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    await mount(<div>other</div>);
+    await act(async () => { late(full); await flush(); });
+    expect(container.textContent).toBe('other');
+  });
+
+  test('cancel is disabled while the card command runs', async () => {
+    let finish;
+    repository.getTechnician.mockResolvedValue(full);
+    repository.collect.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    await mount(<AwRequestDetail requestId={1} lang="ar" onBack={jest.fn()} />);
+    await click('button[data-action="collect"]');
+    expect(container.querySelector('button[data-action="cancel"]').disabled).toBe(true);
+    await act(async () => { finish({ ...full }); await flush(); });
+  });
+});
+
+test('received time defaults to now at submit; an edited time is kept', async () => {
+  repository.collect.mockResolvedValue({ id: 1 });
+  // Only the synchronous click handler runs under the frozen clock; the scheduler keeps the real one.
+  const clickAt = (iso, selector) => act(async () => {
+    jest.useFakeTimers({ toFake: ['Date'] }); jest.setSystemTime(new Date(iso));
+    try { container.querySelector(selector).click(); } finally { jest.useRealTimers(); }
+    await flush();
+  });
+  await render(collectRequest);
+  await clickAt('2026-12-09T10:45:00Z', 'button[data-action="collect"]');
+  expect(repository.collect.mock.calls[0][1].receivedAt).toBe('2026-12-09T10:45:00.000Z');
+  await render({ ...collectRequest, version: 9 });
+  const edited = new Date(Date.now() - 3600000); const p = (n) => String(n).padStart(2, '0');
+  await type(container.querySelector('input[name="receivedAt"]'), `${edited.getFullYear()}-${p(edited.getMonth() + 1)}-${p(edited.getDate())}T${p(edited.getHours())}:${p(edited.getMinutes())}`);
+  await click('button[data-action="collect"]');
+  const sent = new Date(repository.collect.mock.calls[1][1].receivedAt).getTime();
+  expect(Math.abs(sent - edited.getTime())).toBeLessThan(60000);
+});
+
+test('labels follow the language and a missing refund is explained', async () => {
+  await mount(<AwNextActionCard request={{ ...execRequest, lines: [{ ...execRequest.lines[0], labelEn: 'Copper run', unitEn: 'm' }] }} lang="en" />);
+  expect(container.textContent).toContain('Copper run (m)');
+  await render({ ...refundRequest, refunds: [] });
+  expect(container.textContent).toContain('لا يوجد ردّ معتمد');
+});
+
+test('integer lines refuse decimals', async () => {
+  await render({ ...execRequest, lines: [{ ...execRequest.lines[0], quantityKind: 'integer', orderedQuantity: '10' }] });
+  await type(container.querySelector('input[name="executed-11"]'), '7.5');
+  await click('button[data-action="report"]');
+  expect(repository.reportExecution).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="alert"]').textContent).toContain('عدد صحيح');
 });
