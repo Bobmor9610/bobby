@@ -64,10 +64,11 @@ test("status reports flags without requiring them", async () => {
 });
 
 test("refund proof stores a private R2 object, attaches metadata, then records the proof", async () => {
-  const { service, calls } = setup("technician", {}, { attachFile: async (args) => (calls.push(["finance", "attachFile", args]), { id: 55, replayed: false }) });
+  const { service, calls } = setup("technician", { get: async () => ({ id: 3, refunds: [{ id: 9 }] }) }, { attachFile: async (args) => (calls.push(["finance", "attachFile", args]), { id: 55, replayed: false }) });
   const form = new FormData();
   form.append("file", new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], "proof.pdf", { type: "application/pdf" }));
   form.append("expectedVersion", "2");
+  form.append("requestId", "3");
   const res = await service.technician.refundProof(new Request("https://api.test/x", { method: "POST", body: form, headers: { "idempotency-key": KEY } }), { id: "9" }, ON);
   assert.equal(res.status, 200);
   const key = calls.find((c) => c[0] === "r2")[1];
@@ -138,18 +139,20 @@ test("the technician identity comes from the token, never the body", async () =>
 });
 
 test("refund proof refuses non-multipart bodies, wrong bytes, and answers with no storage key", async () => {
-  const { service, calls } = setup("technician", {}, { attachFile: async () => ({ id: 55 }) });
+  const { service, calls } = setup("technician", { get: async () => ({ id: 3, refunds: [{ id: 9 }] }) }, { attachFile: async () => ({ id: 55 }) });
   const json415 = await service.technician.refundProof(post({}), { id: "9" }, ON);
   assert.equal(json415.status, 415);
   const form = new FormData();
   form.append("file", new File([new Uint8Array([1, 2, 3, 4, 5])], "proof.pdf", { type: "application/pdf" }));
   form.append("expectedVersion", "2");
+  form.append("requestId", "3");
   const bad = await service.technician.refundProof(new Request("https://api.test/x", { method: "POST", body: form, headers: { "idempotency-key": KEY } }), { id: "9" }, ON);
   assert.equal(bad.status, 400);
   assert.equal(calls.some((c) => c[0] === "r2"), false);
   const good = new FormData();
   good.append("file", new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1])], "proof.pdf", { type: "application/pdf" }));
   good.append("expectedVersion", "2");
+  good.append("requestId", "3");
   const ok = await service.technician.refundProof(new Request("https://api.test/x", { method: "POST", body: good, headers: { "idempotency-key": KEY } }), { id: "9" }, ON);
   assert.equal(ok.status, 200);
   assert.doesNotMatch(await ok.text(), /object_key|objectKey|finance\//);
@@ -157,5 +160,51 @@ test("refund proof refuses non-multipart bodies, wrong bytes, and answers with n
 
 test("status refuses roles outside the status list", async () => {
   const { service } = setup("customer");
+  assert.equal((await service.status(new Request("https://api.test/api/aw/status"), {}, {})).status, 403);
+});
+
+const proofForm = ({ version = "2", requestId = "3", bytes = [0x25, 0x50, 0x44, 0x46, 0x2d, 1] } = {}) => {
+  const form = new FormData();
+  form.append("file", new File([new Uint8Array(bytes)], "proof.pdf", { type: "application/pdf" }));
+  if (version !== null) form.append("expectedVersion", version);
+  if (requestId !== null) form.append("requestId", requestId);
+  return new Request("https://api.test/x", { method: "POST", body: form, headers: { "idempotency-key": KEY } });
+};
+const noWrites = (calls) => !calls.some((c) => c[0] === "r2" || c[1] === "attachFile" || c[1] === "recordRefundProof");
+
+test("refund proof validates version, request id and file before any storage or database write", async () => {
+  const { service, calls } = setup("technician", { get: async () => ({ refunds: [{ id: 9 }] }) });
+  for (const request of [proofForm({ version: null }), proofForm({ version: "abc" }), proofForm({ requestId: null }), proofForm({ bytes: [1, 2, 3] })]) {
+    assert.equal((await service.technician.refundProof(request, { id: "9" }, ON)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("a refund the technician cannot see gets one 404 code and writes nothing", async () => {
+  const notFound = Object.assign(new Error("Supabase x read failed: AW_REQUEST_NOT_FOUND"), { code: "P0001" });
+  const hidden = setup("technician", { get: async () => { throw notFound; } });
+  const other = setup("technician", { get: async () => ({ refunds: [{ id: 10 }] }) });
+  for (const { service, calls } of [hidden, other]) {
+    const res = await service.technician.refundProof(proofForm(), { id: "9" }, ON);
+    assert.deepEqual([res.status, (await res.json()).code], [404, "FIN_REFUND_NOT_FOUND"]);
+    assert.equal(noWrites(calls), true);
+  }
+  const sqlSide = setup("technician", { get: async () => ({ refunds: [{ id: 9 }] }), recordRefundProof: async () => { throw notFound; } }, { attachFile: async () => ({ id: 55 }) });
+  const res = await sqlSide.service.technician.refundProof(proofForm(), { id: "9" }, ON);
+  assert.deepEqual([res.status, (await res.json()).code], [404, "FIN_REFUND_NOT_FOUND"]);
+});
+
+test("refund proof needs finance writes as well as AW writes", async () => {
+  const { service, calls } = setup("technician", { get: async () => ({ refunds: [{ id: 9 }] }) });
+  const res = await service.technician.refundProof(proofForm(), { id: "9" }, { ...ON, FINANCE_WRITES_ENABLED: "false" });
+  assert.deepEqual([res.status, (await res.json()).code], [503, "FINANCE_WRITES_DISABLED"]);
+  assert.equal(calls.length, 0);
+});
+
+test("status refuses an actor id that is not a safe integer", async () => {
+  const service = createAwV2Service({
+    getDatabase: () => ({}), json, systemAuthority: { isSystemOwner: async () => true },
+    requireRoles: async () => ({ sub: "abc", role: "admin" }),
+  });
   assert.equal((await service.status(new Request("https://api.test/api/aw/status"), {}, {})).status, 403);
 });

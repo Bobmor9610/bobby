@@ -10,7 +10,9 @@ export function createAwV2Service({ getDatabase, requireRoles, json, systemAutho
     status: runtime.handle(async (request, _params, env) => {
       const actor = await requireRoles(request, env, [...AW_V2_ROLES.status]);
       if (!actor || !AW_V2_ROLES.status.includes(actor.role)) throw new AwV2Error("AW_ACTOR_INVALID", 403);
-      const isSystemOwner = actor.role === "admin" && Boolean(await systemAuthority?.isSystemOwner(env, Number(actor.sub || actor.id)));
+      const userId = Number(actor.sub || actor.id);
+      if (!Number.isSafeInteger(userId) || userId <= 0) throw new AwV2Error("AW_ACTOR_INVALID", 403);
+      const isSystemOwner = actor.role === "admin" && Boolean(await systemAuthority?.isSystemOwner(env, userId));
       return json({ ...flagState(env), isSystemOwner }, 200, request, env);
     }),
     technician: createAwV2TechnicianRoutes({ runtime, createStorage }),
