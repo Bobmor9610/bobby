@@ -1,4 +1,5 @@
 import api from '../services/api';
+import { downloadBlob, getBlob } from '../utils/awDownload';
 
 const data = (request) => request.then((response) => response.data);
 const withKey = (key) => ({ headers: { 'Idempotency-Key': key } });
@@ -31,14 +32,10 @@ const repository = {
     const form = new FormData(); form.append('file', file);
     return data(api.post('/accounting/finance-files', form, { params: { purpose }, headers: { 'Content-Type': undefined, 'Idempotency-Key': key } }));
   },
-  fileUrl: async (fileId) => URL.createObjectURL((await api.get(`/accounting/finance-files/${fileId}`, { responseType: 'blob' })).data),
+  // The caller owns the returned object URL and must call URL.revokeObjectURL(url) when done.
+  fileUrl: async (fileId) => URL.createObjectURL(await getBlob(api, `/accounting/finance-files/${fileId}`)),
   report: (name, params) => data(api.get(`/accounting/aw-reports/${name}`, { params: clean(params) })),
-  downloadReport: async (name, params) => {
-    const response = await api.get(`/accounting/aw-reports/${name}.xlsx`, { params: clean(params), responseType: 'blob' });
-    const url = URL.createObjectURL(response.data);
-    try { const a = document.createElement('a'); a.href = url; a.download = `${name}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); }
-    finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
-  },
+  downloadReport: (name, params) => downloadBlob(api, `/accounting/aw-reports/${name}.xlsx`, `${name}.xlsx`, { params: clean(params) }),
   supplierProfile: () => data(api.get('/admin/finance/supplier-profile')),
   saveSupplierProfile: (body, key) => data(api.post('/admin/finance/supplier-profile', body, withKey(key))),
   settings: () => data(api.get('/admin/finance/settings')),

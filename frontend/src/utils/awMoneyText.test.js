@@ -42,3 +42,14 @@ test('typed numbers accept Arabic-Indic digits and the Arabic decimal separator'
   expect(isMoneyText(normalizeMoneyInput('1.234'))).toBe(false);
   expect(normalizeDecimalInput(null)).toBe('');
 });
+
+test('subset search is bounded in results and in steps', () => {
+  const zeros = Array(30).fill('0.00');
+  expect(findExactSubsets('10.00', [...zeros, '10.00'])).toEqual([[30]]);
+  const ones = Array(12).fill('1.00');
+  expect(findExactSubsets('2.00', ones).length).toBe(5);
+  const many = Array.from({ length: 400 }, (_, i) => `${i + 1}.00`);
+  const started = Date.now();
+  expect(findExactSubsets('9999999.00', many).length).toBe(0);
+  expect(Date.now() - started).toBeLessThan(1000);
+});

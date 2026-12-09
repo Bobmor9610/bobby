@@ -1,31 +1,12 @@
 import api from '../services/api';
 import { newAwIdempotencyKey } from '../utils/additionalWorks';
+import { downloadBlob } from '../utils/awDownload';
 
 const data = (request) => request.then((response) => response.data);
 const id = (value) => encodeURIComponent(String(value).replace(/^ORD-/i, ''));
 const withKey = (key) => ({ headers: { 'Idempotency-Key': key } });
 export const newCommandKey = () => newAwIdempotencyKey();
-const readBlobText = (blob) => (typeof blob.text === 'function' ? blob.text() : new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(reader.error);
-  reader.readAsText(blob);
-}));
-// With responseType 'blob' an error body arrives as a Blob; parse it so the error code reaches the message map.
-async function parseBlobError(error) {
-  const body = error?.response?.data;
-  if (typeof Blob !== 'undefined' && body instanceof Blob) {
-    try { error.response.data = JSON.parse(await readBlobText(body)); } catch { error.response.data = {}; }
-  }
-  return error;
-}
-async function download(path, filename) {
-  let response;
-  try { response = await api.get(path, { responseType: 'blob' }); } catch (error) { throw await parseBlobError(error); }
-  const url = URL.createObjectURL(response.data);
-  try { const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); }
-  finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
-}
+const download = (path, filename) => downloadBlob(api, path, filename);
 const repository = {
   status: () => data(api.get('/aw/status')),
   quoteContext: (orderId) => data(api.get(`/technician/orders/${id(orderId)}/aw-quote-context`)),

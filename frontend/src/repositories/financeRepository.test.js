@@ -23,3 +23,17 @@ test('evidence upload sends the purpose as a query param and one file part', asy
   expect(form.get('file')).toBeInstanceOf(File);
   expect(config).toEqual({ params: { purpose: 'bank_proof' }, headers: { 'Content-Type': undefined, 'Idempotency-Key': 'k-3' } });
 });
+
+test('blob helpers parse JSON error bodies and the caller revokes file URLs', async () => {
+  URL.createObjectURL = jest.fn(() => 'blob:file'); URL.revokeObjectURL = jest.fn();
+  api.get.mockResolvedValueOnce({ data: new Blob(['x']) });
+  const url = await repository.fileUrl(5);
+  expect(url).toBe('blob:file');
+  URL.revokeObjectURL(url);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:file');
+  const body = new Blob([JSON.stringify({ code: 'AW_EXPORT_LIMIT' })]);
+  api.get.mockRejectedValue({ response: { status: 413, data: body } });
+  await expect(repository.downloadReport('awaiting-external-invoice', {})).rejects.toMatchObject({ response: { data: { code: 'AW_EXPORT_LIMIT' } } });
+  api.get.mockRejectedValue({ response: { status: 404, data: new Blob([JSON.stringify({ code: 'FIN_FILE_NOT_FOUND' })]) } });
+  await expect(repository.fileUrl(9)).rejects.toMatchObject({ response: { data: { code: 'FIN_FILE_NOT_FOUND' } } });
+});

@@ -5,7 +5,8 @@ import useAwStatus, { resetAwStatusCache } from './useAwStatus';
 
 jest.mock('../repositories/awV2Repository', () => ({ __esModule: true, default: { status: jest.fn() } }));
 let mockRole = 'technician';
-jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
+let mockId = 1;
+jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: mockRole ? { id: mockId, role: mockRole } : null }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ALL_OFF = { awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, isSystemOwner: false };
@@ -16,7 +17,7 @@ async function mount(values) {
   return root;
 }
 
-beforeEach(() => { mockRole = 'technician'; resetAwStatusCache(); });
+beforeEach(() => { mockRole = 'technician'; mockId = 1; resetAwStatusCache(); });
 
 test('two mounts share one request and expose the flags', async () => {
   repository.status.mockResolvedValue({ awHttp: true, awWrites: true, financeHttp: false, financeWrites: true, isSystemOwner: false });
@@ -63,4 +64,42 @@ test('auth-invalidated clears the cache and a new workspace role asks again', as
   mockRole = 'accountant';
   await act(async () => root.render(<Harness report={(value) => values.push(value)} />));
   expect(repository.status).toHaveBeenCalledTimes(3);
+});
+
+test('logout then another admin in the same tab refetches and does not reuse isSystemOwner', async () => {
+  mockRole = 'admin'; mockId = 1;
+  repository.status.mockResolvedValueOnce({ awHttp: true, isSystemOwner: true }).mockResolvedValueOnce({ awHttp: true, isSystemOwner: false });
+  const values = [];
+  const root = await mount(values);
+  expect(values.at(-1).isSystemOwner).toBe(true);
+  mockRole = '';
+  await act(async () => root.render(<Harness report={(value) => values.push(value)} />));
+  expect(values.at(-1)).toEqual({ loading: false, ...ALL_OFF });
+  mockRole = 'admin'; mockId = 2;
+  await act(async () => root.render(<Harness report={(value) => values.push(value)} />));
+  expect(repository.status).toHaveBeenCalledTimes(2);
+  expect(values.at(-1).isSystemOwner).toBe(false);
+});
+
+test('same role, different user id asks again, and no user means no request', async () => {
+  repository.status.mockResolvedValue({ awHttp: true });
+  await mount([]);
+  mockId = 2;
+  await mount([]);
+  expect(repository.status).toHaveBeenCalledTimes(2);
+  resetAwStatusCache(); repository.status.mockClear(); mockRole = '';
+  const values = [];
+  await mount(values);
+  expect(repository.status).not.toHaveBeenCalled();
+  expect(values.at(-1)).toEqual({ loading: false, ...ALL_OFF });
+});
+
+test('failures and timeouts are not cached, the next mount retries', async () => {
+  repository.status.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ awHttp: true });
+  const first = []; const second = [];
+  await mount(first);
+  expect(first.at(-1).awHttp).toBe(false);
+  await mount(second);
+  expect(repository.status).toHaveBeenCalledTimes(2);
+  expect(second.at(-1).awHttp).toBe(true);
 });

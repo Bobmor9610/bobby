@@ -46,5 +46,12 @@ test('error kinds: retry with the same key, reload the request, or fix the input
   expect(awV2ErrorKind(withCode('AW_IDEMPOTENCY_KEY_REUSED', 409))).toBe('reload');
   expect(awV2ErrorKind(withCode('FIN_ALLOCATION_EXCEEDS_SOURCE', 409))).toBe('reload');
   expect(awV2ErrorKind(withCode('AW_PAYLOAD_INVALID', 400))).toBe('input');
-  expect(awV2ErrorKind({ response: { status: 429, data: {} } })).toBe('input');
+  expect(awV2ErrorKind({ response: { status: 429, data: {} } })).toBe('retry');
+  expect(awV2ErrorKind(withCode('FIN_SETTINGS_MISSING', 503))).toBe('input');
+});
+
+test('export limit and missing finance settings have their own texts', () => {
+  expect(awV2Message(withCode('AW_EXPORT_LIMIT', 413), 'ar')).toContain('5000');
+  expect(awV2Message(withCode('AW_EXPORT_LIMIT', 413), 'ar')).not.toContain('الملف');
+  expect(awV2Message(withCode('FIN_SETTINGS_MISSING', 503), 'ar')).toBe('إعدادات المالية غير مكتملة؛ تواصل مع مالك النظام.');
 });

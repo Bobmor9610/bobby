@@ -49,15 +49,22 @@ export function normalizeMoneyInput(text) {
   return `${whole}.${fraction.padEnd(2, '0')}`;
 }
 
+const MAX_RESULTS = 5;
+const STEP_BUDGET = 20000;
+
+// Indexes of items whose dues add up exactly to the target. Bounded: at most 5 results and 20k search steps.
 export function findExactSubsets(target, items, max = 4) {
   const goal = toHalalas(target);
   const values = items.map(toHalalas);
   const found = [];
+  let steps = 0;
   const walk = (start, picked, sum) => {
     if (sum === goal && picked.length) { found.push([...picked]); return; }
-    if (picked.length >= max || found.length >= 5) return;
+    if (picked.length >= max) return;
     for (let i = start; i < values.length; i += 1) {
-      if (sum + values[i] <= goal) walk(i + 1, [...picked, i], sum + values[i]);
+      if (found.length >= MAX_RESULTS || steps >= STEP_BUDGET) return;
+      steps += 1;
+      if (values[i] > ZERO && sum + values[i] <= goal) walk(i + 1, [...picked, i], sum + values[i]);
     }
   };
   walk(0, [], ZERO);

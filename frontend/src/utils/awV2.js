@@ -85,6 +85,8 @@ const MESSAGES = Object.freeze({
   FIN_MULTIPART_REQUIRED: ['تعذر إرسال الملف بصيغته المطلوبة. أعد المحاولة.', 'The file upload format is invalid. Retry.'],
   FIN_SUPPLIER_PROFILE_REQUIRED: ['بيانات المنشأة غير مكتملة. اطلب من مالك النظام حفظها.', 'The supplier profile is missing. Ask the system owner to save it.'],
   AW_QUERY_TOO_LARGE: ['النتائج كثيرة جدًا للعرض.', 'Too many results to show.'],
+  AW_EXPORT_LIMIT: ['التصدير يتجاوز 5000 صف. ضيّق الفلتر وأعد المحاولة.', 'The export exceeds 5000 rows. Narrow the filter and retry.'],
+  FIN_SETTINGS_MISSING: ['إعدادات المالية غير مكتملة؛ تواصل مع مالك النظام.', 'Finance settings are incomplete. Contact the system owner.'],
   AW_V2_DISABLED: ['المسار الجديد للأعمال الإضافية غير مفعّل.', 'The new additional works flow is off.'],
   FINANCE_DISABLED: ['شاشات المحاسبة غير مفعّلة.', 'Accounting screens are off.'],
   ADDITIONAL_WORKS_LEGACY_READ_ONLY: ['المسار القديم للقراءة فقط. استخدم المسار الجديد.', 'The old flow is read-only.'],
@@ -116,7 +118,9 @@ const RETRY = new Set(['AW_REQUEST_BUSY', 'AW_V2_UNAVAILABLE']);
 export function awV2ErrorKind(error) {
   const code = codeOf(error);
   const status = statusOf(error);
+  if (code === 'FIN_SETTINGS_MISSING') return 'input';
   if (RELOAD.has(code)) return 'reload';
+  if (status === 429) return 'retry';
   if (RETRY.has(code) || status === 0 || status >= 500) return 'retry';
   if (status === 409) return 'reload';
   return 'input';
