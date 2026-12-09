@@ -552,3 +552,47 @@ customer-service workspace before reading any team or summary data. Existing adm
 Excel-uploader behavior is retained. The handler lives in `operationsReadService`; customer service continues to use
 its dedicated engagement/customer-file reads and catalog-only intake reference data. This is a local correction,
 not a statement about the currently deployed environment.
+
+## Additional works accounting phase 1 (Worker routes behind flags)
+
+Branch `feat/aw-finance-worker-routes` adds the Worker side of additional works accounting phase 1 on top of the database layer in migrations `20261209*` (already on Staging). The route list, bodies and error codes are in API.md ("Additional works accounting phase 1"); a test fails when a route defined in `routeMatcher.js` is not documented there. The November additional-works service (`additionalWorksService.js`) and its tables are unchanged and remain readable.
+
+### Layers
+
+- Database: v2 tables (`aw_requests`, `aw_request_lines`, pricing decisions, company approvals, execution reports, quantity corrections, external invoices, events, command log) and finance tables (customer accounts and branches, bank transactions, receipts, allocations, refunds, contractor custody, remittances, payables, payout batches, receivables and offsets, files, settings, supplier profile). Every command is a `security invoker` RPC executed by `service_role` only; it locks the request, re-checks actor role and scope, applies the money rules and writes an idempotency record in one transaction. Reads are separate RPCs.
+- Worker adapters: `awV2` and `finance` groups in `supabaseAdapter.js`, one function per RPC with a fixed parameter list (a contract test compares them to the SQL).
+- Worker services (`edge-api/src/services/`): `awV2Common.js` (flags, role gate, bounded JSON, idempotency header, canonical fingerprint, error classification), `awV2Normalizers.js`, `awV2TechnicianRoutes.js`, `awV2AccountingRoutes.js`, `financeRoutes.js`, `awFinanceReports.js` (XLSX), `awV2Receipt.js` (receipt PDF), composed by `awV2Service.js` and wired through `routeHandlers.js` and `applicationService.js`. `awMoney.js` supplies the money and quantity string patterns (and a reference of the SQL rules used by tests); the Worker never computes an amount, it forwards strings.
+- Browser code never touches these tables. Money crosses every boundary as an exact decimal string.
+
+### Three independent money records
+
+Customer receipt (money the customer paid, held by the contractor or received by the company), contractor remittance (custody the contractor passes to the company) and company payout (what the company pays the contractor, in batches) are separate records with their own state, bank-line matching and audit events. An external invoice or credit note is a reference to a document issued elsewhere; RentIT issues no tax document in phase 1, and the payment receipt PDF says so.
+
+### Roles
+
+The accountant writes every command. Admin is read-only except a full cancel, and the system owner (an admin with the system-owner grant) additionally confirms payout transfers and alone saves the supplier profile and finance settings. Operations manager sees only the per-order summary. Technicians reach only `/api/technician/` v2 routes within their team scope. The Worker re-checks the exact role after `requireRoles`, because that helper also admits admin to operations-manager routes; actor-less SQL reads (queue counts, order summary, finance lists and reports) rely on this Worker check, and SQL re-checks the actor for every command and scoped read.
+
+### Flags
+
+Four independent flags, all `"false"` in Production and Staging `wrangler.toml` until the owner approves each step:
+
+- `AW_V2_HTTP_ENABLED`: request routes (`503 AW_V2_DISABLED` when off).
+- `AW_V2_WRITES_ENABLED`: request mutations (`503 AW_V2_WRITES_DISABLED`); also the November cutover switch below.
+- `FINANCE_HTTP_ENABLED`: finance, report, file, supplier-profile and settings routes (`503 FINANCE_DISABLED`).
+- `FINANCE_WRITES_ENABLED`: finance mutations (`503 FINANCE_WRITES_DISABLED`); the refund-proof upload needs both write flags.
+
+`npm run staging:gate` fails if any of them is on in Production (`aw_finance_flags_off_in_production`) or not declared in Staging (`aw_finance_flags_declared_in_staging`). `GET /api/aw/status` reports the four flags and whether the caller is the system owner so the frontend renders v2 screens only when the Worker serves them.
+
+### November read-only cutover
+
+The cutover is `AW_V2_WRITES_ENABLED` itself (owner-approved, no extra flag). While it is `"false"` the November additional-works writes behave as before. When it is `"true"`, every November write except the shared catalog save is refused with `409 ADDITIONAL_WORKS_LEGACY_READ_ONLY` and November data stays readable; there is no automatic migration of November requests. Enabling it in any environment needs separate owner approval, and Production stays off.
+
+Independently of every flag, deploying this Worker changes the November provisional-receipt and final-certificate PDFs: the external-invoice notice appears on them as soon as the Worker is deployed, in Production too. State this in the pull request and the Production release note.
+
+### Error and conflict handling
+
+Database failures are classified in `awV2Common.failure()`: a deliberate `AW_`/`FIN_` code keeps its mapped status; `55P03`, `40P01` and `40001` (which PostgREST returns as HTTP 500) become `409 AW_REQUEST_BUSY`; a `PT409` or unique/foreign-key violation without a code becomes `409 AW_CONFLICT`; anything else is a logged `503 AW_V2_UNAVAILABLE`. Request-scoped commands return the current request row with a version or state conflict; finance-entity commands do not (documented deviation, the client re-lists).
+
+### Uploads and exports
+
+Refund proofs (technician) and evidence files (accountant) are validated completely, then stored in private R2 under a deterministic key and registered through `fin_attach_file`; both use the `customerUpload` rate-limit policy. The five `.xlsx` report routes use the `excel` policy, build workbooks of text cells only, and refuse above 5000 rows rather than truncate. `/api/aw/status` sits outside `/api/technician/`, so it is not reachable bearer-only from the Android gateway; web clients reach it through the frontend proxy.
