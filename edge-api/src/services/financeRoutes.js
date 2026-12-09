@@ -15,6 +15,10 @@ const FILE_EXTENSIONS = Object.freeze({ "image/jpeg": "jpg", "image/png": "png",
 const ACCOUNT_KEYS = Object.freeze(["kind", "legalName", "legalNameEn", "vatStatus", "vatNumber", "crNumber", "taxGroupVatNumber", "address", "phone",
   "invoiceChannel", "invoiceRecipient", "paymentTermsDays", "status"]);
 
+const PROFILE_KEYS = Object.freeze(["legalNameAr", "legalNameEn", "brandNameAr", "vatNumber", "crNumber", "addressLine", "city", "postalCode", "phone", "email"]);
+// Maximum lengths copied from finance_supplier_profiles / fin_save_supplier_profile (SQL is the real limit).
+const PROFILE_MAX = Object.freeze({ legalNameAr: 300, legalNameEn: 300, brandNameAr: 120, addressLine: 300, city: 120, phone: 40, email: 200 });
+
 const READ = [...AW_V2_ROLES.accountingRead];
 const ACC = [...AW_V2_ROLES.accountant];
 const id = (params) => positiveId(params.id, "AW_PAYLOAD_INVALID");
@@ -34,6 +38,16 @@ export function accountPayload(payload) {
   const days = payload.paymentTermsDays;
   if (days !== undefined && days !== null && (!Number.isSafeInteger(days) || days < 0 || days > 365)) invalid("FIN_PAYLOAD_INVALID");
   return payload;
+}
+
+export function supplierProfilePayload(b) {
+  onlyKeys(b, PROFILE_KEYS, "FIN_PAYLOAD_INVALID");
+  if (!/^3\d{13}3$/.test(String(b.vatNumber || "")) || !/^\d{10}$/.test(String(b.crNumber || ""))) invalid("FIN_PAYLOAD_INVALID");
+  const payload = {};
+  for (const key of PROFILE_KEYS) payload[key] = key === "vatNumber" || key === "crNumber" ? b[key] : text(b[key], PROFILE_MAX[key] ?? 5);
+  for (const key of ["legalNameAr", "legalNameEn", "addressLine", "city"]) if (!payload[key]) invalid("FIN_PAYLOAD_INVALID");
+  if (payload.city.length < 2 || !/^(\d{5})?$/.test(payload.postalCode)) invalid("FIN_PAYLOAD_INVALID");
+  return { payload };
 }
 
 export function createFinanceRoutes({ runtime, createStorage }) {
@@ -106,6 +120,17 @@ export function createFinanceRoutes({ runtime, createStorage }) {
     receivablesList: r((a, _p, url) => a.finance.listReceivables({ contractorTechnicianId: queryId(url, "contractorId"), openOnly: openOnly(url) })),
     receivableOffset: c("recordInstallationOffset", "fin_record_installation_offset", (b, p) => (onlyKeys(b, ["amount", "externalReference", "evidenceFileId"]),
       { receivableId: id(p), amount: moneyText(b.amount), externalReference: text(b.externalReference, 200, { required: true }), evidenceFileId: optionalId(b.evidenceFileId) })),
+    // System owner only (Worker checks the grant before any SQL; SQL re-checks it).
+    supplierProfileGet: r((a) => a.finance.readSupplierProfile({})),
+    supplierProfileSave: command({ area: "finance", roles: ["admin"], store: "finance", method: "saveSupplierProfile", command: "fin_save_supplier_profile",
+      ownerOnly: true, normalize: supplierProfilePayload }),
+    settingsGet: r((a) => a.finance.readSettings({})),
+    settingsSave: command({ area: "finance", roles: ["admin"], store: "finance", method: "saveSettings", command: "fin_save_settings", ownerOnly: true,
+      normalize: (b) => {
+        onlyKeys(b, ["expectedVersion", "payoutOwnerThreshold", "lateCollectionMinutes"], "FIN_PAYLOAD_INVALID");
+        if (!Number.isSafeInteger(b.lateCollectionMinutes) || b.lateCollectionMinutes < 1 || b.lateCollectionMinutes > 1440) invalid("FIN_PAYLOAD_INVALID");
+        return { expectedVersion: expectedVersion(b.expectedVersion), payoutOwnerThreshold: moneyText(b.payoutOwnerThreshold), lateCollectionMinutes: b.lateCollectionMinutes };
+      } }),
     contractorStatement: r((a, p) => a.awV2.contractorStatement({ contractorTechnicianId: id(p), actorUserId: a.userId, actorRole: a.role })),
     // POST /api/accounting/finance-files?purpose=... (multipart `file`). Everything is validated before any storage write.
     fileUpload: handle(async (request, _params, env) => {

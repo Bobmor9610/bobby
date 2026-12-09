@@ -66,7 +66,8 @@ test("admin may read statements but not record bank lines; finance flags are sep
 });
 
 const READS = [["customersList", {}], ["customerStatement", { id: "9" }], ["openInvoices", { id: "9" }], ["bankList", {}], ["remittanceCandidates", { id: "2" }],
-  ["refundsList", {}], ["payablesList", {}], ["batchesList", {}], ["receivablesList", {}], ["contractorStatement", { id: "3" }], ["fileView", { id: "4" }]];
+  ["refundsList", {}], ["payablesList", {}], ["batchesList", {}], ["receivablesList", {}], ["contractorStatement", { id: "3" }], ["fileView", { id: "4" }],
+  ["supplierProfileGet", {}], ["settingsGet", {}]];
 const WRITES = [
   ["customerCreate", {}, { payload: { kind: "company", legalName: "شركة" } }], ["customerUpdate", { id: "9" }, { expectedVersion: 1, payload: {} }],
   ["customerBranchSave", { id: "9" }, { name: "فرع" }],
@@ -79,11 +80,13 @@ const WRITES = [
   ["batchCancel", { id: "3" }, { expectedVersion: 1, reason: "x" }], ["receivableOffset", { id: "3" }, { amount: "1.00", externalReference: "E" }],
 ];
 
+const OWNER_WRITES = [["supplierProfileSave", {}, {}], ["settingsSave", {}, { expectedVersion: 1, payoutOwnerThreshold: "1.00", lateCollectionMinutes: 60 }]];
+
 test("technician and operations_manager get 403 on every finance read and write", async () => {
   for (const role of ["technician", "operations_manager"]) {
     const { service, calls } = setup(role);
     for (const [handler, params] of READS) assert.equal((await service.finance[handler](get(), params, ON)).status, 403, `${role} ${handler}`);
-    for (const [handler, params, body] of WRITES) assert.equal((await service.finance[handler](post(body), params, ON)).status, 403, `${role} ${handler}`);
+    for (const [handler, params, body] of [...WRITES, ...OWNER_WRITES]) assert.equal((await service.finance[handler](post(body), params, ON)).status, 403, `${role} ${handler}`);
     const upload = new Request("https://api.test/api/accounting/finance-files?purpose=bank_proof", { method: "POST", headers: { "idempotency-key": KEY } });
     assert.equal((await service.finance.fileUpload(upload, {}, ON)).status, 403);
     assert.equal(calls.length, 0, role);
@@ -93,6 +96,7 @@ test("technician and operations_manager get 403 on every finance read and write"
 test("admin is refused every finance write except owner payout confirmation; accountant runs each with its own id", async () => {
   const admin = setup("admin");
   for (const [handler, params, body] of WRITES.filter(([h]) => h !== "batchTransfer")) assert.equal((await admin.service.finance[handler](post(body), params, ON)).status, 403, handler);
+  for (const [handler, params, body] of OWNER_WRITES) assert.equal((await admin.service.finance[handler](post(body), params, ON)).status, 403, handler);
   for (const [handler, params] of READS) assert.equal((await admin.service.finance[handler](get(), params, ON)).status, 200, handler);
   const acc = setup("accountant");
   for (const [handler, params, body] of WRITES) {
