@@ -5,6 +5,14 @@ import repository from '../repositories/additionalWorksRepository';
 import coreRepository from '../repositories/coreRepository';
 import AdditionalWorkForm from '../components/additionalWorks/AdditionalWorkForm';
 import { awMessage, awMoney, awStatus } from '../utils/additionalWorks';
+import useAwStatus from '../hooks/useAwStatus';
+import v2Repository from '../repositories/awV2Repository';
+import AwRequestForm from '../components/awV2/AwRequestForm';
+import AwRequestDetail from '../components/awV2/AwRequestDetail';
+import AwCustodyPanel from '../components/awV2/AwCustodyPanel';
+import { formatSar } from '../utils/awMoneyText';
+import { awV2Message, awV2NextAction, awV2Status } from '../utils/awV2';
+import '../components/awV2/AwV2.css';
 import '../components/additionalWorks/TechnicianAdditionalWorks.css';
 
 function Photos({ request, lang }) {
@@ -28,7 +36,7 @@ function Photos({ request, lang }) {
   </section>;
 }
 
-export default function TechnicianAdditionalWorks({ view = 'list' }) {
+function LegacyTechnicianAdditionalWorks({ view = 'list', readOnly = false }) {
   const { orderId } = useParams();
   const { lang } = useLang(); const ar = lang === 'ar';
   const [order, setOrder] = useState(null);
@@ -106,7 +114,7 @@ export default function TechnicianAdditionalWorks({ view = 'list' }) {
       {editing ? <AdditionalWorkForm key={`${selected.id}-${selected.version}`} order={{ id: selected.serviceOrderId }} initialRequest={selected} lang={lang} onSaved={saved} onConflict={open} /> : <>
         {(selected.lines || []).map(line => <article key={line.id}><strong>{ar ? line.labelAr : line.labelEn || line.labelAr}</strong><p>{line.quantity} {ar ? line.unitAr : line.unitEn || line.unitAr} · {ar ? 'سعر مقترح' : 'Proposed price'} {awMoney(line.proposedUnitPrice, lang)}</p></article>)}
         <Photos request={selected} lang={lang} />
-        {selected.status === 'returned_for_correction' ? <button className="btn-primary" type="button" onClick={() => setEditing(true)}>{ar ? 'تصحيح وإعادة إرسال' : 'Correct and resubmit'}</button> : null}
+        {selected.status === 'returned_for_correction' && !readOnly ? <button className="btn-primary" type="button" onClick={() => setEditing(true)}>{ar ? 'تصحيح وإعادة إرسال' : 'Correct and resubmit'}</button> : null}
       </>}
       <button className="btn-light" type="button" onClick={() => download('receipt')}>{ar ? 'تحميل إيصال مبدئي — غير معتمد' : 'Download provisional receipt — not approved'}</button>
       {selected.status === 'approved' ? <button className="btn-primary" type="button" onClick={() => download('certificate')}>{ar ? 'تحميل الشهادة المعتمدة' : 'Download approved certificate'}</button> : null}
@@ -114,4 +122,58 @@ export default function TechnicianAdditionalWorks({ view = 'list' }) {
       <button className="btn-light" type="button" onClick={() => { detailGeneration.current += 1; setSelected(null); setEditing(false); }}>{ar ? 'إغلاق التفاصيل' : 'Close detail'}</button>
     </section> : null}
   </section>;
+}
+
+function TechnicianAwV2({ view, orderId, lang }) {
+  const ar = lang === 'ar';
+  const [rows, setRows] = useState([]); const [cursor, setCursor] = useState(null); const [selected, setSelected] = useState(null);
+  const [error, setError] = useState(''); const [parentRequestId, setParentRequestId] = useState(null);
+  const load = async (next) => {
+    try { const page = await v2Repository.listTechnician(next); setRows((old) => (next ? [...old, ...page.items] : page.items)); setCursor(page.nextCursor || null); setError(''); }
+    catch (cause) { setError(awV2Message(cause, lang)); }
+  };
+  // The list is read once per view change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (view !== 'create') load(null); }, [view]);
+  useEffect(() => {
+    if (view !== 'create' || !orderId) return undefined;
+    let active = true;
+    v2Repository.quoteContext(orderId).then((ctx) => {
+      const paidRoot = (ctx.requests || []).find((r) => !r.parentRequestId && r.paid && !['closed', 'canceled_refunded'].includes(r.status));
+      if (active) setParentRequestId(ctx.openRootRequestId && paidRoot ? paidRoot.id : null);
+    }).catch(() => { if (active) setParentRequestId(null); });
+    return () => { active = false; };
+  }, [view, orderId]);
+  const help = <details className="panel"><summary>{ar ? 'كيف تعمل الأعمال الإضافية' : 'How additional works work'}</summary><ol>
+    <li>{ar ? 'اختر البند والكمية؛ السعر من قائمة المنشأة ولا يُعدَّل.' : 'Pick the item and quantity; the price comes from the company list and cannot be edited.'}</li>
+    <li>{ar ? 'اطلب الخصم بالريال مع السبب، وانتظر قرار المحاسب قبل التحصيل.' : 'Request a discount in riyals with a reason, and wait for the accountant before collecting.'}</li>
+    <li>{ar ? 'حصّل المبلغ المعروض كاملًا، وورّد كل طلب بتحويل مستقل.' : 'Collect the displayed amount in full, and remit each request in a separate transfer.'}</li></ol></details>;
+  if (view === 'create') {
+    return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}><header className="panel"><h1>{parentRequestId ? (ar ? 'زيادة كمية على طلب مدفوع' : 'Increase on a paid request') : (ar ? 'طلب أعمال إضافية' : 'Additional works request')}</h1></header>
+      {help}
+      <article className="panel"><AwRequestForm key={orderId} orderId={orderId} lang={lang} parentRequestId={parentRequestId} onSubmitted={(r) => setSelected(r.id)} onOpenRequest={setSelected} /></article>
+      {selected ? <AwRequestDetail requestId={selected} lang={lang} onBack={() => setSelected(null)} /> : null}</section>;
+  }
+  if (selected) return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}><AwRequestDetail requestId={selected} lang={lang} onBack={() => { setSelected(null); load(null); }} /></section>;
+  return <section className="page-shell" dir={ar ? 'rtl' : 'ltr'}>
+    <header className="panel"><h1>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h1></header>
+    {help}
+    <AwCustodyPanel lang={lang} />
+    <article className="panel">{rows.map((row) => <div className="aw2-row" key={row.id}><div><strong>{row.requestNumber}</strong>
+      <p>{awV2Status(row.status, lang)} · <span className="aw2-amount">{formatSar(row.grossTotal, lang)}</span></p><p>{awV2NextAction(row.nextAction, lang)}</p></div>
+      <button type="button" className="btn-primary" onClick={() => setSelected(row.id)}>{ar ? 'فتح' : 'Open'}</button></div>)}
+      {cursor ? <button type="button" className="btn-light" onClick={() => load(cursor)}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
+      {error ? <p role="alert" className="form-error">{error}</p> : null}</article>
+    <h2>{ar ? 'طلبات سابقة (النظام السابق)' : 'Earlier requests (previous system)'}</h2>
+    <LegacyTechnicianAdditionalWorks view="list" readOnly />
+  </section>;
+}
+
+// v2 renders only when both cut-over flags are on. While the status loads, and on any error or timeout (all off),
+// no v2 request is made: the loading state shows, then the November page.
+export default function TechnicianAdditionalWorks(props) {
+  const { orderId } = useParams(); const { lang } = useLang(); const status = useAwStatus();
+  if (status.loading) return <p role="status">{lang === 'ar' ? 'جارٍ التحميل…' : 'Loading…'}</p>;
+  if (status.awHttp && status.awWrites) return <TechnicianAwV2 view={props.view || 'list'} orderId={orderId} lang={lang} />;
+  return <LegacyTechnicianAdditionalWorks {...props} />;
 }

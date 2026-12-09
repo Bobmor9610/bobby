@@ -11,6 +11,7 @@ jest.mock('react-router-dom', () => {
   return jest.requireActual('react-router');
 });
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
+jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: () => ({ loading: false, awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, isSystemOwner: false }) }));
 jest.mock('../components/additionalWorks/AdditionalWorkForm', () => ({
   __esModule: true,
   default: ({ order }) => <form data-testid="aw-form" data-order={String(order.id)} />,
