@@ -195,6 +195,20 @@ describe("security gateway helpers", () => {
     assert.equal(apiCalls, 0);
   });
 
+  it("applies the upload limiter to technician refund proof uploads only", async () => {
+    const hits = { upload: 0, technician: 0 };
+    const env = {
+      EXCEL_RATE_LIMITER: { limit: async () => { hits.upload += 1; return { success: true }; } },
+      TECHNICIAN_RATE_LIMITER: { limit: async () => { hits.technician += 1; return { success: true }; } },
+    };
+    const proof = new Request("https://api.example.test/api/technician/aw-refunds/9/proof", { method: "POST", headers: { "CF-Connecting-IP": "10.0.0.3" } });
+    assert.deepEqual(await enforceSecurityRateLimit(proof, env), { allowed: true });
+    assert.deepEqual(hits, { upload: 1, technician: 0 });
+    const collect = new Request("https://api.example.test/api/technician/aw-requests/9/collections", { method: "POST", headers: { "CF-Connecting-IP": "10.0.0.3" } });
+    assert.deepEqual(await enforceSecurityRateLimit(collect, env), { allowed: true });
+    assert.deepEqual(hits, { upload: 1, technician: 1 });
+  });
+
   it("uses configured limits only for the KV development fallback", async () => {
     const store = new Map();
     const kv = {

@@ -1,0 +1,59 @@
+// edge-api/src/services/awV2TechnicianRoutes.js
+import { AW_V2_ROLES, AwV2Error, MAX_PROOF_BYTES, commandFingerprint, expectedVersion, idempotencyKey, invalid, positiveId, readBoundedBytes, workerRequestId } from "./awV2Common.js";
+import { cursorFrom, limitFrom, normalizeCollection, normalizeExecutionReport, normalizeReason, normalizeSubmit, normalizeVersionOnly, orderId, requestId } from "./awV2Normalizers.js";
+import { createRequestCommand } from "./awV2RequestCommand.js";
+import { photoBytesMatchMimeType, sha256Hex } from "./additionalWorksService.js";
+
+const PROOF_TYPES = Object.freeze({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" });
+export const proofBytesMatch = (bytes, type) => type === "application/pdf"
+  ? bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46
+  : photoBytesMatchMimeType(bytes, type);
+
+// Shared by technician refund proofs and accountant evidence uploads.
+export async function storeFinanceFile({ request, a, purpose, createStorage, env }) {
+  const key = idempotencyKey(request);
+  if (!/^multipart\/form-data/i.test(request.headers.get("content-type") || "")) throw new AwV2Error("FIN_MULTIPART_REQUIRED", 415);
+  const raw = await readBoundedBytes(request, MAX_PROOF_BYTES + 64 * 1024, "FIN_FILE_TOO_LARGE");
+  let form;
+  try { form = await new Response(raw, { headers: { "content-type": request.headers.get("content-type") } }).formData(); } catch { invalid("FIN_FILE_INVALID"); }
+  const files = form.getAll("file").filter((f) => f && typeof f.arrayBuffer === "function");
+  if (files.length !== 1) invalid("FIN_FILE_INVALID");
+  const type = String(files[0].type || "").toLowerCase(); const bytes = new Uint8Array(await files[0].arrayBuffer());
+  if (!PROOF_TYPES[type] || !bytes.byteLength || bytes.byteLength > MAX_PROOF_BYTES || !proofBytesMatch(bytes, type)) invalid("FIN_FILE_INVALID");
+  const sha256 = await sha256Hex(bytes);
+  const objectKey = `finance/${purpose}/${a.userId}/${key}/${sha256}.${PROOF_TYPES[type]}`;
+  const storage = createStorage(env);
+  if (!(typeof storage.fileExists === "function" && await storage.fileExists(objectKey))) await storage.uploadFile(bytes, objectKey, type);
+  const attached = await a.finance.attachFile({ purpose, objectKey, fileName: String(files[0].name || `proof.${PROOF_TYPES[type]}`).slice(0, 200),
+    contentType: type, sizeBytes: bytes.byteLength, sha256, actorUserId: a.userId, workerRequestId: workerRequestId(request) });
+  return { fileId: Number(attached.id), form, key };
+}
+
+export function createAwV2TechnicianRoutes({ runtime, createStorage }) {
+  const { command, read, handle, access } = runtime;
+  const requestCommand = createRequestCommand(runtime);
+  const T = [...AW_V2_ROLES.technician];
+  const c = (method, name, normalize, creates = false) => command({ area: "aw", roles: T, store: "awV2", method, command: name, normalize, creates });
+  const r = (method, name, normalize) => requestCommand({ area: "aw", roles: T, method, command: name, normalize });
+  return {
+    quoteContext: read({ area: "aw", roles: T, call: (a, p) => a.awV2.quoteContext({ serviceOrderId: orderId(p), actorUserId: a.userId }) }),
+    submit: c("submit", "aw_submit_request", normalizeSubmit, true),
+    list: read({ area: "aw", roles: T, call: (a, _p, url) => a.awV2.list({ actorUserId: a.userId, actorRole: "technician", queue: "mine", cursorId: cursorFrom(url), limit: limitFrom(url) }) }),
+    get: read({ area: "aw", roles: T, call: (a, p) => a.awV2.get({ requestId: requestId(p), actorUserId: a.userId, actorRole: "technician" }) }),
+    confirm: r("confirmCustomerPrice", "aw_confirm_customer_price", normalizeVersionOnly),
+    collect: r("collect", "fin_record_contractor_collection", normalizeCollection),
+    reportExecution: r("reportExecution", "aw_report_execution", normalizeExecutionReport),
+    requestCancellation: r("requestCancellation", "aw_request_cancellation", normalizeReason),
+    custody: read({ area: "aw", roles: T, call: (a) => a.awV2.contractorStatement({ contractorTechnicianId: null, actorUserId: a.userId, actorRole: "technician" }) }),
+    refundProof: handle(async (request, params, env) => {
+      const a = await access(request, env, { area: "aw", roles: T, write: true });
+      const refundId = positiveId(params.id, "FIN_REFUND_NOT_FOUND");
+      const { fileId, form, key } = await storeFinanceFile({ request, a, purpose: "refund_proof", createStorage, env });
+      const version = expectedVersion(Number(form.get("expectedVersion")));
+      const fingerprint = await commandFingerprint("fin_record_refund_proof", { refundId, expectedVersion: version, proofFileId: fileId });
+      const result = await a.awV2.recordRefundProof({ refundId, expectedVersion: version, proofFileId: fileId, idempotencyKey: key, fingerprint,
+        actorUserId: a.userId, workerRequestId: workerRequestId(request) });
+      return runtime.json(result, 200, request, env);
+    }),
+  };
+}
