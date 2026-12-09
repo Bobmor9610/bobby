@@ -591,7 +591,7 @@ Independently of every flag, deploying this Worker changes the November provisio
 
 ### Error and conflict handling
 
-Database failures are classified in `awV2Common.failure()`: a deliberate `AW_`/`FIN_` code keeps its mapped status; `55P03`, `40P01` and `40001` (which PostgREST returns as HTTP 500) become `409 AW_REQUEST_BUSY`; a `PT409` or unique/foreign-key violation without a code becomes `409 AW_CONFLICT`; anything else is a logged `503 AW_V2_UNAVAILABLE`. Request-scoped commands return the current request row with a version or state conflict; finance-entity commands do not (documented deviation, the client re-lists).
+Database failures are classified in `awV2Common.failure()`: a deliberate `AW_`/`FIN_` code keeps its mapped status; `55P03`, `40P01` and `40001` (which PostgREST returns as HTTP 500) become `409 AW_REQUEST_BUSY`; a `PT409` or unique/foreign-key violation without a code becomes `409 AW_CONFLICT`; SQLSTATE class `22` and `23514` become `400 AW_PAYLOAD_INVALID` (bad input, not retryable; no message text is trusted); anything else is a logged `503 AW_V2_UNAVAILABLE`. Request-scoped commands return the current request row with a version or state conflict; finance-entity commands do not (documented deviation, the client re-lists).
 
 ### Uploads and exports
 

@@ -6,6 +6,7 @@ import { MONEY_PATTERN, QUANTITY_PATTERN } from "./awMoney.js";
 
 export const MAX_JSON_BYTES = 16 * 1024;
 export const MAX_PROOF_BYTES = 10 * 1024 * 1024;
+export const FINANCE_UPLOAD_ENVELOPE_BYTES = MAX_PROOF_BYTES + 64 * 1024; // multipart envelope; the route body ceiling is 11 MiB
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -98,7 +99,10 @@ export function text(value, maximum, { required = false } = {}) {
 }
 export function isoDate(value, { required = true } = {}) {
   if (!required && (value === undefined || value === null)) return null;
-  if (typeof value !== "string" || !DATE_PATTERN.test(value) || !Number.isFinite(Date.parse(`${value}T00:00:00Z`))) invalid();
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) invalid();
+  const parsed = new Date(`${value}T00:00:00Z`);
+  // Date.parse rolls 2026-02-31 over to March; require the exact calendar date back.
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) invalid();
   return value;
 }
 export function isoInstant(value) {
@@ -182,6 +186,9 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     const status = code ? statusForCode(code, sqlstate) : 0;
     if (code && status < 500) return json({ code, message: code }, status, request, env);
     if (!code && (sqlstate === "PT409" || CONFLICT_SQLSTATES.has(sqlstate))) return json({ code: "AW_CONFLICT", message: "AW_CONFLICT" }, 409, request, env);
+    // Data exceptions (class 22: impossible dates, bad text representation) and check violations are bad input,
+    // not an outage. Fixed code, nothing from the message; not retryable.
+    if (sqlstate.startsWith("22") || sqlstate === "23514") return json({ code: "AW_PAYLOAD_INVALID", message: "AW_PAYLOAD_INVALID" }, 400, request, env);
     console.error("AW v2 request failed", { requestId: workerRequestId(request), sqlstate, code, message: String(error?.message || "").replace(/\s+/g, " ").slice(0, 120) });
     return json({ code: code || "AW_V2_UNAVAILABLE", message: code || "AW_V2_UNAVAILABLE" }, 503, request, env);
   }

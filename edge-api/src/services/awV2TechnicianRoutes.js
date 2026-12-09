@@ -1,5 +1,5 @@
 // edge-api/src/services/awV2TechnicianRoutes.js
-import { AW_V2_ROLES, AwV2Error, MAX_PROOF_BYTES, commandFingerprint, databaseErrorCode, expectedVersion, idempotencyKey, invalid, positiveId, readBoundedBytes, workerRequestId } from "./awV2Common.js";
+import { AW_V2_ROLES, AwV2Error, FINANCE_UPLOAD_ENVELOPE_BYTES, MAX_PROOF_BYTES, commandFingerprint, databaseErrorCode, expectedVersion, idempotencyKey, invalid, positiveId, readBoundedBytes, workerRequestId } from "./awV2Common.js";
 import { cursorFrom, limitFrom, normalizeCollection, normalizeExecutionReport, normalizeReason, normalizeSubmit, normalizeVersionOnly, orderId, requestId } from "./awV2Normalizers.js";
 import { createRequestCommand } from "./awV2RequestCommand.js";
 import { receiptResponse } from "./awV2Receipt.js";
@@ -15,7 +15,7 @@ export const proofBytesMatch = (bytes, type) => type === "application/pdf"
 export async function readFinanceFile(request) {
   const key = idempotencyKey(request);
   if (!/^multipart\/form-data/i.test(request.headers.get("content-type") || "")) throw new AwV2Error("FIN_MULTIPART_REQUIRED", 415);
-  const raw = await readBoundedBytes(request, MAX_PROOF_BYTES + 64 * 1024, "FIN_FILE_TOO_LARGE");
+  const raw = await readBoundedBytes(request, FINANCE_UPLOAD_ENVELOPE_BYTES, "FIN_FILE_TOO_LARGE");
   let form;
   try { form = await new Response(raw, { headers: { "content-type": request.headers.get("content-type") } }).formData(); } catch { invalid("FIN_FILE_INVALID"); }
   const files = form.getAll("file").filter((f) => f && typeof f.arrayBuffer === "function");

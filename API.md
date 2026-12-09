@@ -623,6 +623,8 @@ RentIT issues no tax document in phase 1 (owner decision 15). External invoice a
 | `FINANCE_HTTP_ENABLED` | finance, report, file, supplier-profile and settings routes (`finance*`) | `503 FINANCE_DISABLED` |
 | `FINANCE_WRITES_ENABLED` | every `finance*` mutation; also required by the refund-proof upload | `503 FINANCE_WRITES_DISABLED` |
 
+Exact flags per route family. Request-lifecycle steps that touch finance data run under the AW flags only: the technician `collections` (`fin_record_contractor_collection`) and the accountant `direct-transfer` (`fin_verify_direct_transfer`) need `AW_V2_HTTP_ENABLED` and, as writes, `AW_V2_WRITES_ENABLED`; both receipt routes need `AW_V2_HTTP_ENABLED` (they read the supplier profile). The technician refund-proof upload needs `AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED` and `FINANCE_WRITES_ENABLED` (not `FINANCE_HTTP_ENABLED`). Every `finance*` route needs `FINANCE_HTTP_ENABLED`, and its mutations also `FINANCE_WRITES_ENABLED`. The flags are meant to be flipped together.
+
 All four are `"false"` in Production and in Staging until the owner approves; the Staging gate checks `aw_finance_flags_off_in_production` and `aw_finance_flags_declared_in_staging`. Flags are checked before authentication. `GET /api/aw/status` needs no flag.
 
 Errors are `{ code, message }` where `message` equals `code`. Statuses come from `STATUS_BY_CODE` in `awV2Common.js` (a test checks that every SQL `PT409` code maps to 409 and every `P0001` code to another 4xx or to an explicit allow-list):
@@ -632,9 +634,10 @@ Errors are `{ code, message }` where `message` equals `code`. Statuses come from
 - `404` `AW_REQUEST_NOT_FOUND` (also outside a technician's team scope), `AW_ORDER_NOT_FOUND`, `FIN_*_NOT_FOUND`.
 - `409` state and concurrency: `AW_VERSION_CONFLICT`, `AW_INVALID_STATE`, `AW_IDEMPOTENCY_KEY_REUSED` (same key, different payload), `AW_CONFLICT`, `AW_REQUEST_BUSY`, and the other business conflicts (`AW_OPEN_REQUEST_EXISTS`, `AW_PRICE_LOCKED`, `FIN_ALLOCATION_EXCEEDS_SOURCE`, `FIN_CUSTOMER_ACCOUNT_EXISTS`, `FIN_SUPPLIER_PROFILE_REQUIRED`, and the rest of the 409 list). A `PT409` raised without an `AW_`/`FIN_` code, and a unique/foreign-key violation (`23505`, `23503`), are `409 AW_CONFLICT`.
 - `409 AW_REQUEST_BUSY` is also returned when PostgREST reports a lock timeout (`55P03`), a deadlock (`40P01`) or a serialization failure (`40001`), which arrive as HTTP 500 with only a SQLSTATE. The same request can be retried with the same `Idempotency-Key`.
-- `413` `AW_PAYLOAD_TOO_LARGE` (JSON over 16 KiB), `FIN_FILE_TOO_LARGE` (multipart envelope over 10 MiB + 64 KiB), `AW_QUERY_TOO_LARGE` (a customer or contractor statement over 5000 rows), `AW_EXPORT_LIMIT` (queue export over 5000 rows; never truncated). `415` `AW_CONTENT_TYPE_REQUIRED` (JSON routes) and `FIN_MULTIPART_REQUIRED` (uploads).
+- `413` `AW_PAYLOAD_TOO_LARGE` (JSON over 16 KiB), `FIN_FILE_TOO_LARGE` (multipart envelope over 10 MiB + 64 KiB; the global body ceiling for both upload routes is 11 MiB, so larger bodies end earlier as `REQUEST_BODY_TOO_LARGE`), `AW_QUERY_TOO_LARGE` (a customer or contractor statement over 5000 rows), `AW_EXPORT_LIMIT` (queue export over 5000 rows; never truncated). `415` `AW_CONTENT_TYPE_REQUIRED` (JSON routes) and `FIN_MULTIPART_REQUIRED` (uploads).
 - `422` money and date semantics (`AW_AMOUNT_MISMATCH`, `AW_TOTAL_INVALID`, `AW_RECEIVED_AT_INVALID`, `AW_SUPPLY_DATE_INVALID`, `FIN_ALLOCATION_UNBALANCED`, and similar).
-- `503 AW_V2_UNAVAILABLE` for an outcome that is not a known refusal (network failure, unclassified SQLSTATE, `FIN_SETTINGS_MISSING`); the Worker logs it. Retrying with the same `Idempotency-Key` is safe.
+- Database errors that are not business refusals are classified by SQLSTATE only, never by text in the message: class `22` (data exception, e.g. an impossible date) and `23514` (check violation) are `400 AW_PAYLOAD_INVALID` and not retryable; `PT409`, `23505`, `23503` are `409 AW_CONFLICT`; lock timeout, deadlock and serialization failures are `409 AW_REQUEST_BUSY`. `AW_`/`FIN_` codes are read from the message only for `P0001` and `PT409`. Calendar dates are validated in the Worker too (`2026-02-31` is `400 AW_PAYLOAD_INVALID`).
+- `503 AW_V2_UNAVAILABLE` for an outcome that is not a known refusal (network failure, any other unclassified SQLSTATE, `FIN_SETTINGS_MISSING`); the Worker logs it. Only this status is a retry signal; retrying with the same `Idempotency-Key` is safe. Do not retry a `400`.
 
 #### Conflicts: the `current` row (ruling R6)
 
@@ -644,14 +647,14 @@ Documented deviation: finance-entity commands (refunds, payout batches, customer
 
 #### Common request rules
 
-- JSON bodies: `Content-Type: application/json`, at most 16 KiB, unknown fields refused with `400 AW_PAYLOAD_INVALID` (`FIN_PAYLOAD_INVALID` on finance routes). Actor identity is never read from the body: `actorUserId`, `actorRole` and similar are unknown fields and are refused; the actor comes from the token.
-- Every mutation (including uploads) needs `Idempotency-Key`, a UUID (versions 1-5, case-insensitive), else `400 AW_IDEMPOTENCY_INVALID`. An exact replay returns the stored result with `replayed: true` and status `200`; a first run that creates a record returns `201` with `replayed: false`.
+- JSON bodies: `Content-Type: application/json`, at most 16 KiB, unknown or invalid fields are refused with `400 AW_PAYLOAD_INVALID`; finance-specific payload, nested-item and enum checks use `400 FIN_PAYLOAD_INVALID`. Clients must treat both codes as validation errors. Actor identity is never read from the body: `actorUserId`, `actorRole` and similar are unknown fields and are refused; the actor comes from the token.
+- Every mutation (including uploads) needs `Idempotency-Key`, a UUID (versions 1-5, case-insensitive), else `400 AW_IDEMPOTENCY_INVALID`. For JSON commands an exact replay returns the stored result with `replayed: true` and status `200`; a first run that creates a record returns `201` with `replayed: false`. Uploads differ: see the upload rule below.
 - `expectedVersion` is a positive JSON integer taken from the last read of the same request, refund, batch, account or settings row. A mismatch is `409 AW_VERSION_CONFLICT`.
 - Money is a string `^(0|[1-9]\d{0,9})\.\d{2}$` (`"103.50"`); quantity is a string `^(0|[1-9]\d{0,7})(\.\d{1,2})?$`. A JSON number, a comma, an exponent or a different shape is refused with `400 AW_MONEY_FORMAT_INVALID` / `AW_QUANTITY_INVALID`. The Worker never computes an amount; totals, VAT and shares come from the database and are returned as strings.
 - Dates are `YYYY-MM-DD`; instants (`receivedAt`) are ISO 8601 strings (`422 AW_RECEIVED_AT_INVALID` when invalid). Ids are positive integers (JSON numbers, or digit strings in paths and form fields). Order ids in paths accept an optional `ORD-` prefix.
 - A request has 1-20 lines (`400 AW_LINES_INVALID` otherwise).
 - Lists return `{ items, nextCursor }`; `cursor` is the last id, `limit` is 1-100 (default 50), unknown values are `400 AW_QUERY_INVALID`.
-- Uploads (`multipart/form-data`, exactly one `file` part): JPEG, PNG, WebP or PDF, content-verified, at most 10 MiB, stored in private R2 under `finance/<purpose>/<userId>/<key>/<sha256>.<ext>`. Everything is validated before any R2 or database write.
+- Uploads (`multipart/form-data`, exactly one `file` part): JPEG, PNG, WebP or PDF, content-verified, at most 10 MiB, stored in private R2 under `finance/<purpose>/<userId>/<key>/<sha256>.<ext>`. Everything is validated before any R2 or database write. An upload answers `201 { id }` (finance-files) or the refund result (refund proof); an exact retry returns the same file `id`, and a key reused with other content registers a new file (the refund-proof command then refuses it with `409 AW_IDEMPOTENCY_KEY_REUSED`).
 - Rate limits (`securityGateway.resolveRateLimitPolicy`): the two upload routes use the `customerUpload` policy (5 per minute per client by default); the five `.xlsx` report routes use the `excel` policy; other `/api/technician/` routes use `technician`, the rest `api`.
 
 #### Role matrix
@@ -713,7 +716,7 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 | GET | `/api/accounting/customer-accounts/:id/statement` | accountant, admin | Optional `branchId`. `413 AW_QUERY_TOO_LARGE` above 5000 rows. |
 | GET | `/api/accounting/customer-accounts/:id/open-invoices` | accountant, admin | Open external invoices of the account. |
 | GET | `/api/accounting/bank-transactions` | accountant, admin | `purpose` (`customer_receipt`, `contractor_remittance`, `contractor_payout`, `customer_refund`, `unknown`), `open=1`, `cursor`, `limit`. |
-| POST | `/api/accounting/bank-transactions` | accountant | Body `{ direction: in|out, valueDate, amount, bankReference, counterparty?, purpose, customerAccountId?, contractorTechnicianId?, evidenceFileId? }`; `201` on create. |
+| POST | `/api/accounting/bank-transactions` | accountant | Body `{ direction: in|out, valueDate, amount, bankReference, counterparty?, purpose, customerAccountId?, contractorTechnicianId?, evidenceFileId? }`; `bankReference` is at most 200 characters raw and 2-120 after normalization (upper case, letters and digits only; `400 FIN_PAYLOAD_INVALID` otherwise). `201` on create. |
 | GET | `/api/accounting/bank-transactions/:id/remittance-candidates` | accountant, admin | Requests a contractor remittance line could match. |
 | POST | `/api/accounting/contractor-remittances` | accountant | Body `{ bankTransactionId, requestId }`. |
 | POST | `/api/accounting/allocations` | accountant | Body `{ sources: [{ kind: bank_transaction|credit_note, id, amount }] (1-10), invoices: [{ externalInvoiceId, amount }] (1-20) }`. `422 FIN_ALLOCATION_UNBALANCED` when sources and invoices differ. |
@@ -729,12 +732,12 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 | GET | `/api/accounting/contractor-receivables` | accountant, admin | `contractorId`, `open=1`; not paged. |
 | POST | `/api/accounting/contractor-receivables/:id/offsets` | accountant | Body `{ amount, externalReference, evidenceFileId? }`. |
 | GET | `/api/accounting/contractors/:id/statement` | accountant, admin | Contractor statement (custody, payables, receivables). |
-| GET | `/api/accounting/aw-reports/:report.xlsx` | accountant, admin | Same data as the JSON report as a workbook (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment`, `Cache-Control: private, no-store`). Rate limit `excel`. Every cell is text; text starting with a formula character is prefixed with a quote. |
+| GET | `/api/accounting/aw-reports/:report.xlsx` | accountant, admin | Same data as the JSON report as a workbook (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment`, `Cache-Control: private, no-store`). Rate limit `excel`. Text cells are strings and one starting with a formula character is prefixed with a quote; integer counts are numeric cells. |
 | GET | `/api/accounting/aw-reports/:report` | accountant, admin | `:report` is `reconciliation`, `invariants`, `customer-statement` (query `accountId`, optional `branchId`), `contractor-statement` (query `contractorId`) or `awaiting-external-invoice` (queue export, refused with `413 AW_EXPORT_LIMIT` above 5000 rows). An unknown name or a missing id is `400 AW_QUERY_INVALID`. |
 | POST | `/api/accounting/finance-files` | accountant | Query `purpose` is `company_approval`, `bank_proof` or `offset_proof` (else `400 FIN_FILE_INVALID`). `multipart/form-data` with `file`; `Idempotency-Key`. Rate limit `customerUpload`. `201` with `{ id }` for use as `evidenceFileId`. |
 | GET | `/api/accounting/finance-files/:id` | accountant, admin | Streams the stored file with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`; the database row and object key are never returned. `404 FIN_FILE_NOT_FOUND`. |
 | GET | `/api/admin/finance/supplier-profile` | accountant, admin | `{ configured: false }` until saved. |
-| POST | `/api/admin/finance/supplier-profile` | admin (system owner) | Body keys `legalNameAr`, `legalNameEn`, `brandNameAr`, `vatNumber` (15 digits, starts and ends with 3), `crNumber` (10 digits), `addressLine`, `city`, `postalCode` (empty or 5 digits), `phone`, `email`. |
+| POST | `/api/admin/finance/supplier-profile` | admin (system owner) | Body keys `legalNameAr`, `legalNameEn`, `addressLine`, `city` (at least 2 characters), `vatNumber` (15 digits, starts and ends with 3) and `crNumber` (10 digits) are required; `brandNameAr`, `postalCode` (empty or 5 digits), `phone` and `email` are optional. |
 | GET | `/api/admin/finance/settings` | accountant, admin | Payout owner threshold and late-collection minutes. |
 | POST | `/api/admin/finance/settings` | admin (system owner) | Body `{ expectedVersion, payoutOwnerThreshold (money string), lateCollectionMinutes (integer 1-1440) }`. |
 
@@ -1057,7 +1060,7 @@ Request bodies have per-route ceilings (`edge-api/src/modules/requestBodyLimit.j
 gateway and rate limiting and before any handler reads: 1 MiB by default, larger only where the contract needs it
 (inline import jobs 32 MiB, desktop/runner sync batches and Zamil reconcile 16 MiB, configuration drafts 6 MiB, Excel
 preview 26 MiB, project execution evidence 80 MiB, customer school submissions 26 MiB, order photos 9 MiB, installation
-photo batches 65 MiB, additional-work files 6 MiB). A declared `Content-Length` above the ceiling returns 413
+photo batches 65 MiB, additional-work files 6 MiB, finance uploads 11 MiB: `awTechnicianRefundProof` and `financeFileUpload`, a 10 MiB file plus multipart overhead). A declared `Content-Length` above the ceiling returns 413
 `REQUEST_BODY_TOO_LARGE` before reading, a malformed one 400 `INVALID_CONTENT_LENGTH`; without (or with a misleading)
 header the stream itself is counted and the request ends in 413. Bytes pass through unchanged (webhook signatures
 still verify). Narrower handler limits (16 KiB engagement JSON, 64 KiB additional works, 8 KiB site issues) still apply.

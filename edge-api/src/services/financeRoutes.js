@@ -16,6 +16,13 @@ const FILE_EXTENSIONS = Object.freeze({ "image/jpeg": "jpg", "image/png": "png",
 const ACCOUNT_KEYS = Object.freeze(["kind", "legalName", "legalNameEn", "vatStatus", "vatNumber", "crNumber", "taxGroupVatNumber", "address", "phone",
   "invoiceChannel", "invoiceRecipient", "paymentTermsDays", "status"]);
 
+// Mirrors fin_record_bank_transaction: upper-case, alphanumerics only; the table check is 2-120 on that form.
+function bankReferenceText(value) {
+  const raw = text(value, 200, { required: true });
+  const normalized = raw.toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (normalized.length < 2 || normalized.length > 120) invalid("FIN_PAYLOAD_INVALID");
+  return raw;
+}
 const PROFILE_KEYS = Object.freeze(["legalNameAr", "legalNameEn", "brandNameAr", "vatNumber", "crNumber", "addressLine", "city", "postalCode", "phone", "email"]);
 // Maximum lengths copied from finance_supplier_profiles / fin_save_supplier_profile (SQL is the real limit).
 const PROFILE_MAX = Object.freeze({ legalNameAr: 300, legalNameEn: 300, brandNameAr: 120, addressLine: 300, city: 120, phone: 40, email: 200 });
@@ -107,7 +114,7 @@ export function createFinanceRoutes({ runtime, createStorage }) {
     bankCreate: c("recordBankTransaction", "fin_record_bank_transaction", (b) => {
       onlyKeys(b, ["direction", "valueDate", "amount", "bankReference", "counterparty", "purpose", "customerAccountId", "contractorTechnicianId", "evidenceFileId"], "FIN_PAYLOAD_INVALID");
       if (!["in", "out"].includes(b.direction) || !BANK_PURPOSES.includes(b.purpose)) invalid("FIN_PAYLOAD_INVALID");
-      return { direction: b.direction, valueDate: isoDate(b.valueDate), amount: moneyText(b.amount), bankReference: text(b.bankReference, 120, { required: true }),
+      return { direction: b.direction, valueDate: isoDate(b.valueDate), amount: moneyText(b.amount), bankReference: bankReferenceText(b.bankReference),
         counterparty: text(b.counterparty, 300), purpose: b.purpose, customerAccountId: optionalId(b.customerAccountId),
         contractorTechnicianId: optionalId(b.contractorTechnicianId), evidenceFileId: optionalId(b.evidenceFileId) };
     }, { creates: true }),

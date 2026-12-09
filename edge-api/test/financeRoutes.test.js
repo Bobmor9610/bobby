@@ -55,10 +55,42 @@ test("payout transfer: accountant allowed, plain admin refused, system owner all
   assert.equal((await setup("admin", { owner: true }).service.finance.batchTransfer(post(body), { id: "3" }, ON)).status, 200);
 });
 
+test("payout transfer: a user holding accountant and admin who is not the system owner is not granted the owner path", async () => {
+  const calls = [];
+  const store = new Proxy({}, { get: (_t, method) => async (args) => (calls.push([method, args]), { ok: true, replayed: false }) });
+  // One person, two workspace roles; the active role comes from the request (X-Workspace-Role), as in requireRoles.
+  const service = createAwV2Service({ getDatabase: () => ({ awV2: store, finance: store }), json, systemAuthority: { isSystemOwner: async () => false },
+    requireRoles: async (request, _e, roles) => { const role = request.headers.get("x-workspace-role"); return ["accountant", "admin"].includes(role) && roles.includes(role) ? { sub: "22", role, roles: ["accountant", "admin"] } : null; } });
+  const asRole = (role) => { const r = post({ expectedVersion: 1, bankTransactionId: 7 }); r.headers.set("x-workspace-role", role); return r; };
+  // As accountant the Worker passes through; SQL rule 7 decides, and no owner flag is sent.
+  assert.equal((await service.finance.batchTransfer(asRole("accountant"), { id: "3" }, ON)).status, 200);
+  assert.equal(calls.length, 1);
+  assert.notEqual(calls[0][1].isOwner, true);
+  // As admin the same person is refused by the Worker: no owner path.
+  const denied = await service.finance.batchTransfer(asRole("admin"), { id: "3" }, ON);
+  assert.equal(denied.status, 403); assert.equal((await denied.json()).code, "FIN_OWNER_REQUIRED");
+  assert.equal(calls.length, 1);
+});
+
+test("bank reference: length rule applies after SQL normalization; invalid values use FIN_PAYLOAD_INVALID", async () => {
+  const send = async (bankReference) => {
+    const res = await setup("accountant").service.finance.bankCreate(post({ direction: "in", valueDate: "2026-12-09", amount: "1.00", bankReference, purpose: "customer_receipt" }), {}, ON);
+    return [res.status, res.status === 400 ? (await res.json()).code : null];
+  };
+  assert.deepEqual(await send("A"), [400, "FIN_PAYLOAD_INVALID"]);
+  assert.deepEqual(await send("#-1"), [400, "FIN_PAYLOAD_INVALID"]);
+  assert.deepEqual(await send("   "), [400, "AW_PAYLOAD_INVALID"]);
+  assert.deepEqual(await send("x".repeat(201)), [400, "AW_PAYLOAD_INVALID"]);
+  assert.deepEqual(await send("a".repeat(121)), [400, "FIN_PAYLOAD_INVALID"]);
+  assert.deepEqual(await send(`${"a-".repeat(60)}#`), [201, null]);
+  assert.deepEqual(await send("TRX-1"), [201, null]);
+  assert.deepEqual((await setup("accountant").service.finance.bankCreate(post({ direction: "in", valueDate: "2026-02-31", amount: "1.00", bankReference: "TRX-1", purpose: "customer_receipt" }), {}, ON)).status, 400);
+});
+
 test("admin may read statements but not record bank lines; finance flags are separate from AW flags", async () => {
   const admin = setup("admin");
   assert.equal((await admin.service.finance.customerStatement(get(), { id: "9" }, ON)).status, 200);
-  assert.equal((await admin.service.finance.bankCreate(post({ direction: "in", valueDate: "2026-12-09", amount: "1.00", bankReference: "R", purpose: "unknown" }), {}, ON)).status, 403);
+  assert.equal((await admin.service.finance.bankCreate(post({ direction: "in", valueDate: "2026-12-09", amount: "1.00", bankReference: "REF1", purpose: "unknown" }), {}, ON)).status, 403);
   const off = await setup("accountant").service.finance.bankList(get(), {}, { ...ON, FINANCE_HTTP_ENABLED: "false" });
   assert.equal((await off.json()).code, "FINANCE_DISABLED");
   const noWrites = await setup("accountant").service.finance.allocate(post({}), {}, { ...ON, FINANCE_WRITES_ENABLED: "false" });
@@ -72,7 +104,7 @@ const READS = [["customersList", {}], ["customerStatement", { id: "9" }], ["open
 const WRITES = [
   ["customerCreate", {}, { payload: { kind: "company", legalName: "شركة" } }], ["customerUpdate", { id: "9" }, { expectedVersion: 1, payload: {} }],
   ["customerBranchSave", { id: "9" }, { name: "فرع" }],
-  ["bankCreate", {}, { direction: "in", valueDate: "2026-12-09", amount: "1.00", bankReference: "R", purpose: "customer_receipt" }],
+  ["bankCreate", {}, { direction: "in", valueDate: "2026-12-09", amount: "1.00", bankReference: "REF1", purpose: "customer_receipt" }],
   ["remittanceMatch", {}, { bankTransactionId: 1, requestId: 2 }],
   ["allocate", {}, { sources: [{ kind: "bank_transaction", id: 1, amount: "1.00" }], invoices: [{ externalInvoiceId: 2, amount: "1.00" }] }],
   ["refundVerify", { id: "5" }, { expectedVersion: 1 }], ["refundExecute", { id: "5" }, { expectedVersion: 1, bankTransactionId: 2 }],

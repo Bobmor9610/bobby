@@ -123,7 +123,7 @@ test("failure(): anything else is 503 AW_V2_UNAVAILABLE and leaks no internals",
 });
 
 test("failure(): a code echoed by a non-raise SQLSTATE cannot choose the response", async () => {
-  for (const outcome of await run(dbError('invalid input syntax for type bigint: "AW_REQUEST_BUSY"', "22P02"))) assert.deepEqual(outcome, [503, "AW_V2_UNAVAILABLE"]);
+  for (const outcome of await run(dbError('invalid input syntax for type bigint: "AW_REQUEST_BUSY"', "22P02"))) assert.deepEqual(outcome, [400, "AW_PAYLOAD_INVALID"]);
   for (const outcome of await run(dbError('duplicate key "AW_REQUEST_BUSY"', "23505"))) assert.deepEqual(outcome, [409, "AW_CONFLICT"]);
 });
 
@@ -172,4 +172,19 @@ test("static: renamed and Worker-only codes", () => {
   assert.equal(STATUS_BY_CODE.AW_EXPORT_LIMIT, 413);
   assert.equal(STATUS_BY_CODE.FIN_SUPPLIER_PROFILE_REQUIRED, 409);
   assert.equal(STATUS_BY_CODE.FIN_SETTINGS_MISSING, 503);
+});
+
+test("failure(): data exceptions (class 22) and check violations are 400 AW_PAYLOAD_INVALID, never a retryable 503, and never trust message text", async () => {
+  for (const sqlstate of ["22007", "22008", "22P02", "22003", "23514"]) {
+    for (const outcome of await run(dbError('date/time field value out of range: "2026-02-31" AW_REQUEST_BUSY FIN_OWNER_REQUIRED', sqlstate))) assert.deepEqual(outcome, [400, "AW_PAYLOAD_INVALID"], sqlstate);
+  }
+  // P0001 still decides by the code it raised.
+  for (const outcome of await run(dbError("rpc failed: AW_AMOUNT_MISMATCH", "P0001"))) assert.deepEqual(outcome, [422, "AW_AMOUNT_MISMATCH"]);
+});
+
+test("isoDate accepts real calendar dates only", async () => {
+  const { isoDate } = await import("../src/services/awV2Common.js");
+  for (const ok of ["2026-02-28", "2028-02-29", "2026-12-31"]) assert.equal(isoDate(ok), ok);
+  for (const bad of ["2026-02-31", "2026-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "2026-1-01", 20261209, null]) assert.throws(() => isoDate(bad), (e) => e.status === 400, String(bad));
+  assert.equal(isoDate(undefined, { required: false }), null);
 });
