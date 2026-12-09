@@ -3,6 +3,7 @@
 // The Worker checks flags, exact role, body shape and enum values; SQL re-checks the actor and every money rule.
 import { AW_V2_ROLES, AwV2Error, expectedVersion, invalid, isObject, isoDate, moneyText, onlyKeys, optionalId, positiveId, text } from "./awV2Common.js";
 import { cursorFrom, limitFrom } from "./awV2Normalizers.js";
+import { REPORTS, buildFinanceWorkbook } from "./awFinanceReports.js";
 import { storeFinanceFile } from "./awV2TechnicianRoutes.js";
 
 const BANK_PURPOSES = Object.freeze(["customer_receipt", "contractor_remittance", "contractor_payout", "customer_refund", "unknown"]);
@@ -50,11 +51,45 @@ export function supplierProfilePayload(b) {
   return { payload };
 }
 
+const EXPORT_ROW_LIMIT = 5000;
+const EXPORT_PAGE_LIMIT = 100;
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 export function createFinanceRoutes({ runtime, createStorage }) {
   const { command, read, handle, access, json } = runtime;
   const c = (method, name, normalize, extra = {}) => command({ area: "finance", roles: ACC, store: "finance", method, command: name, normalize, ...extra });
   const r = (call) => read({ area: "finance", roles: READ, call });
+  // Reports: role first, then the report name and ids; the queue export is paged and refuses (never truncates) above 5000 rows.
+  const report = (xlsx) => handle(async (request, params, env) => {
+    const a = await access(request, env, { area: "finance", roles: READ });
+    const name = String(params.report || "");
+    if (!REPORTS.includes(name)) invalid("AW_QUERY_INVALID");
+    const url = new URL(request.url);
+    let data;
+    if (name === "reconciliation") data = await a.finance.reconciliation({});
+    else if (name === "invariants") data = await a.finance.invariants({});
+    else if (name === "customer-statement") data = await a.finance.customerStatement({ accountId: queryId(url, "accountId") ?? invalid("AW_QUERY_INVALID"), branchId: queryId(url, "branchId") });
+    else if (name === "contractor-statement") {
+      data = await a.awV2.contractorStatement({ contractorTechnicianId: queryId(url, "contractorId") ?? invalid("AW_QUERY_INVALID"), actorUserId: a.userId, actorRole: a.role });
+    } else {
+      const items = []; let cursorId = null;
+      for (let pages = 0; pages <= EXPORT_ROW_LIMIT / EXPORT_PAGE_LIMIT + 1; pages += 1) {
+        const page = await a.awV2.list({ actorUserId: a.userId, actorRole: a.role, queue: "awaiting_external_invoice", cursorId, limit: EXPORT_PAGE_LIMIT });
+        items.push(...(page?.items || []));
+        if (items.length > EXPORT_ROW_LIMIT) throw new AwV2Error("AW_EXPORT_LIMIT", 413);
+        if (!page?.nextCursor || page.nextCursor === cursorId) break;
+        cursorId = page.nextCursor;
+      }
+      data = { items };
+    }
+    if (!xlsx) return json(data, 200, request, env);
+    return new Response(buildFinanceWorkbook(name, data, { exportedAt: new Date().toISOString() }), { status: 200, headers: {
+      "Content-Type": XLSX_TYPE, "Content-Disposition": `attachment; filename="${name}.xlsx"`,
+      "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  });
   return {
+    reportJson: report(false),
+    reportXlsx: report(true),
     customersList: r((a, _p, url) => a.finance.listCustomerAccounts({ query: (url.searchParams.get("q") || "").slice(0, 120), cursorId: cursorFrom(url), limit: limitFrom(url) })),
     customerCreate: c("saveCustomerAccount", "fin_save_customer_account",
       (b) => (onlyKeys(b, ["payload"]), { accountId: null, expectedVersion: null, payload: accountPayload(b.payload) }), { creates: true }),

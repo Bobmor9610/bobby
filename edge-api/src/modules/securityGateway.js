@@ -17,6 +17,11 @@ const EXCEL_RATE_LIMIT_PATHS = new Set([
   "/api/operations/excel-import/preview-upload",
   "/api/operations/excel-import/upload",
   "/api/accounting/additional-works/export",
+  "/api/accounting/aw-reports/reconciliation.xlsx",
+  "/api/accounting/aw-reports/invariants.xlsx",
+  "/api/accounting/aw-reports/customer-statement.xlsx",
+  "/api/accounting/aw-reports/contractor-statement.xlsx",
+  "/api/accounting/aw-reports/awaiting-external-invoice.xlsx",
 ]);
 const PROJECT_SITE_IMPORT_PREVIEW_PATH = /^\/api\/projects\/[^/]+\/site-imports\/preview$/;
 const CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH = /^\/api\/customer\/projects\/[^/]+\/installation-report\.xlsx$/;

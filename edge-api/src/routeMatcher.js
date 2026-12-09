@@ -85,6 +85,8 @@ const routeDefinitions = [
   { id: "financeReceivablesList", method: "GET", path: "/api/accounting/contractor-receivables" },
   { id: "financeReceivableOffset", method: "POST", pattern: /^\/api\/accounting\/contractor-receivables\/([1-9]\d{0,15})\/offsets$/ },
   { id: "financeContractorStatement", method: "GET", pattern: /^\/api\/accounting\/contractors\/([1-9]\d{0,15})\/statement$/ },
+  { id: "financeReportXlsx", method: "GET", pattern: /^\/api\/accounting\/aw-reports\/(reconciliation|invariants|customer-statement|contractor-statement|awaiting-external-invoice)\.xlsx$/, paramNames: ["report"] },
+  { id: "financeReport", method: "GET", pattern: /^\/api\/accounting\/aw-reports\/(reconciliation|invariants|customer-statement|contractor-statement|awaiting-external-invoice)$/, paramNames: ["report"] },
   { id: "financeFileUpload", method: "POST", path: "/api/accounting/finance-files" },
   { id: "financeFileView", method: "GET", pattern: /^\/api\/accounting\/finance-files\/([1-9]\d{0,15})$/ },
   { id: "financeSupplierProfileGet", method: "GET", path: "/api/admin/finance/supplier-profile" },

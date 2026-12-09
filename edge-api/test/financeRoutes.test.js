@@ -67,7 +67,8 @@ test("admin may read statements but not record bank lines; finance flags are sep
 
 const READS = [["customersList", {}], ["customerStatement", { id: "9" }], ["openInvoices", { id: "9" }], ["bankList", {}], ["remittanceCandidates", { id: "2" }],
   ["refundsList", {}], ["payablesList", {}], ["batchesList", {}], ["receivablesList", {}], ["contractorStatement", { id: "3" }], ["fileView", { id: "4" }],
-  ["supplierProfileGet", {}], ["settingsGet", {}]];
+  ["supplierProfileGet", {}], ["settingsGet", {}],
+  ["reportJson", { report: "reconciliation" }], ["reportXlsx", { report: "reconciliation" }], ["reportXlsx", { report: "awaiting-external-invoice" }]];
 const WRITES = [
   ["customerCreate", {}, { payload: { kind: "company", legalName: "شركة" } }], ["customerUpdate", { id: "9" }, { expectedVersion: 1, payload: {} }],
   ["customerBranchSave", { id: "9" }, { name: "فرع" }],
