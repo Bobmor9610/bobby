@@ -22,6 +22,8 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [rootError, setRootError] = useState(false);
+  const [rootTry, setRootTry] = useState(0);
   const command = useRef(null);
   const inFlight = useRef(false);
 
@@ -39,13 +41,16 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
   useEffect(() => {
     if (!effectiveParent) { setRoot(null); return undefined; }
     let live = true;
+    setRootError(false);
     repository.getTechnician(effectiveParent).then((r) => {
       if (!live) return;
       setRoot(r);
       if (r?.buyerKind) setBuyerKind(r.buyerKind);
-    }).catch((e) => { if (live) setError(awV2Message(e, lang)); });
+    }).catch((e) => { if (live) { setRootError(true); setError(awV2Message(e, lang)); } });
     return () => { live = false; };
-  }, [effectiveParent, lang]);
+  }, [effectiveParent, lang, rootTry]);
+
+  const reread = () => { setError(''); if (!context) loadContext(); if (rootError) setRootTry((n) => n + 1); };
 
   const touch = () => { command.current = null; };
   const update = (index, patch) => { touch(); setLines((all) => all.map((line, i) => (i === index ? { ...line, ...patch } : line))); };
@@ -77,7 +82,8 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
       if (line.kind === 'list') seen.add(item.id);
       const problem = quantityProblem(line, item);
       if (problem) return problem;
-      if (line.kind === 'list' && line.discountOpen && line.discountRequested !== '') {
+      const zeroDiscount = normalizeMoneyInput(line.discountRequested) === '0.00';
+      if (line.kind === 'list' && line.discountOpen && line.discountRequested !== '' && !zeroDiscount) {
         if (!isMoneyText(normalizeMoneyInput(line.discountRequested)) || !line.discountReason.trim()) {
           return t('اكتب مبلغ الخصم بالريال (مثل 10.00) وسبب الخصم.', 'Enter the discount (e.g. 10.00) and its reason.');
         }
@@ -143,6 +149,7 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
   const buyerLocked = Boolean(effectiveParent);
   const lock = cancellationRequested || rootPending;
   return <form className="aw2-form" onSubmit={submit} noValidate>
+    <fieldset className="aw2-body" disabled={busy}>
     {effectiveParent ? <p className="muted">{t('زيادة على طلب مدفوع: يبقى المشتري كما في الطلب الأصلي.', 'Increase on a paid request: the buyer stays as in the original.')}</p> : null}
     {cancellationRequested ? <p role="alert" className="form-error">{t('طُلب إلغاء الطلب الأصلي؛ لا يمكن إضافة زيادة الآن.', 'Cancellation was requested on the original; no increase now.')}</p> : null}
     <fieldset className="aw2-buyer" disabled={buyerLocked}>
@@ -175,7 +182,7 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
             {items.map((it) => <option key={it.id} value={it.id}>{ar ? it.labelAr : (it.labelEn || it.labelAr)}</option>)}
           </select>
         </label>
-        <p className="aw2-price">{t('سعر القائمة قبل الضريبة', 'List price excl. VAT')}: <span className="aw2-amount">
+        <p className="aw2-price" aria-live="polite">{t('سعر القائمة قبل الضريبة', 'List price excl. VAT')}: <span className="aw2-amount">
           {item ? `${formatSar(item.unitPrice, lang)}${item.unitAr ? ` / ${ar ? item.unitAr : (item.unitEn || item.unitAr)}` : ''}` : t('اختر بندًا لعرض سعره', 'Choose an item to see its price')}</span></p>
         <label>{t('الكمية', 'Quantity')}
           <input name="quantity" inputMode={item?.quantityKind === 'integer' ? 'numeric' : 'decimal'} value={line.quantity}
@@ -183,7 +190,7 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
         </label>
         <button type="button" className="btn-light" data-action="toggle-discount" aria-expanded={line.discountOpen} aria-controls={panel}
           onClick={() => update(index, { discountOpen: !line.discountOpen })}>{t('طلب خصم', 'Request a discount')}</button>
-        {line.discountOpen ? <div className="aw2-discount" id={panel}>
+        <div className="aw2-discount" id={panel} hidden={!line.discountOpen}>
           <label>{t('الخصم بالريال قبل الضريبة', 'Discount (SAR, excl. VAT)')}
             <input name="discountRequested" inputMode="decimal" placeholder="10.00" value={line.discountRequested}
               onChange={(e) => update(index, { discountRequested: normalizeDecimalInput(e.target.value) })} />
@@ -192,7 +199,7 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
             <textarea name="discountReason" maxLength={500} value={line.discountReason} onChange={(e) => update(index, { discountReason: e.target.value })} />
           </label>
           <p className="muted">{t('يتوقف التحصيل حتى يقرر المحاسب.', 'Collection waits for the accountant.')}</p>
-        </div> : null}
+        </div>
       </section>;
     })}
     <div className="aw2-actions">
@@ -202,7 +209,9 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
         onClick={() => { touch(); setLines((all) => [...all, emptyCustom()]); }}>{t('إضافة عمل غير مدرج', 'Add unlisted work')}</button>
     </div>
     {error ? <p role="alert" className="form-error">{error}</p> : null}
+    {!context || rootError ? <button type="button" className="btn-light" data-action="reread" onClick={reread}>{t('إعادة المحاولة', 'Retry')}</button> : null}
     <button className="btn-primary" type="submit" disabled={busy || !context || lock}>
       {busy ? t('جارٍ الإرسال...', 'Sending...') : t('إرسال الطلب', 'Submit request')}</button>
+    </fieldset>
   </form>;
 }

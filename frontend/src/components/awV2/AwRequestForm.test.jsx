@@ -165,3 +165,63 @@ test('lines can be removed and duplicate catalog items are refused', async () =>
   await act(async () => q('button[data-action="remove-line"]').click());
   expect(container.querySelectorAll('[data-line]').length).toBe(1);
 });
+
+test('inputs are locked while a command is in flight', async () => {
+  let release;
+  repository.submit.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+  await render();
+  setValue(q('select[name="catalogItemId"]'), '4');
+  setValue(q('input[name="quantity"]'), '2');
+  await submit();
+  expect(q('fieldset.aw2-body').disabled).toBe(true);
+  await act(async () => { release({ id: 9 }); await flush(); });
+});
+
+test('a failed quote-context read shows the error and a retry button that re-reads', async () => {
+  repository.quoteContext.mockRejectedValueOnce(fail(503, 'AW_V2_UNAVAILABLE'));
+  await render();
+  expect(q('[role="alert"]').textContent).toContain('لن تتكرر');
+  await act(async () => { q('button[data-action="reread"]').click(); await flush(); });
+  expect(repository.quoteContext).toHaveBeenCalledTimes(2);
+  expect(q('button[data-action="reread"]')).toBeNull();
+  expect(q('[role="alert"]')).toBeNull();
+});
+
+test('a failed root read offers retry', async () => {
+  repository.quoteContext.mockResolvedValue({ items: ITEMS, requests: [{ id: 3, paid: true }], openRootRequestId: 3 });
+  repository.getTechnician.mockRejectedValueOnce(fail(503, 'AW_V2_UNAVAILABLE')).mockResolvedValue({ id: 3, buyerKind: 'company' });
+  await render();
+  await act(async () => { q('button[data-action="reread"]').click(); await flush(); });
+  expect(repository.getTechnician).toHaveBeenCalledTimes(2);
+  expect(q('input[name="buyerKind"][value="company"]').checked).toBe(true);
+});
+
+test('a zero discount without a reason is treated as no discount', async () => {
+  await render();
+  setValue(q('select[name="catalogItemId"]'), '4');
+  setValue(q('input[name="quantity"]'), '2');
+  await act(async () => q('button[data-action="toggle-discount"]').click());
+  setValue(q('input[name="discountRequested"]'), '0');
+  await submit();
+  expect(repository.submit).toHaveBeenCalledWith('41', { buyerKind: 'individual', lines: [{ catalogItemId: 4, quantity: '2' }] }, 'key-1');
+});
+
+test('a network error (no response) keeps the key and body for the retry; a replay ends in the sent state', async () => {
+  repository.submit.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce({ id: 9, replayed: true });
+  const onSubmitted = jest.fn();
+  await render({ onSubmitted });
+  setValue(q('select[name="catalogItemId"]'), '4');
+  setValue(q('input[name="quantity"]'), '2');
+  await submit();
+  await submit();
+  expect(repository.submit.mock.calls[1]).toEqual(repository.submit.mock.calls[0]);
+  expect(repository.submit.mock.calls[1][2]).toBe('key-1');
+  expect(container.textContent).toContain('أُرسل الطلب');
+  expect(onSubmitted).toHaveBeenCalledWith(expect.objectContaining({ replayed: true }));
+});
+
+test('the discount panel stays mounted so aria-controls always resolves', async () => {
+  await render();
+  const toggle = q('button[data-action="toggle-discount"]');
+  expect(container.querySelector(`#${toggle.getAttribute('aria-controls')}`).hidden).toBe(true);
+});
