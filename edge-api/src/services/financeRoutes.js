@@ -1,0 +1,133 @@
+// edge-api/src/services/financeRoutes.js
+// Accountant finance routes (customers, bank lines, allocations, refunds, payouts, receivables, evidence files).
+// The Worker checks flags, exact role, body shape and enum values; SQL re-checks the actor and every money rule.
+import { AW_V2_ROLES, AwV2Error, expectedVersion, invalid, isObject, isoDate, moneyText, onlyKeys, optionalId, positiveId, text } from "./awV2Common.js";
+import { cursorFrom, limitFrom } from "./awV2Normalizers.js";
+import { storeFinanceFile } from "./awV2TechnicianRoutes.js";
+
+const BANK_PURPOSES = Object.freeze(["customer_receipt", "contractor_remittance", "contractor_payout", "customer_refund", "unknown"]);
+const REFUND_STATUSES = Object.freeze(["approved", "executed_pending_verification", "executed"]);
+const PAYABLE_STATUSES = Object.freeze(["awaiting_funds", "ready", "in_batch", "paid", "canceled"]);
+const BATCH_STATUSES = Object.freeze(["draft", "transferred", "canceled"]);
+const UPLOAD_PURPOSES = Object.freeze(["company_approval", "bank_proof", "offset_proof"]);
+const SOURCE_KINDS = Object.freeze(["bank_transaction", "credit_note"]);
+const FILE_EXTENSIONS = Object.freeze({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" });
+const ACCOUNT_KEYS = Object.freeze(["kind", "legalName", "legalNameEn", "vatStatus", "vatNumber", "crNumber", "taxGroupVatNumber", "address", "phone",
+  "invoiceChannel", "invoiceRecipient", "paymentTermsDays", "status"]);
+
+const READ = [...AW_V2_ROLES.accountingRead];
+const ACC = [...AW_V2_ROLES.accountant];
+const id = (params) => positiveId(params.id, "AW_PAYLOAD_INVALID");
+const list = (value, max) => { if (!Array.isArray(value) || value.length < 1 || value.length > max) invalid("FIN_PAYLOAD_INVALID"); return value; };
+const queryEnum = (url, name, allowed) => {
+  const value = url.searchParams.get(name);
+  if (value === null || value === "") return null;
+  if (!allowed.includes(value)) invalid("AW_QUERY_INVALID");
+  return value;
+};
+const queryId = (url, name) => { const value = url.searchParams.get(name); return value ? positiveId(value, "AW_QUERY_INVALID") : null; };
+const openOnly = (url) => url.searchParams.get("open") === "1";
+
+export function accountPayload(payload) {
+  onlyKeys(payload, ACCOUNT_KEYS, "FIN_PAYLOAD_INVALID");
+  if (payload.address !== undefined && !isObject(payload.address)) invalid("FIN_PAYLOAD_INVALID");
+  const days = payload.paymentTermsDays;
+  if (days !== undefined && days !== null && (!Number.isSafeInteger(days) || days < 0 || days > 365)) invalid("FIN_PAYLOAD_INVALID");
+  return payload;
+}
+
+export function createFinanceRoutes({ runtime, createStorage }) {
+  const { command, read, handle, access, json } = runtime;
+  const c = (method, name, normalize, extra = {}) => command({ area: "finance", roles: ACC, store: "finance", method, command: name, normalize, ...extra });
+  const r = (call) => read({ area: "finance", roles: READ, call });
+  return {
+    customersList: r((a, _p, url) => a.finance.listCustomerAccounts({ query: (url.searchParams.get("q") || "").slice(0, 120), cursorId: cursorFrom(url), limit: limitFrom(url) })),
+    customerCreate: c("saveCustomerAccount", "fin_save_customer_account",
+      (b) => (onlyKeys(b, ["payload"]), { accountId: null, expectedVersion: null, payload: accountPayload(b.payload) }), { creates: true }),
+    customerUpdate: c("saveCustomerAccount", "fin_save_customer_account", (b, p) => (onlyKeys(b, ["expectedVersion", "payload"]),
+      { accountId: id(p), expectedVersion: expectedVersion(b.expectedVersion), payload: accountPayload(b.payload) })),
+    customerBranchSave: c("saveCustomerBranch", "fin_save_customer_branch", (b, p) => (onlyKeys(b, ["branchId", "name", "address", "status"]),
+      { accountId: id(p), branchId: optionalId(b.branchId), name: text(b.name, 200, { required: true }),
+        // Omitted address stays null so an update keeps the stored one (SQL coalesce).
+        address: b.address === undefined ? null : (isObject(b.address) ? b.address : invalid("FIN_PAYLOAD_INVALID")),
+        status: b.status === undefined ? null : (["active", "inactive"].includes(b.status) ? b.status : invalid("FIN_PAYLOAD_INVALID")) })),
+    customerStatement: r((a, p, url) => a.finance.customerStatement({ accountId: id(p), branchId: queryId(url, "branchId") })),
+    openInvoices: r((a, p) => a.finance.openInvoices({ accountId: id(p) })),
+    bankList: r((a, _p, url) => a.finance.listBankTransactions({ purpose: queryEnum(url, "purpose", BANK_PURPOSES), openOnly: openOnly(url),
+      cursorId: cursorFrom(url), limit: limitFrom(url) })),
+    bankCreate: c("recordBankTransaction", "fin_record_bank_transaction", (b) => {
+      onlyKeys(b, ["direction", "valueDate", "amount", "bankReference", "counterparty", "purpose", "customerAccountId", "contractorTechnicianId", "evidenceFileId"], "FIN_PAYLOAD_INVALID");
+      if (!["in", "out"].includes(b.direction) || !BANK_PURPOSES.includes(b.purpose)) invalid("FIN_PAYLOAD_INVALID");
+      return { direction: b.direction, valueDate: isoDate(b.valueDate), amount: moneyText(b.amount), bankReference: text(b.bankReference, 120, { required: true }),
+        counterparty: text(b.counterparty, 300), purpose: b.purpose, customerAccountId: optionalId(b.customerAccountId),
+        contractorTechnicianId: optionalId(b.contractorTechnicianId), evidenceFileId: optionalId(b.evidenceFileId) };
+    }, { creates: true }),
+    remittanceCandidates: r((a, p) => a.finance.remittanceCandidates({ bankTransactionId: id(p) })),
+    remittanceMatch: c("matchRemittance", "fin_match_contractor_remittance", (b) => (onlyKeys(b, ["bankTransactionId", "requestId"]),
+      { bankTransactionId: positiveId(b.bankTransactionId), requestId: positiveId(b.requestId) })),
+    allocate: c("allocate", "fin_allocate", (b) => {
+      onlyKeys(b, ["sources", "invoices"], "FIN_PAYLOAD_INVALID");
+      const sources = list(b.sources, 10).map((s) => {
+        onlyKeys(s, ["kind", "id", "amount"], "FIN_PAYLOAD_INVALID");
+        if (!SOURCE_KINDS.includes(s.kind)) invalid("FIN_PAYLOAD_INVALID");
+        return { kind: s.kind, id: positiveId(s.id), amount: moneyText(s.amount) };
+      });
+      const invoices = list(b.invoices, 20).map((i) => (onlyKeys(i, ["externalInvoiceId", "amount"], "FIN_PAYLOAD_INVALID"),
+        { externalInvoiceId: positiveId(i.externalInvoiceId), amount: moneyText(i.amount) }));
+      return { sources, invoices };
+    }),
+    refundsList: r((a, _p, url) => a.finance.listRefunds({ status: queryEnum(url, "status", REFUND_STATUSES), cursorId: cursorFrom(url), limit: limitFrom(url) })),
+    refundVerify: c("verifyContractorRefund", "fin_verify_contractor_refund", (b, p) => (onlyKeys(b, ["expectedVersion"]),
+      { refundId: id(p), expectedVersion: expectedVersion(b.expectedVersion) })),
+    refundExecute: c("executeCompanyRefund", "fin_execute_company_refund", (b, p) => (onlyKeys(b, ["expectedVersion", "bankTransactionId"]),
+      { refundId: id(p), expectedVersion: expectedVersion(b.expectedVersion), bankTransactionId: positiveId(b.bankTransactionId) })),
+    creditRefund: c("approveCreditRefund", "fin_approve_credit_refund", (b) => {
+      onlyKeys(b, ["sourceKind", "sourceId", "amount", "reason"]);
+      if (!SOURCE_KINDS.includes(b.sourceKind)) invalid("FIN_PAYLOAD_INVALID");
+      return { sourceKind: b.sourceKind, sourceId: positiveId(b.sourceId), amount: moneyText(b.amount), reason: text(b.reason, 1000, { required: true }) };
+    }, { creates: true }),
+    payablesList: r((a, _p, url) => a.finance.listPayables({ contractorTechnicianId: queryId(url, "contractorId"),
+      status: queryEnum(url, "status", PAYABLE_STATUSES), cursorId: cursorFrom(url), limit: limitFrom(url) })),
+    batchesList: r((a, _p, url) => a.finance.listBatches({ status: queryEnum(url, "status", BATCH_STATUSES), cursorId: cursorFrom(url), limit: limitFrom(url) })),
+    batchCreate: c("createBatch", "fin_create_payout_batch", (b) => {
+      onlyKeys(b, ["contractorTechnicianId", "payableIds", "offsets"]);
+      const payableIds = list(b.payableIds, 100).map((x) => positiveId(x));
+      if (new Set(payableIds).size !== payableIds.length) invalid("FIN_PAYLOAD_INVALID");
+      const offsets = (b.offsets === undefined ? [] : (Array.isArray(b.offsets) && b.offsets.length <= 20 ? b.offsets : invalid("FIN_PAYLOAD_INVALID")))
+        .map((o) => (onlyKeys(o, ["receivableId", "amount"], "FIN_PAYLOAD_INVALID"), { receivableId: positiveId(o.receivableId), amount: moneyText(o.amount) }));
+      return { contractorTechnicianId: positiveId(b.contractorTechnicianId), payableIds, offsets };
+    }, { creates: true }),
+    // Accountant, or the system owner acting as admin. SQL (Rule 7) enforces the owner/second-confirmation rules.
+    batchTransfer: command({ area: "finance", roles: [...AW_V2_ROLES.payoutConfirm], store: "finance", method: "confirmBatch", command: "fin_confirm_payout_transfer",
+      adminMustBeOwner: true, normalize: (b, p) => (onlyKeys(b, ["expectedVersion", "bankTransactionId"]),
+        { batchId: id(p), expectedVersion: expectedVersion(b.expectedVersion), bankTransactionId: positiveId(b.bankTransactionId) }) }),
+    batchCancel: c("cancelBatch", "fin_cancel_payout_batch", (b, p) => (onlyKeys(b, ["expectedVersion", "reason"]),
+      { batchId: id(p), expectedVersion: expectedVersion(b.expectedVersion), reason: text(b.reason, 1000, { required: true }) })),
+    receivablesList: r((a, _p, url) => a.finance.listReceivables({ contractorTechnicianId: queryId(url, "contractorId"), openOnly: openOnly(url) })),
+    receivableOffset: c("recordInstallationOffset", "fin_record_installation_offset", (b, p) => (onlyKeys(b, ["amount", "externalReference", "evidenceFileId"]),
+      { receivableId: id(p), amount: moneyText(b.amount), externalReference: text(b.externalReference, 200, { required: true }), evidenceFileId: optionalId(b.evidenceFileId) })),
+    contractorStatement: r((a, p) => a.awV2.contractorStatement({ contractorTechnicianId: id(p), actorUserId: a.userId, actorRole: a.role })),
+    // POST /api/accounting/finance-files?purpose=... (multipart `file`). Everything is validated before any storage write.
+    fileUpload: handle(async (request, _params, env) => {
+      const a = await access(request, env, { area: "finance", roles: ACC, write: true });
+      const purpose = new URL(request.url).searchParams.get("purpose");
+      if (!UPLOAD_PURPOSES.includes(purpose)) invalid("FIN_FILE_INVALID");
+      const { fileId } = await storeFinanceFile({ request, a, purpose, createStorage, env });
+      return json({ id: fileId }, 201, request, env);
+    }),
+    // Role is checked first (access). The unscoped row is never returned: only the bytes, with safe headers.
+    fileView: handle(async (request, params, env) => {
+      const a = await access(request, env, { area: "finance", roles: READ });
+      const file = await a.finance.getFile(id(params));
+      const extension = FILE_EXTENSIONS[String(file?.content_type || "").toLowerCase()];
+      if (!file?.object_key || !extension) throw new AwV2Error("FIN_FILE_NOT_FOUND", 404);
+      let stored;
+      try { stored = await createStorage(env).getFileResponse(file.object_key); } catch { throw new AwV2Error("FIN_FILE_NOT_FOUND", 404); }
+      if (!stored?.body || !stored.ok) throw new AwV2Error("FIN_FILE_NOT_FOUND", 404);
+      return new Response(stored.body, { status: 200, headers: {
+        "Content-Type": String(file.content_type).toLowerCase(), "Content-Disposition": `inline; filename="evidence-${Number(file.id)}.${extension}"`,
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+      } });
+    }),
+  };
+}

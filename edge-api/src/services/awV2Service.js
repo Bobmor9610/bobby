@@ -3,6 +3,7 @@ import { createR2BindingClient } from "./r2StorageService.js";
 import { AW_V2_ROLES, AwV2Error, createAwRuntime, flagState } from "./awV2Common.js";
 import { createAwV2TechnicianRoutes } from "./awV2TechnicianRoutes.js";
 import { createAwV2AccountingRoutes } from "./awV2AccountingRoutes.js";
+import { createFinanceRoutes } from "./financeRoutes.js";
 
 // Composes the accounting phase-1 route modules. Tasks 20-23 add accounting, finance, settings and reports.
 export function createAwV2Service({ getDatabase, requireRoles, json, systemAuthority, createStorage = createR2BindingClient }) {
@@ -18,5 +19,6 @@ export function createAwV2Service({ getDatabase, requireRoles, json, systemAutho
     }),
     technician: createAwV2TechnicianRoutes({ runtime, createStorage }),
     accounting: createAwV2AccountingRoutes({ runtime }),
+    finance: createFinanceRoutes({ runtime, createStorage }),
   };
 }

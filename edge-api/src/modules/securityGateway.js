@@ -22,6 +22,7 @@ const PROJECT_SITE_IMPORT_PREVIEW_PATH = /^\/api\/projects\/[^/]+\/site-imports\
 const CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH = /^\/api\/customer\/projects\/[^/]+\/installation-report\.xlsx$/;
 const CUSTOMER_SCHOOL_SUBMISSION_PATH = /^\/api\/customer\/projects\/[^/]+\/schools\/[^/]+\/submissions$/;
 const AW_REFUND_PROOF_UPLOAD_PATH = /^\/api\/technician\/aw-refunds\/[1-9]\d{0,15}\/proof$/;
+const FINANCE_FILE_UPLOAD_PATH = /^\/api\/accounting\/finance-files$/;
 const RATE_LIMIT_POLICIES = {
   auth: { binding: "AUTH_RATE_LIMITER", envLimit: "RATE_LIMIT_AUTH", defaultLimit: 10 },
   excel: { binding: "EXCEL_RATE_LIMITER", envLimit: "RATE_LIMIT_EXCEL", defaultLimit: 5 },
@@ -232,7 +233,7 @@ function resolveRateLimitPolicy(path, method = "GET") {
   if (String(path || "").startsWith("/admin/api/")) return "auth";
   if (!String(path || "").startsWith("/api/")) return "";
   if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
-  if (method === "POST" && (CUSTOMER_SCHOOL_SUBMISSION_PATH.test(String(path)) || AW_REFUND_PROOF_UPLOAD_PATH.test(String(path)))) return "customerUpload";
+  if (method === "POST" && (CUSTOMER_SCHOOL_SUBMISSION_PATH.test(String(path)) || AW_REFUND_PROOF_UPLOAD_PATH.test(String(path)) || FINANCE_FILE_UPLOAD_PATH.test(String(path)))) return "customerUpload";
   if (
     EXCEL_RATE_LIMIT_PATHS.has(path) ||
     PROJECT_SITE_IMPORT_PREVIEW_PATH.test(String(path)) ||
