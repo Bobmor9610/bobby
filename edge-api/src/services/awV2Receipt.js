@@ -30,7 +30,7 @@ export function awV2ReceiptRows(detail, supplier) {
     { text: clean(supplier.legalNameAr) }, { text: clean(supplier.legalNameEn) },
     { label: "الرقم الضريبي", value: clean(supplier.vatNumber) }, { label: "السجل التجاري", value: clean(supplier.crNumber) },
     { label: "المرجع", value: detail.requestNumber }, { label: "العميل", value: clean(detail.executionSite?.customerName) },
-    { label: "المدينة", value: clean(detail.executionSite?.city) }, { label: "تاريخ الاستلام", value: when(detail.receipt.receivedAt) },
+    { label: "المدينة", value: clean(detail.executionSite?.city) }, { label: "تاريخ الاستلام (توقيت الرياض)", value: when(detail.receipt.receivedAt) },
     { label: "الكمية × السعر الأصلي − الخصم = الصافي + الضريبة = الإجمالي", value: "" },
   ];
   for (const line of detail.lines) {
@@ -47,6 +47,23 @@ export function awV2ReceiptRows(detail, supplier) {
 
 export const awV2ReceiptTextLines = (detail, supplier) =>
   awV2ReceiptRows(detail, supplier).map((row) => row.title ?? row.text ?? `${row.label} ${row.value}`.trim());
+
+// Values sit left of the Arabic labels; keep them inside this width so a long customer name or line formula
+// wraps onto more lines instead of running under the right-aligned label. Unbreakable strings are cut by character.
+export const RECEIPT_VALUE_WIDTH_MM = 100;
+export function wrapReceiptValue(doc, value, width = RECEIPT_VALUE_WIDTH_MM) {
+  const out = [];
+  for (const piece of doc.splitTextToSize(String(value), width)) {
+    let rest = String(piece);
+    while (rest && doc.getTextWidth(rest) > width) {
+      let n = rest.length;
+      while (n > 1 && doc.getTextWidth(rest.slice(0, n)) > width) n -= 1;
+      out.push(rest.slice(0, n)); rest = rest.slice(n);
+    }
+    if (rest) out.push(rest);
+  }
+  return out;
+}
 
 export function buildAwV2ReceiptPdf(detail, supplier) {
   const rows = awV2ReceiptRows(detail, supplier);
@@ -66,7 +83,8 @@ export function buildAwV2ReceiptPdf(detail, supplier) {
       continue;
     }
     doc.text(row.label, 196, y, { align: "right" });
-    if (row.value) doc.text(row.value, 14, y, { align: "left" });
+    const parts = row.value ? wrapReceiptValue(doc, row.value) : [""];
+    parts.forEach((part, index) => { if (index > 0) next(5); if (part) doc.text(part, 14, y, { align: "left" }); });
     next(7);
   }
   return new Uint8Array(doc.output("arraybuffer"));

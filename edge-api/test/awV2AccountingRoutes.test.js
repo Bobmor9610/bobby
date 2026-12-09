@@ -57,7 +57,7 @@ test("accountant runs every accountant command with its own id", async () => {
 test("technicians and operations managers are refused on every accounting route, including counts", async () => {
   for (const role of ["technician", "operations_manager"]) {
     const { service, calls } = setup(role);
-    for (const handler of ["list", "counts", "get"]) assert.equal((await service.accounting[handler](get(), { id: "5" }, ON)).status, 403, `${role} ${handler}`);
+    for (const handler of ["list", "counts", "get", "receipt"]) assert.equal((await service.accounting[handler](get(), { id: "5" }, ON)).status, 403, `${role} ${handler}`);
     for (const [handler, body] of [...WRITES, ["cancel", { expectedVersion: 1, reason: "x" }]]) assert.equal((await service.accounting[handler](post(body), { id: "5" }, ON)).status, 403, `${role} ${handler}`);
     assert.equal(calls.length, 0);
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jsPDF } from "jspdf";
-import { EXTERNAL_INVOICE_NOTICE_AR, awV2ReceiptTextLines, buildAwV2ReceiptPdf } from "../src/services/awV2Receipt.js";
+import { EXTERNAL_INVOICE_NOTICE_AR, RECEIPT_VALUE_WIDTH_MM, awV2ReceiptTextLines, buildAwV2ReceiptPdf, wrapReceiptValue } from "../src/services/awV2Receipt.js";
 import { buildAdditionalWorkPdf } from "../src/services/additionalWorksCertificate.js";
 import { additionalWorkDocumentFixture } from "./fixtures/additionalWorkDocumentFixture.js";
 import { matchRoute } from "../src/routeMatcher.js";
@@ -41,6 +41,27 @@ test("the v2 receipt is a receipt, names the company, shows original price, disc
 test("the November provisional receipt now states that the tax invoice comes from the billing system", () => {
   const text = captureText(() => buildAdditionalWorkPdf(additionalWorkDocumentFixture(), { final: false }));
   assert.ok(text.includes(EXTERNAL_INVOICE_NOTICE_AR));
+  const finalText = captureText(() => buildAdditionalWorkPdf(additionalWorkDocumentFixture(), { final: true }));
+  assert.ok(finalText.includes(EXTERNAL_INVOICE_NOTICE_AR), "the final certificate carries the notice too");
+});
+
+test("long values wrap inside the value column and the date is labelled Riyadh time", async () => {
+  const { additionalWorksFontBase64 } = await import("../src/assets/additionalWorksFont.js");
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  doc.addFileToVFS("additional-works.ttf", additionalWorksFontBase64); doc.addFont("additional-works.ttf", "AdditionalWorks", "normal");
+  doc.setFont("AdditionalWorks"); doc.setFontSize(10);
+  const spaced = Array.from({ length: 40 }, () => "عميل").join(" ");
+  const unbroken = "ع".repeat(200);
+  for (const value of [spaced, unbroken]) {
+    const parts = wrapReceiptValue(doc, value);
+    assert.ok(parts.length > 1);
+    for (const part of parts) assert.ok(doc.getTextWidth(part) <= RECEIPT_VALUE_WIDTH_MM + 0.01, `${doc.getTextWidth(part)} mm`);
+    assert.equal(parts.join("").replace(/ /g, ""), value.replace(/ /g, ""));
+  }
+  const long = { ...detail, executionSite: { customerName: spaced, city: "الرياض" } };
+  const runs = captureRuns(() => buildAwV2ReceiptPdf(long, supplier));
+  assert.ok(runs.filter((run) => run.includes("عميل")).length > 1, "the long name is drawn as several runs");
+  assert.ok(awV2ReceiptTextLines(detail, supplier).some((line) => line.startsWith("تاريخ الاستلام (توقيت الرياض)")));
 });
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -61,12 +82,9 @@ test("receipt routes resolve and are wired to handlers", () => {
   assert.deepEqual(matchRoute("/api/accounting/aw-requests/7/receipt", "GET"), { id: "awAccountingReceipt", params: { id: "7" } });
   assert.equal(matchRoute("/api/technician/aw-requests/abc/receipt", "GET").id, "notFound");
   assert.equal(matchRoute("/api/technician/aw-requests/7/receipt", "POST").id, "notFound");
-  const calls = [];
-  const noop = new Proxy({}, { get: () => new Proxy({}, { get: (_t, name) => (...a) => (calls.push(name), a) }) });
-  const handlers = createRouteHandlers({ awV2: { technician: { receipt: () => "t" }, accounting: { receipt: () => "a" } } });
-  assert.equal(typeof handlers.awTechnicianReceipt, "function");
-  assert.equal(typeof handlers.awAccountingReceipt, "function");
-  void noop;
+  const handlers = createRouteHandlers({ awV2: { technician: { receipt: () => "tech" }, accounting: { receipt: () => "acct" } } });
+  assert.equal(handlers.awTechnicianReceipt({ request: 1, params: {}, env: {} }), "tech");
+  assert.equal(handlers.awAccountingReceipt({ request: 1, params: {}, env: {} }), "acct");
 });
 
 test("technician receipt: own request only (actor from the token, SQL scope), safe PDF headers, no actor from the query", async () => {
