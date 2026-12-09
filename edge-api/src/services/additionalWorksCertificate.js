@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { additionalWorksFontBase64 } from "../assets/additionalWorksFont.js";
+import { EXTERNAL_INVOICE_NOTICE_AR, EXTERNAL_INVOICE_NOTICE_EN } from "./awV2Receipt.js";
 
 // Strip C0 control and bidi-override characters before they reach the PDF text layer.
 // eslint-disable-next-line no-control-regex
@@ -98,6 +99,8 @@ export function buildAdditionalWorkPdf(detail, { final = false } = {}) {
     paragraph("غير معتمد", { size: 15, align: "center", color: [164, 56, 31], band: true });
     paragraph("Not approved", { size: 13, align: "center", color: [164, 56, 31], band: true });
   }
+  paragraph(EXTERNAL_INVOICE_NOTICE_AR, { size: 11, align: "center" });
+  paragraph(EXTERNAL_INVOICE_NOTICE_EN, { size: 10, align: "center" });
   field("Reference", "المرجع", detail.requestNumber);
   field("Service order", "طلب الخدمة", clean(detail.order?.reference) || String(detail.serviceOrderId || "-"));
   field("Customer", "العميل", clean(detail.order?.customerName) || "-");

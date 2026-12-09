@@ -79,6 +79,7 @@ import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
 import { createSchoolOperationsService } from "./schoolOperationsService.js";
 import { createAdditionalWorksService } from "./additionalWorksService.js";
+import { createAwV2Service } from "./awV2Service.js";
 import { createOrderSiteIssuesService } from "./orderSiteIssuesService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
@@ -474,6 +475,7 @@ function createRouteHandlerDependencies() {
     commandSchoolOperations,
     readCustomerSchoolOperations,
     additionalWorks,
+    awV2,
     siteIssues,
     fieldGuide,
     assistant,
@@ -956,6 +958,7 @@ const {
 });
 
 const systemAuthority = createSystemAuthorityService({ getDatabase });
+const awV2 = createAwV2Service({ getDatabase, json, requireRoles, systemAuthority });
 const schoolCustomerSubmissions = createProjectCustomerSubmissionService({ getDatabase, json, requireRoles });
 const listSchoolCustomerSubmissions = (...args) => schoolCustomerSubmissions.list(...args);
 const getSchoolCustomerSubmissionFile = (...args) => schoolCustomerSubmissions.file(...args);

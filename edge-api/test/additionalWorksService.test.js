@@ -380,3 +380,54 @@ describe("additional works routes", () => {
     assert.deepEqual(calls, [["decide", request, { id: "3" }, env], ["viewFile", request, { id: "3", fileId: "4" }, env]]);
   });
 });
+
+describe("cut-over to v2", () => {
+  const CATALOG_ITEM = { code: "extra_point", labelAr: "نقطة", labelEn: "Point", unitAr: "نقطة", unitEn: "point", referenceUnitPrice: 10, maxQuantity: 5,
+    requiresPhoto: false, sortOrder: 1, quantityKind: "integer", status: "active", reason: "" };
+  const catalogRequest = () => jsonRequest("/api/accounting/additional-works/catalog", { expectedCatalogVersion: 1, items: [CATALOG_ITEM] }, { method: "PUT", key: null });
+  // [role, handler, store method it must reach while the switch is off, request factory, params]
+  const WRITES = [
+    ["technician", "submit", "submit", () => jsonRequest("/api/technician/orders/41/additional-works", SUBMIT_BODY), { orderId: "41" }],
+    ["technician", "resubmit", "resubmit", () => jsonRequest("/api/technician/additional-works/3/resubmit", { expectedVersion: 1, ...SUBMIT_BODY }), { id: "3" }],
+    ["accountant", "decide", "decide", () => jsonRequest("/api/accounting/additional-works/3/decision", { expectedVersion: 1, action: "approve" }), { id: "3" }],
+    ["admin", "void", "void", () => jsonRequest("/api/admin/additional-works/3/void", { expectedVersion: 1, reason: "x" }), { id: "3" }],
+    ["technician", "uploadFile", "attachFile", () => uploadRequest(), { id: "5" }],
+  ];
+
+  it("refuses November writes once AW_V2_WRITES_ENABLED is on, but keeps catalog saves", async () => {
+    const env = { ...ENABLED, AW_V2_WRITES_ENABLED: "true" };
+    for (const [role, handler, , request, params] of WRITES) {
+      const t = setup({ actor: ACTORS[role] });
+      const res = await t.service[handler](request(), params, env);
+      assert.deepEqual([res.status, res.body.code], [409, "ADDITIONAL_WORKS_LEGACY_READ_ONLY"], handler);
+      assert.equal(t.calls.length, 0, `${handler} reached the store`);
+    }
+    const acc = setup({ actor: ACTORS.accountant });
+    const saved = await acc.service.saveCatalog(catalogRequest(), {},
+      { ADDITIONAL_WORKS_HTTP_ENABLED: "true", ADDITIONAL_WORKS_WRITES_ENABLED: "false", AW_V2_WRITES_ENABLED: "true" });
+    assert.equal(saved.status, 200);
+    assert.equal(acc.calls.filter(([name]) => name === "saveCatalog").length, 1);
+    // Catalog save still needs one of the two switches.
+    const closed = await setup({ actor: ACTORS.accountant }).service.saveCatalog(catalogRequest(), {},
+      { ADDITIONAL_WORKS_HTTP_ENABLED: "true", ADDITIONAL_WORKS_WRITES_ENABLED: "false", AW_V2_WRITES_ENABLED: "false" });
+    assert.deepEqual([closed.status, closed.body.code], [503, "ADDITIONAL_WORKS_WRITES_DISABLED"]);
+    // Reads are never affected.
+    const reader = setup({ actor: ACTORS.accountant });
+    assert.equal((await reader.service.listAccounting(new Request("https://api.test/api/accounting/additional-works"), {}, env)).status, 200);
+  });
+
+  it("switch OFF (absent, false, or any non-'true' text): every legacy write behaves exactly as before", async () => {
+    for (const off of [{}, { AW_V2_WRITES_ENABLED: "false" }, { AW_V2_WRITES_ENABLED: "" }, { AW_V2_WRITES_ENABLED: "TRUE" }, { AW_V2_WRITES_ENABLED: "1" }]) {
+      for (const [role, handler, storeMethod, request, params] of [...WRITES, ["accountant", "saveCatalog", "saveCatalog", catalogRequest, {}]]) {
+        const t = setup({ actor: ACTORS[role] });
+        const res = await t.service[handler](request(), params, { ...ENABLED, ...off });
+        assert.ok(res.status < 300, `${handler} ${JSON.stringify(off)} -> ${res.status} ${res.body?.code}`);
+        assert.notEqual(res.body?.code, "ADDITIONAL_WORKS_LEGACY_READ_ONLY");
+        assert.equal(t.calls.filter(([name]) => name === storeMethod).length, 1, `${handler} must reach the store`);
+        // The pre-existing write gate is untouched.
+        const gated = await setup({ actor: ACTORS[role] }).service[handler](request(), params, { ADDITIONAL_WORKS_HTTP_ENABLED: "true", ADDITIONAL_WORKS_WRITES_ENABLED: "false", ...off });
+        assert.deepEqual([gated.status, gated.body.code], [503, "ADDITIONAL_WORKS_WRITES_DISABLED"], handler);
+      }
+    }
+  });
+});

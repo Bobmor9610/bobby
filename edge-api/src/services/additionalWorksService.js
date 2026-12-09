@@ -346,9 +346,15 @@ export function createAdditionalWorksService({ getDatabase, requireRoles, json, 
     return json({ code: "ADDITIONAL_WORKS_UNAVAILABLE", message: "ADDITIONAL_WORKS_UNAVAILABLE" }, 503, request, env);
   }
 
-  async function access(request, env, roles, { write = false } = {}) {
+  async function access(request, env, roles, { write = false, catalog = false } = {}) {
     if (env?.ADDITIONAL_WORKS_HTTP_ENABLED !== "true") throw new AdditionalWorkError("ADDITIONAL_WORKS_DISABLED", 503);
-    if (write && env?.ADDITIONAL_WORKS_WRITES_ENABLED !== "true") throw new AdditionalWorkError("ADDITIONAL_WORKS_WRITES_DISABLED", 503);
+    // Accounting phase 1 cut-over: v2 owns new requests; November data stays readable. The catalog is shared with v2.
+    // AW_V2_WRITES_ENABLED is "false" in every environment by default, so this changes nothing until the owner flips it.
+    const v2Writes = env?.AW_V2_WRITES_ENABLED === "true";
+    if (write && !catalog && v2Writes) throw new AdditionalWorkError("ADDITIONAL_WORKS_LEGACY_READ_ONLY", 409);
+    if (write && env?.ADDITIONAL_WORKS_WRITES_ENABLED !== "true" && !(catalog && v2Writes)) {
+      throw new AdditionalWorkError("ADDITIONAL_WORKS_WRITES_DISABLED", 503);
+    }
     const actor = await requireRoles(request, env, roles);
     // requireRoles lets admin through operations_manager routes; keep the
     // additional-works role lists exact.
@@ -433,7 +439,7 @@ export function createAdditionalWorksService({ getDatabase, requireRoles, json, 
     }),
 
     saveCatalog: handle(async (request, _params, env) => {
-      const a = await access(request, env, [...ADDITIONAL_WORK_ROLES.catalogWrite], { write: true });
+      const a = await access(request, env, [...ADDITIONAL_WORK_ROLES.catalogWrite], { write: true, catalog: true });
       const body = normalizeCatalogBody(await readBoundedJson(request));
       const result = await a.store.saveCatalog({
         ...body, actorUserId: a.userId, actorRole: a.role, workerRequestId: workerRequestId(request),

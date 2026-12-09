@@ -1,0 +1,67 @@
+// Additional works accounting phase 1: adapter method -> service-role RPC and its named arguments.
+// Argument names are camelCase here and p_snake_case in SQL; the contract test compares both.
+const K = ["idempotencyKey", "fingerprint", "actorUserId", "workerRequestId"];
+const spec = (fn, params) => Object.freeze({ fn, params: Object.freeze(params) });
+
+export const AW_V2_RPC = Object.freeze({
+  quoteContext: spec("aw_read_quote_context", ["serviceOrderId", "actorUserId"]),
+  submit: spec("aw_submit_request", ["serviceOrderId", "buyerKind", "lines", "parentRequestId", ...K]),
+  confirmCustomerPrice: spec("aw_confirm_customer_price", ["requestId", "expectedVersion", ...K]),
+  decidePricing: spec("aw_decide_pricing", ["requestId", "expectedVersion", "lines", "note", ...K]),
+  assignBuyer: spec("aw_assign_buyer", ["requestId", "expectedVersion", "customerAccountId", "branchId", ...K]),
+  recordCompanyApproval: spec("aw_record_company_approval", ["requestId", "expectedVersion", "representativeName", "approvedGross", "reference", "evidenceFileId", ...K]),
+  requestCancellation: spec("aw_request_cancellation", ["requestId", "expectedVersion", "reason", ...K]),
+  declineCancellation: spec("aw_decline_cancellation", ["requestId", "expectedVersion", "reason", ...K]),
+  cancel: spec("aw_cancel_request", ["requestId", "expectedVersion", "reason", ...K]),
+  collect: spec("fin_record_contractor_collection", ["requestId", "expectedVersion", "amount", "receivedAt", ...K]),
+  verifyDirectTransfer: spec("fin_verify_direct_transfer", ["requestId", "expectedVersion", "bankTransactionId", "receivedAt", ...K]),
+  reportExecution: spec("aw_report_execution", ["requestId", "expectedVersion", "lines", ...K]),
+  reviewExecution: spec("aw_review_execution", ["requestId", "expectedVersion", "action", "supplyDate", "invoiceDueDate", "note", ...K]),
+  recordExternalInvoice: spec("aw_record_external_invoice", ["requestId", "kind", "number", "issueDate", "grossAmount", "originalInvoiceId", "refundId", "correctionId", "deliveredTo", ...K]),
+  recordQuantityCorrection: spec("aw_record_quantity_correction", ["requestId", "expectedVersion", "lines", "reason", ...K]),
+  close: spec("aw_close_request", ["requestId", "expectedVersion", ...K]),
+  recordRefundProof: spec("fin_record_refund_proof", ["refundId", "expectedVersion", "proofFileId", ...K]),
+  list: spec("aw_read_requests", ["actorUserId", "actorRole", "queue", "cursorId", "limit"]),
+  counts: spec("aw_read_queue_counts", []),
+  get: spec("aw_read_request", ["requestId", "actorUserId", "actorRole"]),
+  orderSummary: spec("aw_read_order_summary", ["serviceOrderId"]),
+  contractorStatement: spec("fin_read_contractor_statement", ["contractorTechnicianId", "actorUserId", "actorRole"]),
+});
+
+export const FINANCE_RPC = Object.freeze({
+  saveSupplierProfile: spec("fin_save_supplier_profile", ["payload", ...K]),
+  readSupplierProfile: spec("fin_read_supplier_profile", []),
+  saveSettings: spec("fin_save_settings", ["expectedVersion", "payoutOwnerThreshold", "lateCollectionMinutes", ...K]),
+  readSettings: spec("fin_read_settings", []),
+  saveCustomerAccount: spec("fin_save_customer_account", ["accountId", "expectedVersion", "payload", ...K]),
+  saveCustomerBranch: spec("fin_save_customer_branch", ["accountId", "branchId", "name", "address", "status", ...K]),
+  listCustomerAccounts: spec("fin_read_customer_accounts", ["query", "cursorId", "limit"]),
+  customerStatement: spec("fin_read_customer_statement", ["accountId", "branchId"]),
+  openInvoices: spec("fin_read_open_invoices", ["accountId"]),
+  attachFile: spec("fin_attach_file", ["purpose", "objectKey", "fileName", "contentType", "sizeBytes", "sha256", "actorUserId", "workerRequestId"]),
+  recordBankTransaction: spec("fin_record_bank_transaction", ["direction", "valueDate", "amount", "bankReference", "counterparty", "purpose", "customerAccountId", "contractorTechnicianId", "evidenceFileId", ...K]),
+  listBankTransactions: spec("fin_read_bank_transactions", ["purpose", "openOnly", "cursorId", "limit"]),
+  remittanceCandidates: spec("fin_read_remittance_candidates", ["bankTransactionId"]),
+  matchRemittance: spec("fin_match_contractor_remittance", ["bankTransactionId", "requestId", ...K]),
+  allocate: spec("fin_allocate", ["sources", "invoices", ...K]),
+  listRefunds: spec("fin_read_refunds", ["status", "cursorId", "limit"]),
+  verifyContractorRefund: spec("fin_verify_contractor_refund", ["refundId", "expectedVersion", ...K]),
+  executeCompanyRefund: spec("fin_execute_company_refund", ["refundId", "expectedVersion", "bankTransactionId", ...K]),
+  approveCreditRefund: spec("fin_approve_credit_refund", ["sourceKind", "sourceId", "amount", "reason", ...K]),
+  listPayables: spec("fin_read_payables", ["contractorTechnicianId", "status", "cursorId", "limit"]),
+  listBatches: spec("fin_read_payout_batches", ["status", "cursorId", "limit"]),
+  createBatch: spec("fin_create_payout_batch", ["contractorTechnicianId", "payableIds", "offsets", ...K]),
+  confirmBatch: spec("fin_confirm_payout_transfer", ["batchId", "expectedVersion", "bankTransactionId", ...K]),
+  cancelBatch: spec("fin_cancel_payout_batch", ["batchId", "expectedVersion", "reason", ...K]),
+  listReceivables: spec("fin_read_receivables", ["contractorTechnicianId", "openOnly"]),
+  recordInstallationOffset: spec("fin_record_installation_offset", ["receivableId", "amount", "externalReference", "evidenceFileId", ...K]),
+  reconciliation: spec("fin_read_reconciliation", []),
+  invariants: spec("fin_read_invariants", []),
+});
+
+const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+export function buildRpcBody({ params }, args = {}) {
+  return Object.fromEntries(params.map((name) => [`p_${snake(name)}`,
+    args[name] === undefined ? (name === "workerRequestId" ? "" : null) : args[name]]));
+}

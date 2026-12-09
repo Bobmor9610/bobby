@@ -29,6 +29,8 @@ export const ROUTE_REQUEST_BODY_LIMITS = Object.freeze({
   technicianOrderPhotoUpload: 9 * MiB,
   technicianInstallationPhotosUpload: 65 * MiB, // eight 8 MiB photos
   technicianAdditionalWorkFileUpload: 6 * MiB, // 5 MiB photo + form overhead
+  awTechnicianRefundProof: 11 * MiB, // 10 MiB proof + multipart overhead (awV2Common MAX_PROOF_BYTES + 64 KiB)
+  financeFileUpload: 11 * MiB, // same ceiling as the refund proof
 });
 
 const LIMIT_STATE = Symbol.for("rentit.requestBodyLimit");

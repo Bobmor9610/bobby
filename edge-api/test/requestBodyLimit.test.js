@@ -120,3 +120,25 @@ describe("request body limits in the worker pipeline", () => {
     assert.deepEqual(calls, [{ strictness: "balanced" }]);
   });
 });
+
+describe("finance upload body ceilings", () => {
+  const MAX_PROOF = 10 * 1024 * 1024;
+  for (const routeId of ["awTechnicianRefundProof", "financeFileUpload"]) {
+    it(`${routeId} admits a 10 MiB proof plus multipart overhead and refuses more than 11 MiB`, async () => {
+      assert.equal(ROUTE_REQUEST_BODY_LIMITS[routeId], 11 * 1024 * 1024);
+      assert.ok(ROUTE_REQUEST_BODY_LIMITS[routeId] >= MAX_PROOF + 64 * 1024);
+      const small = new Uint8Array(2 * 1024 * 1024).fill(7);
+      const ok = applyRequestBodyLimit(post(streamOf(small), { "content-length": String(small.length) }), routeId);
+      assert.equal(ok.error, undefined);
+      assert.equal((await ok.request.arrayBuffer()).byteLength, small.length);
+      const declared = applyRequestBodyLimit(post("{}", { "content-length": String(11 * 1024 * 1024 + 1) }), routeId);
+      assert.equal(declared.error.status, 413);
+      assert.equal(declared.error.code, "REQUEST_BODY_TOO_LARGE");
+      const big = new Uint8Array(11 * 1024 * 1024 + 1).fill(7);
+      const { request } = applyRequestBodyLimit(post(streamOf(big)), routeId);
+      const seen = await request.arrayBuffer();
+      assert.equal(isRequestBodyLimitExceeded(request), true);
+      assert.ok(seen.byteLength <= 11 * 1024 * 1024 + 4, "never yields the full oversized body");
+    });
+  }
+});
