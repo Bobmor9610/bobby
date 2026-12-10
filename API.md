@@ -749,6 +749,22 @@ Both receipt routes read the request with the caller's own scope, then render «
 
 While `AW_V2_WRITES_ENABLED` is `"false"` (every environment today) the November additional-works routes behave exactly as described in the section above. When it is `"true"`, every November additional-works write (submit, resubmit, photo upload, decision, void) is refused with `409 ADDITIONAL_WORKS_LEGACY_READ_ONLY`, regardless of `ADDITIONAL_WORKS_WRITES_ENABLED`; reads, downloads and the catalog save (`PUT /api/accounting/additional-works/catalog`, shared with v2) keep working. This is the owner-approved cutover switch: do not enable it without a separate owner approval. Independently of every flag, the November provisional-receipt and final-certificate PDFs carry the external-invoice notice from the moment this Worker is deployed.
 
+#### Screens and the Worker routes they call
+
+Source: `frontend/src/repositories/awV2Repository.js`, `financeRepository.js` and `frontend/src/components/awFinance/`. Routes are defined in `edge-api/src/routeMatcher.js`; the tables above give methods, flags and bodies. Every write carries an `Idempotency-Key`, one per user intent.
+
+| Screen (frontend route) | Worker routes it calls |
+|---|---|
+| Request queues (`/accountant/requests`, `/admin/accounting/requests`) | `GET /api/accounting/aw-requests`, `GET /api/accounting/aw-requests/counts` |
+| Request file (`.../requests/:requestId`) | `GET /api/accounting/aw-requests/:id`, `GET /api/accounting/aw-requests/:id/receipt`; commands `POST /api/accounting/aw-requests/:id/` `pricing-decision`, `buyer`, `company-approval`, `execution-review`, `quantity-corrections`, `external-invoices`, `close`, `direct-transfer`, `cancellation-decline`, and `cancel` (also for admin) |
+| Customer accounts (`/accountant/customers`, `/admin/accounting/customers`) | `GET` and `POST /api/accounting/customer-accounts`, `PUT /api/accounting/customer-accounts/:id`, `POST` `.../:id/branches`, `GET` `.../:id/statement`, `GET` `.../:id/open-invoices`, `POST /api/accounting/credit-refunds`, `GET /api/accounting/aw-reports/customer-statement.xlsx` |
+| Bank and reconciliation (`/accountant/bank`, `/admin/accounting/bank`) | `GET` and `POST /api/accounting/bank-transactions`, `GET /api/accounting/bank-transactions/:id/remittance-candidates`, `POST /api/accounting/contractor-remittances`, `POST /api/accounting/allocations`, `POST /api/accounting/credit-refunds`, `POST /api/accounting/finance-files`; pickers use `GET /api/accounting/customer-accounts` and `GET /api/accounting/contractor-payables` |
+| Contractor settlement (`/accountant/contractors`, `/admin/accounting/contractors`) | `GET /api/accounting/contractor-payables`, `GET` and `POST /api/accounting/payout-batches`, `POST /api/accounting/payout-batches/:id/transfer` (system owner confirms), `POST` `.../:id/cancel`, `GET /api/accounting/contractor-receivables`, `POST /api/accounting/contractor-receivables/:id/offsets`, `GET /api/accounting/contractors/:id/statement`, `GET /api/accounting/aw-refunds`, `POST /api/accounting/aw-refunds/:id/verify`, `POST` `.../:id/execute`, `GET /api/accounting/bank-transactions`, `POST /api/accounting/finance-files` |
+| Finance reports (`/accountant/reports`, `/admin/accounting/reports`) | `GET /api/accounting/aw-reports/:report` and `.../:report.xlsx` (`reconciliation`, `invariants`, `customer-statement`, `contractor-statement`, `awaiting-external-invoice`), `GET /api/accounting/aw-requests` |
+| Company finance settings (`/admin/finance-settings`, system owner) | `GET` and `POST /api/admin/finance/supplier-profile`, `GET` and `POST /api/admin/finance/settings` |
+| Operations order chip (order page; operations manager, admin, accountant) | `GET /api/operations/orders/:orderId/aw-summary` |
+| Every screen above | `GET /api/aw/status` (flags and system-owner grant), once per session |
+
 ### Tarkib Pro Android control
 
 Tarkib Pro (`com.tarkibpro.operations`) is controlled independently from the older Kumeeltech application (`com.example.kumeeltech`).
