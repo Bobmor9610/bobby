@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
-import { awV2Message } from '../../utils/awV2';
+import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import BankLineDetail from './BankLinePanels';
 import { ContractorPicker, CustomerPicker, contractorName, useContractors } from './BankPickers';
@@ -11,8 +11,9 @@ import { DIRECTIONS, FORCED_DIRECTION, PURPOSES, bankLineErrors, bankLinePayload
 const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 const blankForm = () => ({ direction: 'in', valueDate: riyadhToday(), amount: '', bankReference: '', counterparty: '', purpose: 'customer_receipt', customer: null, contractor: null });
 
-function FieldError({ text }) {
-  return text ? <span className="form-error" role="alert">{text}</span> : null;
+// Linked to its control with aria-describedby; no live region, so each message is read once, when the control is focused.
+function FieldError({ id, text }) {
+  return text ? <span id={id} className="form-error">{text}</span> : null;
 }
 
 export default function BankReconciliation({ lang, readOnly }) {
@@ -23,10 +24,20 @@ export default function BankReconciliation({ lang, readOnly }) {
   const [lines, setLines] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [purposeFilter, setPurposeFilter] = useState('');
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedLine, setSelectedLine] = useState(null);
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
-  const [retryPending, setRetryPending] = useState(false);
+  // One lock per command owner (create, match, allocate, refund): only that command's own edit or success clears it.
+  const [locks, setLocks] = useState(() => new Set());
+  const retryPending = locks.size > 0;
+  const lockedRef = useRef(false);
+  lockedRef.current = retryPending;
+  const setLock = useCallback((owner, on) => setLocks((old) => {
+    if (old.has(owner) === on) return old;
+    const next = new Set(old);
+    if (on) next.add(owner); else next.delete(owner);
+    return next;
+  }), []);
   const [tick, setTick] = useState(0);
   const [form, setForm] = useState(blankForm);
   const [file, setFile] = useState(null);
@@ -52,16 +63,25 @@ export default function BankReconciliation({ lang, readOnly }) {
   // After a conflict or a change: re-read the open lines and let the open panel re-read its own data.
   const reloadDetail = useCallback(() => { loadLines(null); setTick((n) => n + 1); }, [loadLines]);
   const afterApplied = reloadDetail;
-  const selected = selectedId === null ? null : lines.find((l) => l.id === selectedId) || null;
+  // The open line follows the fresh list. A line missing from the first page stays open while any command has a pending retry
+  // (its frozen key lives in that panel); otherwise it is closed, because it was most likely used up.
+  const selectedId = selectedLine?.id ?? null;
+  useEffect(() => {
+    if (selectedId === null) return;
+    const fresh = lines.find((l) => l.id === selectedId);
+    if (fresh) setSelectedLine(fresh); else if (!lockedRef.current) setSelectedLine(null);
+  }, [lines, selectedId, retryPending]);
+  const selected = selectedLine;
 
   const createCmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: () => loadLines(null),
     onApplied: () => {
+      setLock('create', false);
       setNotice(t('سُجّلت الحركة.', 'The line was recorded.'));
       setForm(blankForm()); setFile(null); setFileKey((n) => n + 1); setSubmitted(false); setTouched({});
       loadLines(null);
     } });
   const set = (key, value) => {
-    createCmd.touch(); setNotice(''); setTouched((x) => ({ ...x, [key]: true }));
+    createCmd.touch(); setLock('create', false); setNotice(''); setTouched((x) => ({ ...x, [key]: true }));
     setForm((f) => {
       const next = { ...f, [key]: value };
       if (key === 'purpose') {
@@ -80,13 +100,18 @@ export default function BankReconciliation({ lang, readOnly }) {
     if (Object.keys(errors).length) { setSubmitted(true); return; }
     const snapshot = { form, file };
     createCmd.run(() => ({ payload: bankLinePayload(snapshot.form), file: snapshot.file }), async (body, key) => {
-      // The proof upload shares the command key: the file is content addressed, so a retry returns the same file id.
-      const evidence = body.file ? await finance.uploadEvidence('bank_proof', body.file, key) : null;
-      return finance.bankCreate({ ...body.payload, ...(evidence ? { evidenceFileId: evidence.id } : {}) }, key);
+      try {
+        // The proof upload shares the command key: the file is content addressed, so a retry returns the same file id.
+        const evidence = body.file ? await finance.uploadEvidence('bank_proof', body.file, key) : null;
+        return await finance.bankCreate({ ...body.payload, ...(evidence ? { evidenceFileId: evidence.id } : {}) }, key);
+      } catch (e) { setLock('create', awV2ErrorKind(e) === 'retry'); throw e; }
     });
   };
 
-  const ctx = { lang, canWrite, readOnly, guard, setMessage, setNotice, retryPending, setRetryPending, tick, reloadDetail, afterApplied };
+  const ctx = { lang, canWrite, readOnly, guard, setMessage, setNotice, retryPending, setLock, tick, reloadDetail, afterApplied };
+  // The typed counterparty first; a name from the pickers or an id only when it is empty.
+  const partyOf = (l) => l.counterparty || (l.contractorTechnicianId ? contractorName(contractors.list, l.contractorTechnicianId, ar)
+    : (l.customerAccountId ? `${t('حساب', 'Account')} #${l.customerAccountId}` : '—'));
   const idFor = (name) => `bank-${name}`;
 
   return <div className="finance-grid" dir={ar ? 'rtl' : 'ltr'}>
@@ -96,29 +121,30 @@ export default function BankReconciliation({ lang, readOnly }) {
         <select name="purpose" value={form.purpose} onChange={(e) => set('purpose', e.target.value)}>
           {Object.keys(PURPOSES).map((v) => <option key={v} value={v}>{word(PURPOSES, v, ar)}</option>)}</select></label>
       <label>{t('الاتجاه', 'Direction')}
-        <select name="direction" value={form.direction} disabled={Boolean(FORCED_DIRECTION[form.purpose])} onChange={(e) => set('direction', e.target.value)}>
+        <select name="direction" aria-invalid={Boolean(shown('direction'))} aria-describedby={idFor('direction')} value={form.direction} disabled={Boolean(FORCED_DIRECTION[form.purpose])} onChange={(e) => set('direction', e.target.value)}>
           {Object.keys(DIRECTIONS).map((v) => <option key={v} value={v}>{word(DIRECTIONS, v, ar)}</option>)}</select></label>
-      <FieldError text={shown('direction')} />
+      <FieldError id={idFor('direction')} text={shown('direction')} />
       <label>{t('تاريخ القيمة', 'Value date')}
         <input name="valueDate" type="date" max={riyadhToday()} aria-invalid={Boolean(shown('valueDate'))} aria-describedby={idFor('valueDate')} value={form.valueDate} onChange={(e) => set('valueDate', e.target.value)} /></label>
-      <span id={idFor('valueDate')}><FieldError text={shown('valueDate')} /></span>
+      <FieldError id={idFor('valueDate')} text={shown('valueDate')} />
       <label>{t('المبلغ (ر.س)', 'Amount (SAR)')}
         <input name="amount" inputMode="decimal" dir="ltr" placeholder="0.00" aria-invalid={Boolean(shown('amount'))} aria-describedby={idFor('amount')} value={form.amount} onChange={(e) => set('amount', e.target.value)} /></label>
-      <span id={idFor('amount')}><FieldError text={shown('amount')} /></span>
+      <FieldError id={idFor('amount')} text={shown('amount')} />
       <label>{t('مرجع البنك', 'Bank reference')}
         <input name="bankReference" dir="ltr" aria-invalid={Boolean(shown('bankReference'))} aria-describedby={idFor('bankReference')} value={form.bankReference} onChange={(e) => set('bankReference', e.target.value)} /></label>
-      <span id={idFor('bankReference')}><FieldError text={shown('bankReference')} /></span>
+      <FieldError id={idFor('bankReference')} text={shown('bankReference')} />
       <label>{t('الطرف (اختياري)', 'Counterparty (optional)')}
         <input name="counterparty" aria-invalid={Boolean(shown('counterparty'))} aria-describedby={idFor('counterparty')} value={form.counterparty} onChange={(e) => set('counterparty', e.target.value)} /></label>
-      <span id={idFor('counterparty')}><FieldError text={shown('counterparty')} /></span>
+      <FieldError id={idFor('counterparty')} text={shown('counterparty')} />
       {takesCustomer(form.purpose) ? <CustomerPicker lang={lang} value={form.customer} onChange={(account) => set('customer', account)} /> : null}
       {takesCustomer(form.purpose) && !form.customer ? <p className="aw2-hint" data-hint="no-account">{t('بدون حساب عميل لا يمكن تخصيص الحركة لفواتير ولا ردّها.', 'Without a customer account the line cannot be allocated or refunded.')}</p> : null}
-      {needsContractor(form.purpose) ? <ContractorPicker lang={lang} contractors={contractors} value={form.contractor} onChange={(c) => set('contractor', c)} /> : null}
-      <FieldError text={shown('contractor')} />
+      {needsContractor(form.purpose) ? <ContractorPicker lang={lang} contractors={contractors} value={form.contractor} onChange={(c) => set('contractor', c)}
+        invalid={Boolean(shown('contractor'))} describedBy={idFor('contractor')} /> : null}
+      <FieldError id={idFor('contractor')} text={shown('contractor')} />
       <label>{t('إثبات الحركة (اختياري، صورة أو PDF)', 'Proof (optional, image or PDF)')}
-        <input key={fileKey} name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
-          onChange={(e) => { createCmd.touch(); setNotice(''); setTouched((x) => ({ ...x, file: true })); setFile(e.target.files?.[0] || null); }} /></label>
-      <FieldError text={shown('file')} />
+        <input key={fileKey} name="proof" type="file" aria-invalid={Boolean(shown('file'))} aria-describedby={idFor('file')} accept="image/jpeg,image/png,image/webp,application/pdf"
+          onChange={(e) => { createCmd.touch(); setLock('create', false); setNotice(''); setTouched((x) => ({ ...x, file: true })); setFile(e.target.files?.[0] || null); }} /></label>
+      <FieldError id={idFor('file')} text={shown('file')} />
       {!canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
       <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy}>{t('تسجيل', 'Record')}</button>
     </form> : null}
@@ -127,7 +153,7 @@ export default function BankReconciliation({ lang, readOnly }) {
       <h2>{t('حركات بانتظار المطابقة', 'Lines awaiting reconciliation')}</h2>
       <label>{t('تصفية بالغرض', 'Filter by purpose')}
         <select name="purposeFilter" value={purposeFilter} disabled={retryPending}
-          onChange={(e) => { filterRef.current = e.target.value; setPurposeFilter(e.target.value); setSelectedId(null); setLines([]); setCursor(null); loadLines(null); }}>
+          onChange={(e) => { filterRef.current = e.target.value; setPurposeFilter(e.target.value); setSelectedLine(null); setLines([]); setCursor(null); loadLines(null); }}>
           <option value="">{t('كل الأغراض', 'All purposes')}</option>
           {Object.keys(PURPOSES).map((v) => <option key={v} value={v}>{word(PURPOSES, v, ar)}</option>)}</select></label>
       <table className="aw2-table"><caption>{t('الحركات المفتوحة', 'Open lines')}</caption>
@@ -136,15 +162,15 @@ export default function BankReconciliation({ lang, readOnly }) {
           <th scope="col">{t('المتاح', 'Available')}</th><th scope="col">{t('الحالة', 'Status')}</th><th scope="col">{t('إجراء', 'Action')}</th></tr></thead>
         <tbody>{lines.map((l) => <tr key={l.id}>
           <td>{l.bankReference}</td><td>{l.valueDate}</td><td>{word(DIRECTIONS, l.direction, ar)}</td><td>{word(PURPOSES, l.purpose, ar)}</td>
-          <td>{l.contractorTechnicianId ? contractorName(contractors.list, l.contractorTechnicianId, ar) : (l.customerAccountId ? `${t('حساب', 'Account')} #${l.customerAccountId}` : (l.counterparty || '—'))}</td>
+          <td>{partyOf(l)}</td>
           <td>{formatSar(l.amount, lang)}</td><td>{l.available ? formatSar(l.available, lang) : '—'}</td><td>{lineStatus(l, ar)}</td>
           <td><button type="button" className="btn-light" data-bank={l.id} aria-current={selectedId === l.id ? 'true' : undefined} disabled={retryPending}
-            onClick={() => { setMessage(''); setNotice(''); setSelectedId(l.id); }}>{t('فتح', 'Open')}</button></td></tr>)}</tbody></table>
+            onClick={() => { setMessage(''); setNotice(''); setSelectedLine(l); }}>{t('فتح', 'Open')}</button></td></tr>)}</tbody></table>
       {lines.length === 0 ? <p className="aw2-hint">{t('لا توجد حركات مفتوحة.', 'No open lines.')}</p> : null}
       {cursor ? <button type="button" className="btn-light" data-action="more-lines" disabled={retryPending} onClick={() => loadLines(cursor)}>{t('تحميل المزيد', 'Load more')}</button> : null}
     </article>
 
-    {selected ? <BankLineDetail key={selected.id} line={selected} ctx={ctx} onClose={() => setSelectedId(null)} /> : null}
+    {selected ? <BankLineDetail key={selected.id} line={selected} ctx={ctx} onClose={() => setSelectedLine(null)} /> : null}
     {notice ? <p role="status" className="aw2-hint">{notice}</p> : null}
     {message ? <p role="alert" className="form-error">{message}</p> : null}
   </div>;

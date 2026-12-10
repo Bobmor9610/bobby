@@ -20,7 +20,7 @@ const click = (selector) => act(async () => { q(selector).click(); await flush()
 const render = (props) => act(async () => { root.render(<BankReconciliation lang="ar" readOnly={false} {...props} />); await flush(); });
 const submit = () => act(async () => { q('form[data-form="bank-line"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
 const unavailable = () => Object.assign(new Error('x'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
-const conflict = () => Object.assign(new Error('x'), { response: { status: 409, data: { code: 'FIN_SOURCE_ALREADY_USED' } } });
+const conflict = (code = 'FIN_SOURCE_ALREADY_USED') => Object.assign(new Error('x'), { response: { status: 409, data: { code } } });
 
 const receipt = { id: 3, direction: 'in', purpose: 'customer_receipt', amount: '345.00', available: '345.00', customerAccountId: 7, bankReference: 'CO-T3', valueDate: '2026-12-09' };
 const remit = { id: 4, direction: 'in', purpose: 'contractor_remittance', amount: '230.00', available: '230.00', contractorTechnicianId: 9, bankReference: 'RMT-AGG', valueDate: '2026-12-09' };
@@ -52,9 +52,10 @@ test('R2-5: a 345.00 transfer is suggested against 115.00 + 230.00 and allocated
   expect(q('[data-panel="allocation"] table th[scope="col"]')).not.toBeNull();
 });
 
-test('an earlier credit is a second source, consumed first; the selection cannot exceed what the sources hold', async () => {
+test('the opened line is always the first source; an earlier credit (value date up to the line) covers the rest; the selection cannot exceed what the sources hold', async () => {
   finance.statement.mockResolvedValue({ credits: [{ kind: 'credit_note', id: 40, reference: 'CN-40', date: '2026-12-01', amount: '100.00', available: '100.00' },
-    { kind: 'bank_transaction', id: 3, reference: 'CO-T3', date: '2026-12-09', amount: '345.00', available: '345.00' }] });
+    { kind: 'bank_transaction', id: 3, reference: 'CO-T3', date: '2026-12-09', amount: '345.00', available: '345.00' },
+    { kind: 'credit_note', id: 41, reference: 'CN-LATE', date: '2026-12-20', amount: '50.00', available: '50.00' }] });
   finance.bankList.mockResolvedValue({ items: [{ ...receipt, amount: '300.00', available: '300.00' }], nextCursor: null });
   finance.allocate.mockResolvedValue({ count: 3 });
   await render();
@@ -66,10 +67,12 @@ test('an earlier credit is a second source, consumed first; the selection cannot
   expect(q('button[data-action="allocate"]').disabled).toBe(true);
   await act(async () => { boxes()[2].click(); boxes()[0].click(); await flush(); }); // 230 + 115 = 345 > 300 without the credit
   expect(q('button[data-action="allocate"]').disabled).toBe(true);
+  expect(container.querySelectorAll('fieldset input[type="checkbox"]').length).toBe(1); // CN-LATE (value date after the line) and the line itself are not offered
+  expect(container.textContent).not.toContain('CN-LATE');
   await act(async () => { container.querySelector('fieldset input[type="checkbox"]').click(); await flush(); });
   expect(q('button[data-action="allocate"]').disabled).toBe(false);
   await click('button[data-action="allocate"]');
-  expect(finance.allocate).toHaveBeenCalledWith({ sources: [{ kind: 'credit_note', id: 40, amount: '100.00' }, { kind: 'bank_transaction', id: 3, amount: '245.00' }],
+  expect(finance.allocate).toHaveBeenCalledWith({ sources: [{ kind: 'bank_transaction', id: 3, amount: '300.00' }, { kind: 'credit_note', id: 40, amount: '45.00' }],
     invoices: [{ externalInvoiceId: 21, amount: '115.00' }, { externalInvoiceId: 22, amount: '230.00' }] }, 'k-1');
 });
 
@@ -182,7 +185,7 @@ test('records a customer receipt with a picked account and a proof: amount norma
   await submit();
   await submit();
   const body = { direction: 'in', valueDate: '2026-12-09', amount: '345.00', bankReference: 'co-t9', counterparty: 'شركة أ', purpose: 'customer_receipt', customerAccountId: 7, evidenceFileId: 55 };
-  expect(finance.uploadEvidence).toHaveBeenCalledWith('bank_proof', proof, 'k-1');
+  expect(finance.uploadEvidence.mock.calls).toEqual([['bank_proof', proof, 'k-1'], ['bank_proof', proof, 'k-1']]);
   expect(finance.bankCreate.mock.calls).toEqual([[body, 'k-1'], [body, 'k-1']]);
   expect(q('input[name="amount"]').value).toBe('');
 });
@@ -256,7 +259,115 @@ test('a receipt without a customer account cannot be allocated or refunded', asy
   finance.bankList.mockResolvedValue({ items: [{ ...receipt, customerAccountId: null }], nextCursor: null });
   await render();
   await click('button[data-bank="3"]');
-  expect(q('[data-hint="no-account"]')).not.toBeNull();
+  expect(q('[data-panel="line"] [data-hint="no-account"]')).not.toBeNull();
   expect(q('button[data-action="allocate"]')).toBeNull();
   expect(q('button[data-action="credit-refund"]')).toBeNull();
+});
+
+test('the party column shows the typed counterparty, and an account id only when it is empty', async () => {
+  finance.bankList.mockResolvedValue({ items: [{ ...receipt, counterparty: 'شركة النور' }, { ...receipt, id: 5, bankReference: 'CO-T5', counterparty: '' }], nextCursor: null });
+  await render();
+  const rows = container.querySelectorAll('[data-bank]');
+  expect(rows[0].closest('tr').textContent).toContain('شركة النور');
+  expect(rows[0].closest('tr').textContent).not.toContain('#7');
+  expect(rows[1].closest('tr').textContent).toContain('حساب #7');
+});
+
+test('a third decimal is rejected with a field message, not rounded', async () => {
+  await render();
+  setValue(q('input[name="amount"]'), '10.005');
+  setValue(q('input[name="bankReference"]'), 'REF 1');
+  await submit();
+  expect(finance.bankCreate).not.toHaveBeenCalled();
+  expect(q('#bank-amount').textContent).toContain('منزلتين عشريتين');
+  expect(q('input[name="amount"]').getAttribute('aria-describedby')).toBe('bank-amount');
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+test('create 409 reloads the list, shows the Arabic text, keeps the typed values and the next submit is a new command', async () => {
+  finance.bankCreate.mockRejectedValueOnce(conflict('FIN_BANK_TRANSACTION_EXISTS')).mockResolvedValue({ id: 9 });
+  await render();
+  setValue(q('input[name="amount"]'), '345');
+  setValue(q('input[name="bankReference"]'), 'CO-T9');
+  await submit();
+  expect(finance.bankList).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain('مسجّلة من قبل');
+  expect(q('input[name="amount"]').value).toBe('345');
+  await submit();
+  expect(finance.bankCreate.mock.calls.map((c) => c[1])).toEqual(['k-1', 'k-2']);
+});
+
+test('match 409 reloads the candidates and the lines, keeps the pick while still a candidate, and the next click is a new command', async () => {
+  finance.bankList.mockResolvedValue({ items: [remit], nextCursor: null });
+  const two = { candidates: [{ requestId: 11, requestNumber: 'AWR-11', custodyBalance: '230.00' }, { requestId: 12, requestNumber: 'AWR-12', custodyBalance: '230.00' }], ambiguous: true, noSingleMatch: false, openCustodyTotal: '460.00' };
+  finance.remittanceCandidates.mockResolvedValue(two);
+  finance.matchRemittance.mockRejectedValueOnce(conflict()).mockResolvedValue({ remittanceId: 1 });
+  await render();
+  await click('button[data-bank="4"]');
+  await act(async () => { container.querySelectorAll('input[name="candidate"]')[1].click(); await flush(); });
+  await click('button[data-action="match"]');
+  expect(finance.remittanceCandidates).toHaveBeenCalledTimes(2);
+  expect(finance.bankList).toHaveBeenCalledTimes(2);
+  expect(container.querySelectorAll('input[name="candidate"]')[1].checked).toBe(true);
+  await click('button[data-action="match"]');
+  expect(finance.matchRemittance.mock.calls.map((c) => c[1])).toEqual(['k-1', 'k-2']);
+});
+
+const openRefund = async () => {
+  await click('button[data-bank="3"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(q('input[name="refundAmount"]'), '45');
+  setValue(q('input[name="refundReason"]'), 'تحويل مكرر');
+  await click('button[data-action="credit-refund-review"]');
+};
+
+test('refund retry inside the bank detail: Back keeps the frozen key, and the confirm resends it', async () => {
+  finance.creditRefund.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 1 });
+  await render();
+  await openRefund();
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(q('button[data-action="close-line"]').disabled).toBe(true);
+  await click('button[data-action="credit-refund-back"]');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(finance.creditRefund.mock.calls.map((c) => c[1])).toEqual(['k-1', 'k-1']);
+  expect(finance.creditRefund.mock.calls[1][0]).toEqual(finance.creditRefund.mock.calls[0][0]);
+  expect(q('button[data-action="close-line"]').disabled).toBe(false);
+});
+
+test('a frozen refund keeps Close locked even after an edit in the allocation panel; the retry sends the same key', async () => {
+  finance.creditRefund.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 1 });
+  await render();
+  await openRefund();
+  await click('button[data-action="credit-refund-confirm"]');
+  await act(async () => { q('[data-panel="allocation"] tbody tr:nth-child(1) input').click(); await flush(); });
+  expect(q('button[data-action="close-line"]').disabled).toBe(true);
+  expect(q('button[data-bank="3"]').disabled).toBe(true);
+  expect(q('select[name="purposeFilter"]').disabled).toBe(true);
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(finance.creditRefund.mock.calls.map((c) => c[1])).toEqual(['k-1', 'k-1']);
+  expect(q('button[data-action="close-line"]').disabled).toBe(false);
+});
+
+test('a line opened from a later page stays open through the page-1 reload after recording a line while its refund is frozen', async () => {
+  const later = { ...receipt, id: 2, bankReference: 'CO-T2' };
+  finance.bankList.mockImplementation((params) => Promise.resolve(params.cursor ? { items: [later], nextCursor: null } : { items: [receipt], nextCursor: 3 }));
+  finance.creditRefund.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 1 });
+  finance.bankCreate.mockResolvedValue({ id: 9 });
+  await render();
+  await click('button[data-action="more-lines"]');
+  await click('button[data-bank="2"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(q('input[name="refundAmount"]'), '45');
+  setValue(q('input[name="refundReason"]'), 'تحويل مكرر');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  setValue(q('input[name="amount"]'), '10');
+  setValue(q('input[name="bankReference"]'), 'NEW 1');
+  await submit();
+  expect(finance.bankCreate).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[data-panel="line"]').textContent).toContain('CO-T2');
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(finance.creditRefund.mock.calls.map((c) => c[1])).toEqual(['k-1', 'k-1']);
+  expect(finance.creditRefund.mock.calls[1][0].sourceId).toBe(2);
 });

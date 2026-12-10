@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
-import { formatSar, normalizeDecimalInput } from '../../utils/awMoneyText';
+import { formatSar, normalizeDecimalInput, positiveMoney } from '../../utils/awMoneyText';
 import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
-import CreditRefundForm, { positiveMoney } from './CreditRefundForm';
+import CreditRefundForm from './CreditRefundForm';
 
 const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 const EMPTY = { kind: 'company', legalName: '', legalNameEn: '', vatStatus: 'unknown', vatNumber: '', crNumber: '', taxGroupVatNumber: '', city: '', line: '',

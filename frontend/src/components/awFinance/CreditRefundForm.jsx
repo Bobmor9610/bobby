@@ -1,12 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import finance from '../../repositories/financeRepository';
-import { formatSar, isMoneyText, normalizeMoneyInput, toHalalas } from '../../utils/awMoneyText';
+import { formatSar, normalizeMoneyInput, positiveMoney, toHalalas } from '../../utils/awMoneyText';
 import { awV2ErrorKind } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
-
-const ZERO = toHalalas('0.00');
-export const positiveMoney = (text) => isMoneyText(text) && toHalalas(text) > ZERO;
-const positive = positiveMoney;
 
 // One refund action per credit with an available balance: typed amount, reason, then an explicit confirm step.
 export default function CreditRefundForm({ credit, lang, canWrite, guard, setMessage, onDone, onRetryPending }) {
@@ -18,7 +14,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   const done = useCallback(() => { onRetryPending?.(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone, onRetryPending]);
   const cmd = useAwCommand({ lang, onApplied: done, onCurrent: onDone, onReload: onDone, onMessage: setMessage, guard });
   const normalized = normalizeMoneyInput(amount);
-  const valid = positive(normalized) && toHalalas(normalized) <= toHalalas(credit.available) && reason.trim().length >= 3;
+  const valid = positiveMoney(normalized) && toHalalas(normalized) <= toHalalas(credit.available) && reason.trim().length >= 3;
   const send = () => cmd.run(() => ({ sourceKind: credit.kind, sourceId: credit.id, amount: normalized, reason: reason.trim() }),
     async (body, key) => {
       try { return await finance.creditRefund(body, key); } catch (e) { onRetryPending?.(awV2ErrorKind(e) === 'retry'); throw e; }

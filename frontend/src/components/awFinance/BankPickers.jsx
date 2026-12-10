@@ -34,12 +34,12 @@ export const contractorName = (contractors, id, ar) => {
   return found?.name || `${ar ? 'مقاول' : 'Contractor'} #${id}`;
 };
 
-export function ContractorPicker({ lang, contractors, value, onChange, disabled }) {
+export function ContractorPicker({ lang, contractors, value, onChange, disabled, invalid, describedBy }) {
   const ar = lang === 'ar';
   const { list, cursor, error, loadMore } = contractors;
   return <div>
     <label>{ar ? 'المقاول' : 'Contractor'}
-      <select name="contractor" value={value ? String(value.id) : ''} disabled={disabled}
+      <select name="contractor" value={value ? String(value.id) : ''} disabled={disabled} aria-invalid={invalid || undefined} aria-describedby={describedBy}
         onChange={(e) => onChange(list.find((c) => String(c.id) === e.target.value) || null)}>
         <option value="">{ar ? 'اختر المقاول' : 'Choose the contractor'}</option>
         {list.map((c) => <option key={c.id} value={c.id}>{c.name || `#${c.id}`}</option>)}

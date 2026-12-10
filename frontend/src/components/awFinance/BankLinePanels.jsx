@@ -5,21 +5,22 @@ import { findExactSubsets, formatSar, fromHalalas, isMoneyText, sumMoneyText, to
 import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import { word } from './bankLineRules';
-import CreditRefundForm, { positiveMoney } from './CreditRefundForm';
+import { positiveMoney } from '../../utils/awMoneyText';
+import CreditRefundForm from './CreditRefundForm';
 
 const MAX_SOURCES = 10;
 const MAX_INVOICES = 20;
 const CREDIT_KINDS = { bank_transaction: ['حوالة بنكية', 'Bank transfer'], credit_note: ['إشعار دائن', 'Credit note'] };
 
-// One command per user intent. A retry-kind failure keeps the frozen {key, body} and locks navigation (ctx.setRetryPending), so the
-// panel that owns the frozen pair cannot be closed or replaced; only a real input change (touch) clears both.
-function useBankCommand(ctx, onApplied) {
-  const { lang, guard, setMessage, setRetryPending, reloadDetail } = ctx;
+// One command per user intent. A retry-kind failure keeps the frozen {key, body} and sets this command's own lock (ctx.setLock(owner)),
+// so the panel that owns the frozen pair cannot be closed or replaced. Only this command's own input change (touch) or success clears it.
+function useBankCommand(ctx, owner, onApplied) {
+  const { lang, guard, setMessage, setLock, reloadDetail } = ctx;
   const cmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: reloadDetail, onCurrent: reloadDetail,
-    onApplied: (result) => { setRetryPending(false); onApplied(result); } });
-  const touch = () => { cmd.touch(); setRetryPending(false); };
+    onApplied: (result) => { setLock(owner, false); onApplied(result); } });
+  const touch = () => { cmd.touch(); setLock(owner, false); };
   const run = (build, send) => cmd.run(build, async (body, key) => {
-    try { return await send(body, key); } catch (e) { setRetryPending(awV2ErrorKind(e) === 'retry'); throw e; }
+    try { return await send(body, key); } catch (e) { setLock(owner, awV2ErrorKind(e) === 'retry'); throw e; }
   });
   return { busy: cmd.busy, touch, run };
 }
@@ -30,7 +31,7 @@ export function RemittancePanel({ line, ctx }) {
   const [data, setData] = useState(null);
   const [pick, setPick] = useState('');
   const [loadError, setLoadError] = useState('');
-  const cmd = useBankCommand(ctx, () => { ctx.setNotice(ar ? 'تمت المطابقة.' : 'Matched.'); ctx.afterApplied(); });
+  const cmd = useBankCommand(ctx, 'match', () => { ctx.setNotice(ar ? 'تمت المطابقة.' : 'Matched.'); ctx.afterApplied(); });
 
   useEffect(() => {
     let live = true;
@@ -78,7 +79,7 @@ export function AllocationPanel({ line, ctx }) {
   const [useCredits, setUseCredits] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [creditsError, setCreditsError] = useState('');
-  const cmd = useBankCommand(ctx, () => { ctx.setNotice(t('تم التخصيص.', 'Allocated.')); setChosen([]); setUseCredits([]); ctx.afterApplied(); });
+  const cmd = useBankCommand(ctx, 'allocate', () => { ctx.setNotice(t('تم التخصيص.', 'Allocated.')); setChosen([]); setUseCredits([]); ctx.afterApplied(); });
 
   useEffect(() => {
     let live = true;
@@ -91,12 +92,13 @@ export function AllocationPanel({ line, ctx }) {
     }).catch((e) => { if (live) setLoadError(awV2Message(e, lang)); });
     Promise.resolve().then(() => finance.statement(accountId, null)).then((d) => {
       if (!live) return;
-      const items = (d?.credits || []).filter((c) => positiveMoney(c.available) && !(c.kind === 'bank_transaction' && c.id === line.id));
+      const items = (d?.credits || []).filter((c) => positiveMoney(c.available) && c.date <= line.valueDate
+        && !(c.kind === 'bank_transaction' && c.id === line.id));
       setCredits(items); setCreditsError('');
       setUseCredits((old) => old.filter((key) => items.some((c) => creditKey(c) === key)));
     }).catch((e) => { if (live) { setCredits([]); setCreditsError(awV2Message(e, lang)); } });
     return () => { live = false; };
-  }, [accountId, line.id, lang, tick]);
+  }, [accountId, line.id, line.valueDate, lang, tick]);
 
   if (!invoices) return <p role={loadError ? 'alert' : 'status'} className={loadError ? 'form-error' : undefined}>{loadError || t('جارٍ تحميل الفواتير المفتوحة...', 'Loading open invoices...')}</p>;
 
@@ -105,23 +107,27 @@ export function AllocationPanel({ line, ctx }) {
   const total = sumMoneyText(picked.map(dueOf));
   const needTotal = toHalalas(total);
   const lineAvailable = isMoneyText(line.available) ? toHalalas(line.available) : BigInt(0);
-  // Earlier credits are consumed first (in the order shown), the selected transfer covers the rest. Zero-amount sources are never sent.
+  // The opened line is always the first source (it takes what it can hold); ticked earlier credits cover the rest, in the order shown. SQL
+  // pairs sources with invoices in the order given and has no date or order rule. Zero-amount sources are never sent.
   const plan = (() => {
-    let need = needTotal; const sources = [];
+    let need = needTotal; const sources = []; const unused = [];
+    if (need > BigInt(0) && lineAvailable > BigInt(0)) {
+      const take = lineAvailable < need ? lineAvailable : need;
+      sources.push({ kind: 'bank_transaction', id: line.id, amount: fromHalalas(take) }); need -= take;
+    }
     credits.filter((c) => useCredits.includes(creditKey(c))).forEach((c) => {
-      if (need <= BigInt(0)) return;
+      if (need <= BigInt(0)) { unused.push(c); return; }
       const available = toHalalas(c.available); const take = available < need ? available : need;
       sources.push({ kind: c.kind, id: c.id, amount: fromHalalas(take) }); need -= take;
     });
-    if (need > BigInt(0)) sources.push({ kind: 'bank_transaction', id: line.id, amount: fromHalalas(need) });
-    return { sources, bankAmount: need };
+    return { sources, short: need, unused };
   })();
   const problems = [];
   if (picked.length > MAX_INVOICES) problems.push(t(`الحد الأعلى ${MAX_INVOICES} فاتورة في العملية الواحدة.`, `At most ${MAX_INVOICES} invoices per allocation.`));
   if (plan.sources.length > MAX_SOURCES) problems.push(t(`الحد الأعلى ${MAX_SOURCES} مصادر في العملية الواحدة.`, `At most ${MAX_SOURCES} sources per allocation.`));
-  if (plan.bankAmount > lineAvailable) {
-    problems.push(t(`الفواتير المختارة (${formatSar(total, lang)}) أكبر من المتاح (${formatSar(line.available, lang)}). أضف رصيدًا دائنًا سابقًا أو قلّل الاختيار.`,
-      `The selected invoices (${formatSar(total, lang)}) exceed the available amount (${formatSar(line.available, lang)}). Add an earlier credit or select fewer.`));
+  if (plan.short > BigInt(0)) {
+    problems.push(t(`الفواتير المختارة (${formatSar(total, lang)}) أكبر من المتاح (${formatSar(line.available, lang)}) مع الأرصدة المختارة. أضف رصيدًا دائنًا سابقًا أو قلّل الاختيار.`,
+      `The selected invoices (${formatSar(total, lang)}) exceed the available amount (${formatSar(line.available, lang)}) with the chosen credits. Add an earlier credit or select fewer.`));
   }
   const suggestions = isMoneyText(line.available) && invoices.length ? findExactSubsets(line.available, invoices.map(dueOf)) : [];
   const toggleInvoice = (id) => { cmd.touch(); setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id])); };
@@ -144,10 +150,11 @@ export function AllocationPanel({ line, ctx }) {
           <td><input type="checkbox" aria-label={`${t('اختيار', 'Pick')} ${inv.number}`} checked={chosen.includes(inv.id)} disabled={readOnly || !canWrite || cmd.busy} onChange={() => toggleInvoice(inv.id)} /></td>
           <td>{inv.number}</td><td>{formatSar(inv.due, lang)}</td></tr>)}</tbody></table></>}
     {creditsError ? <p className="aw2-hint" role="status">{creditsError}</p> : null}
-    {credits.length ? <fieldset><legend>{t('أرصدة دائنة سابقة للحساب نفسه (مصدر إضافي)', 'Earlier credits of this account (extra source)')}</legend>
+    {credits.length ? <fieldset><legend>{t('أرصدة دائنة سابقة للحساب نفسه بتاريخ قيمة حتى تاريخ هذه الحركة (مصدر إضافي)', 'Earlier credits of this account, value date up to this line (extra source)')}</legend>
       {credits.map((c) => <label key={creditKey(c)}><input type="checkbox" checked={useCredits.includes(creditKey(c))} disabled={readOnly || !canWrite || cmd.busy} onChange={() => toggleCredit(creditKey(c))} />
         {c.reference} · {word(CREDIT_KINDS, c.kind, ar)} · {c.date} · {t('متاح', 'available')} {formatSar(c.available, lang)}</label>)}</fieldset> : null}
     <p data-total>{t('مجموع المختار', 'Selected total')}: <span className="aw2-amount">{formatSar(total, lang)}</span></p>
+    {plan.unused.length ? <p className="aw2-hint" data-hint="credit-unused">{t('الرصيد المختار غير مستخدم لأن الحركة المفتوحة تكفي.', 'The chosen credit is not used: the opened line covers the selection.')}</p> : null}
     {problems.length ? <ul className="aw2-hint" data-hint="allocation-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     {!readOnly ? <button type="button" className="btn-primary" data-action="allocate" disabled={!canWrite || !picked.length || problems.length > 0 || cmd.busy} onClick={allocate}>{t('تخصيص للفواتير المختارة', 'Allocate to the selected invoices')}</button> : null}
   </div>;
@@ -168,7 +175,7 @@ export default function BankLineDetail({ line, ctx, onClose }) {
       <AllocationPanel line={line} ctx={ctx} />
       {!readOnly ? <section data-panel="credit-refund"><h4>{t('رد الرصيد الدائن للعميل', 'Refund the credit balance')}</h4>
         <CreditRefundForm credit={{ kind: 'bank_transaction', id: line.id, reference: line.bankReference, available: line.available }} lang={lang} canWrite={canWrite}
-          guard={ctx.guard} setMessage={ctx.setMessage} onDone={ctx.reloadDetail} onRetryPending={ctx.setRetryPending} /></section> : null}
+          guard={ctx.guard} setMessage={ctx.setMessage} onDone={ctx.reloadDetail} onRetryPending={(pending) => ctx.setLock('refund', pending)} /></section> : null}
     </> : null}
     {receipt && !line.customerAccountId ? <p className="aw2-hint" data-hint="no-account">{t('هذه الحركة غير مرتبطة بحساب عميل، فلا يمكن تخصيصها أو ردّها.', 'This line is not linked to a customer account, so it cannot be allocated or refunded.')}</p> : null}
     {line.direction === 'out' ? <p className="aw2-hint" data-hint="out-line">{t('الحركات الصادرة تُربط بالرد أو بدفعة الصرف من شاشتيهما.', 'Outgoing lines are linked from the refund or payout screens.')}</p> : null}
