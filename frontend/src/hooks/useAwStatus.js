@@ -27,13 +27,19 @@ function loadStatus(key) {
 export const resetAwStatusCache = () => { cache = { key: null, promise: null }; };
 if (typeof window !== 'undefined') window.addEventListener('auth-invalidated', resetAwStatusCache);
 
-export default function useAwStatus() {
+export default function useAwStatus({ enabled = true } = {}) {
   const { user } = useAuth();
   const role = user?.role || '';
   const key = role ? `${user?.id ?? user?.email ?? ''}|${role}` : '';
-  const [state, setState] = useState({ loading: Boolean(key), ...OFF });
+  const isActive = enabled && Boolean(key);
+  const [state, setState] = useState({ loading: isActive, ...OFF });
   useEffect(() => {
     let active = true;
+    // Disabled: all off, no request, and the session cache is left alone.
+    if (!enabled) {
+      setState({ loading: false, ...OFF });
+      return undefined;
+    }
     if (!key) {
       resetAwStatusCache();
       setState({ loading: false, ...OFF });
@@ -42,6 +48,6 @@ export default function useAwStatus() {
     setState({ loading: true, ...OFF });
     loadStatus(key).then((flags) => { if (active) setState({ loading: false, ...flags }); });
     return () => { active = false; };
-  }, [key]);
+  }, [key, enabled]);
   return state;
 }

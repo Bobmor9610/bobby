@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { FiGlobe, FiHelpCircle, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
+import useAwStatus from '../hooks/useAwStatus';
 import { openWorkspaceGuide } from './WorkspaceGuide';
 import ThemeSwitch from './ThemeSwitch';
 import { getOperationalDate } from '../utils/internalOrders';
@@ -43,6 +44,12 @@ export default function WorkspaceSidebar() {
             excelUploaderOverview: 'غرفة رفع الإكسل',
             accounting: 'المحاسبة',
             accountingOverview: 'ملخص المحاسبة',
+            awRequests: 'طلبات الأعمال الإضافية',
+            customerAccounts: 'حسابات العملاء',
+            bankReconciliation: 'البنك والمطابقة',
+            contractorSettlement: 'تسويات المقاولين',
+            financeReports: 'التقارير المالية',
+            financeSettings: 'بيانات المنشأة المالية',
             additionalWorks: 'الأعمال الإضافية',
             technicianOverview: 'لوحة التشغيل',
             customerOverview: 'بوابة العميل',
@@ -126,6 +133,12 @@ export default function WorkspaceSidebar() {
             excelUploaderOverview: 'Excel upload room',
             accounting: 'Accounting',
             accountingOverview: 'Accounting summary',
+            awRequests: 'Additional works requests',
+            customerAccounts: 'Customer accounts',
+            bankReconciliation: 'Bank and reconciliation',
+            contractorSettlement: 'Contractor settlement',
+            financeReports: 'Finance reports',
+            financeSettings: 'Company finance settings',
             additionalWorks: 'Additional works',
             technicianOverview: 'Operations board',
             customerOverview: 'Customer portal',
@@ -195,9 +208,12 @@ export default function WorkspaceSidebar() {
     [lang, t, user?.role]
   );
 
+  const awStatus = useAwStatus({ enabled: ['accountant', 'admin'].includes(user?.role) });
+  const financeEnabled = awStatus.awHttp && awStatus.awWrites && awStatus.financeHttp;
+
   const sections = useMemo(
-    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname }),
-    [labels, location.pathname, user, workspaceBasePath]
+    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled }),
+    [labels, location.pathname, user, workspaceBasePath, financeEnabled]
   );
 
   useEffect(() => {

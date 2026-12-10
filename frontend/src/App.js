@@ -19,6 +19,8 @@ import ChangePassword from './pages/ChangePassword';
 import WorkspaceChooser from './pages/WorkspaceChooser';
 import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
 import AccountantWorkspace from './pages/AccountantWorkspace';
+import FinanceWorkspace from './pages/FinanceWorkspace';
+import useAwStatus from './hooks/useAwStatus';
 import TechnicianAdditionalWorks from './pages/TechnicianAdditionalWorks';
 import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
 import ProgramControlWorkspace from './pages/ProgramControlWorkspace';
@@ -174,6 +176,14 @@ function OperationsWorkspaceRoute({ adminPath, children }) {
   return children;
 }
 
+// The admin accounting routes exist only while the accounting area is enabled; otherwise the URL behaves as it does
+// today (the /admin/* catch-all), so Production with the flags off is unchanged.
+function FinanceAdminGate({ children }) {
+  const status = useAwStatus();
+  if (status.loading) return null;
+  return status.awHttp && status.awWrites && status.financeHttp ? children : <ProgramControlWorkspace />;
+}
+
 function AppChrome() {
   const location = useLocation();
   const { token } = useAuth();
@@ -231,6 +241,20 @@ function AppChrome() {
             <Route path="/admin/projects/:projectId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/accountant" element={<ProtectedRoute allowedRoles={['accountant']}><AccountantWorkspace /></ProtectedRoute>} />
             <Route path="/accountant/additional-works" element={<ProtectedRoute allowedRoles={['accountant']}><AccountantWorkspace view="additional-works" /></ProtectedRoute>} />
+            <Route path="/accountant/requests" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="requests" /></ProtectedRoute>} />
+            <Route path="/accountant/requests/:requestId" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="request" /></ProtectedRoute>} />
+            <Route path="/accountant/customers" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="customers" /></ProtectedRoute>} />
+            <Route path="/accountant/bank" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="bank" /></ProtectedRoute>} />
+            <Route path="/accountant/contractors" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="contractors" /></ProtectedRoute>} />
+            <Route path="/accountant/reports" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="reports" /></ProtectedRoute>} />
+            <Route path="/admin/accounting" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/additional-works" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace view="additional-works" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/requests" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="requests" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/requests/:requestId" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="request" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/customers" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="customers" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/bank" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="bank" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/contractors" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="contractors" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/reports" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="reports" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects/:projectId" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />

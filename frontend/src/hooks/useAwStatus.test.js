@@ -112,3 +112,17 @@ test('a 404 (Worker without v2) is cached as all off: one request per session, l
   expect(repository.status).toHaveBeenCalledTimes(1);
   expect(again.at(-1)).toEqual({ loading: false, ...ALL_OFF });
 });
+
+test('enabled:false is all off with no request and leaves the session cache alone', async () => {
+  repository.status.mockResolvedValue({ awHttp: true });
+  const off = [];
+  const root = createRoot(document.createElement('div'));
+  function Disabled() { off.push(useAwStatus({ enabled: false })); return null; }
+  await act(async () => root.render(<Disabled />));
+  expect(repository.status).not.toHaveBeenCalled();
+  expect(off.at(-1)).toEqual({ loading: false, ...ALL_OFF });
+  const on = [];
+  await mount(on);
+  expect(repository.status).toHaveBeenCalledTimes(1);
+  expect(on.at(-1).awHttp).toBe(true);
+});

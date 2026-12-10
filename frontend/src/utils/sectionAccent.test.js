@@ -1,6 +1,10 @@
 import { sectionForPath } from './sectionAccent';
 
 test.each([
+  ['/admin/accounting', 'finance'],
+  ['/admin/accounting/requests/12', 'finance'],
+  ['/admin/finance-settings', 'finance'],
+  ['/accountant/bank', 'finance'],
   ['/operations-manager', 'ops'],
   ['/operations-manager/', 'ops'],
   ['/admin/operations', 'ops'],

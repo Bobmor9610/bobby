@@ -14,6 +14,7 @@ jest.mock('react-router-dom', () => {
 let mockUser = null;
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: mockUser, logout: jest.fn() }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'ar', toggleLang: jest.fn(), t: (key) => key }) }));
+jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: () => ({ loading: false, awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, isSystemOwner: false }) }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
