@@ -60,7 +60,6 @@ function accountErrors(form, ar) {
   if (cr && !/^\d{10}$/.test(cr)) e.crNumber = msg('السجل التجاري 10 أرقام.', 'The commercial registration is 10 digits.');
   if (group && !/^3\d{13}3$/.test(group)) e.taxGroupVatNumber = msg('رقم المجموعة الضريبية 15 رقمًا يبدأ وينتهي بالرقم 3.', 'The VAT group number is 15 digits starting and ending with 3.');
   if (form.kind === 'company' && !form.city.trim()) e.city = msg('المدينة مطلوبة للشركات.', 'The city is required for companies.');
-  if (form.kind === 'company' && !form.line.trim()) e.line = msg('العنوان مطلوب للشركات.', 'The address is required for companies.');
   if (terms && !(/^\d{1,3}$/.test(terms) && Number(terms) <= 365)) e.paymentTermsDays = msg('أيام السداد من 0 إلى 365.', 'Payment terms are 0 to 365 days.');
   return e;
 }
@@ -170,6 +169,21 @@ export default function CustomerAccounts({ lang, readOnly }) {
   // The statement answer carries the whole account (version and branches). After a conflict, the selected account and an open form's
   // version and stored values come from it; the typed values stay.
   const syncForm = useRef(false);
+  const touchedRef = useRef({});
+  const selectedRef = useRef(null);
+  selectedRef.current = selected;
+  // Rebuild an open form from the fresh account, then lay the user's own edits (touched fields only) over it, so another user's
+  // changes are neither reverted nor cleared by the retry.
+  const applyFresh = useCallback((fresh) => {
+    setSelected(fresh);
+    if (!syncForm.current) return;
+    setForm((f) => {
+      if (!f || f.id !== fresh.id) return f;
+      const next = formFromAccount(fresh);
+      Object.keys(touchedRef.current).forEach((key) => { if (key in next) next[key] = f[key]; });
+      return next;
+    });
+  }, []);
   useEffect(() => {
     if (selectedId === null) return undefined;
     let live = true;
@@ -177,13 +191,28 @@ export default function CustomerAccounts({ lang, readOnly }) {
       if (!live) return;
       setStatement(d);
       const fresh = d?.account;
-      if (fresh && fresh.id === selectedId) {
-        setSelected(fresh);
-        if (syncForm.current) setForm((f) => (f && f.id === fresh.id ? { ...f, version: fresh.version, stored: fresh } : f));
-      }
+      if (fresh && fresh.id === selectedId) applyFresh(fresh);
       syncForm.current = false;
-    }).catch((e) => { if (live) setMessage(awV2Message(e, lang)); });
+    }).catch(async (e) => {
+      if (!live) return;
+      const text = awV2Message(e, lang);
+      const wasSync = syncForm.current;
+      let recovered = false;
+      if (wasSync) {
+        // The statement could not be read (for example 413): the list search still carries the account and its version.
+        try {
+          const d = await finance.customers(selectedRef.current?.legalName || '', null);
+          const fresh = (d?.items || []).find((acc) => acc.id === selectedId);
+          if (live && fresh) { applyFresh(fresh); recovered = true; }
+        } catch (err) { /* reported below */ }
+        syncForm.current = false;
+      }
+      if (!live) return;
+      setMessage(wasSync && !recovered
+        ? `${text} ${lang === 'ar' ? 'تعذّر تحديث الحساب؛ أغلق النموذج وافتح الحساب من جديد.' : 'The account could not be refreshed; close the form and reopen the account.'}` : text);
+    });
     return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, branchId, lang, statementTick]);
 
   const reloadStatement = useCallback(() => setStatementTick((n) => n + 1), []);
@@ -212,6 +241,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
 
   const set = (key) => (e) => {
     accountCmd.touch(); setPendingRetry(false);
+    touchedRef.current = { ...touchedRef.current, [key]: true };
     setTouched((x) => ({ ...x, [key]: true, ...(key === 'vatStatus' ? { vatNumber: true } : {}) }));
     setForm((f) => ({ ...f, [key]: e.target.value }));
   };
@@ -235,7 +265,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
   const choose = (a) => {
     setSelected(a); setBranchId(null); setStatement(null); setMessage('');
     branchCmd.reset(); setBranchName('');
-    if (!pendingRetry) setForm(null);
+    setForm(null);
   };
   const chooseBranch = (id) => { setBranchId(id); setStatement(null); };
   const download = () => {
@@ -249,10 +279,10 @@ export default function CustomerAccounts({ lang, readOnly }) {
       <label>{t('بحث بالاسم أو الرقم الضريبي أو السجل', 'Search by name, VAT number or CR')}
         <input name="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
       <button type="button" className="btn-light" data-action="search" onClick={search}>{t('بحث', 'Search')}</button>
-      {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); setTouched({}); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
+      {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
       {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
       {accounts.length === 0 ? <p className="aw2-hint">{t('لا توجد حسابات.', 'No accounts.')}</p> : null}
-      <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
+      <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" disabled={pendingRetry} data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
         {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}</button></li>)}</ul>
       {cursor ? <button type="button" className="btn-light" data-action="more-accounts" onClick={() => fetchAccounts(qRef.current, cursor)}>{t('تحميل المزيد', 'Load more')}</button> : null}
     </article>
@@ -272,12 +302,14 @@ export default function CustomerAccounts({ lang, readOnly }) {
       <label>{t('جهة الاستلام', 'Recipient')}<input name="invoiceRecipient" dir="ltr" value={form.invoiceRecipient} onChange={set('invoiceRecipient')} /></label>
       <label>{t('أيام السداد (0 إلى 365)', 'Payment terms (days, 0 to 365)')}<input aria-invalid={Boolean(touched.paymentTermsDays && errors.paymentTermsDays)} aria-describedby="err-paymentTermsDays" name="paymentTermsDays" inputMode="numeric" value={form.paymentTermsDays} onChange={set('paymentTermsDays')} /></label><FieldError id="err-paymentTermsDays" text={touched.paymentTermsDays ? errors.paymentTermsDays : ''} />
       <label>{t('الحالة', 'Status')}<select name="status" value={form.status} onChange={set('status')}>{options(STATUSES, ar)}</select></label>
+      {pendingRetry ? <p className="aw2-hint" role="status" data-hint="retry">{t('تعذّر إكمال الحفظ. اضغط «حفظ» لإعادة المحاولة بالبيانات نفسها، أو عدّل أي حقل لبدء عملية جديدة.', 'Saving did not complete. Press Save to retry with the same data, or edit a field to start over.')}</p> : null}
+      {Object.keys(errors).length ? <ul className="aw2-hint" data-hint="why-disabled" aria-label={t('سبب تعطيل الحفظ', 'Why Save is disabled')}>{Object.keys(errors).map((k) => <li key={k}>{errors[k]}</li>)}</ul> : null}
       <button className="btn-primary" type="submit" data-action="save-account" disabled={!canWrite || !formValid || accountCmd.busy}>{t('حفظ', 'Save')}</button>
       <button className="btn-light" type="button" disabled={pendingRetry} onClick={() => setForm(null)}>{t('إلغاء', 'Cancel')}</button>
     </form> : null}
     {selected ? <article className="panel"><h3>{selected.legalName}</h3>
       <p className="aw2-hint">{pickText(KINDS, selected.kind, ar)} · {t('التسجيل الضريبي', 'VAT')}: {pickText(VAT_STATUSES, selected.vatStatus, ar)} · {t('القناة', 'Channel')}: {pickText(CHANNELS, selected.invoiceChannel, ar)} · {pickText(STATUSES, selected.status, ar)}</p>
-      {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
+      {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
       <div className="finance-tabs" role="tablist" aria-label={t('الفروع', 'Branches')}>
         <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>
         {(selected.branches || []).map((b) => <button key={b.id} type="button" role="tab" id={tabId(b.id)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === b.id} onClick={() => chooseBranch(b.id)}>{b.name}</button>)}

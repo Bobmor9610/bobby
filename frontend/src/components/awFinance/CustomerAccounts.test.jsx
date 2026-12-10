@@ -263,3 +263,58 @@ test('download button is disabled while the download runs; readOnly view has no 
   await act(async () => { done(); await flush(); });
   expect(container.querySelector('button[data-action="download-statement"]').disabled).toBe(false);
 });
+
+test('after a 409 only the touched fields are laid over the fresh account: the other user\'s VAT and phone survive, no null for VAT', async () => {
+  const bare = { ...account, vatNumber: null, vatStatus: 'unknown', phone: '' };
+  const conflict = Object.assign(new Error('x'), { response: { status: 409, data: { code: 'AW_VERSION_CONFLICT' } } });
+  finance.customers.mockResolvedValue({ items: [bare], nextCursor: null });
+  finance.statement.mockResolvedValue({ ...statement, account: bare });
+  finance.updateCustomer.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ ...bare, version: 3 });
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="edit-account"]');
+  setValue(container.querySelector('input[name="legalName"]'), 'اسم جديد');
+  finance.statement.mockResolvedValue({ ...statement, account: { ...bare, version: 2, vatNumber: '300000000000003', vatStatus: 'registered', phone: '0555' } });
+  await submit();
+  expect(container.querySelector('input[name="vatNumber"]').value).toBe('300000000000003');
+  await submit();
+  const [, version, payload] = finance.updateCustomer.mock.calls[1];
+  expect(version).toBe(2);
+  expect(payload).toEqual(expect.objectContaining({ legalName: 'اسم جديد', vatNumber: '300000000000003', phone: '0555', vatStatus: 'registered' }));
+  expect(payload.vatNumber).not.toBeNull();
+});
+
+test('when the statement read fails after a 409 the version still moves from the list; if the list misses, an Arabic hint says to reopen', async () => {
+  const conflict = Object.assign(new Error('x'), { response: { status: 409, data: { code: 'AW_VERSION_CONFLICT' } } });
+  const tooLarge = Object.assign(new Error('big'), { response: { status: 413, data: { code: 'AW_QUERY_TOO_LARGE' } } });
+  finance.updateCustomer.mockRejectedValue(conflict);
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="edit-account"]');
+  setValue(container.querySelector('input[name="legalName"]'), 'اسم جديد');
+  finance.statement.mockRejectedValue(tooLarge);
+  finance.customers.mockResolvedValue({ items: [{ ...account, version: 2 }], nextCursor: null });
+  await submit();
+  await submit();
+  expect(finance.updateCustomer.mock.calls[1][1]).toBe(2);
+  finance.customers.mockResolvedValue({ items: [], nextCursor: null });
+  await submit();
+  expect(container.querySelector('[role="alert"]').textContent).toContain('افتح الحساب من جديد');
+});
+
+test('retry hint is shown, account selection is disabled while a retry is pending; a company needs a city but not an address line, and the reason is visible', async () => {
+  const down = Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
+  finance.createCustomer.mockRejectedValueOnce(down);
+  finance.customers.mockResolvedValue({ items: [account], nextCursor: null });
+  await render();
+  await click('button[data-action="new-account"]');
+  expect(container.querySelector('button[data-action="save-account"]').disabled).toBe(true);
+  expect(container.querySelector('[data-hint="why-disabled"]').textContent).toContain('حرفان على الأقل');
+  setValue(container.querySelector('input[name="legalName"]'), 'شركة ب');
+  expect(container.querySelector('[data-hint="why-disabled"]').textContent).toContain('المدينة مطلوبة');
+  setValue(container.querySelector('input[name="city"]'), 'الرياض');
+  expect(container.querySelector('button[data-action="save-account"]').disabled).toBe(false);
+  await submit();
+  expect(container.querySelector('[data-hint="retry"]').textContent).toContain('لإعادة المحاولة');
+  expect(container.querySelector('button[data-account="3"]').disabled).toBe(true);
+});
