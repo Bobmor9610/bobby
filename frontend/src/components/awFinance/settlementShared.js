@@ -64,7 +64,8 @@ export function usePagedList(fetchPage, lang, tick) {
   const seq = useRef(0);
   const last = useRef(null);
   const reloading = useRef(false);
-  const load = useCallback((cursor) => {
+  // strict: the returned promise rejects when this read fails or is superseded, so a caller can gate on a confirmed fresh read.
+  const load = useCallback((cursor, strict = false) => {
     seq.current += 1;
     const n = seq.current;
     if (!cursor) reloading.current = Boolean(fetchPage);
@@ -72,10 +73,13 @@ export function usePagedList(fetchPage, lang, tick) {
     if (!cursor) setState((old) => ({ ...old, loading: true }));
     const done = () => { if (!cursor) reloading.current = false; };
     return Promise.resolve().then(() => fetchPage(cursor)).then((d) => {
-      if (n !== seq.current) return;
+      if (n !== seq.current) { if (strict) throw new Error('AW_READ_SUPERSEDED'); return; }
       done();
       setState((old) => ({ items: cursor ? [...old.items, ...(d?.items || [])] : (d?.items || []), cursor: d?.nextCursor || null, error: '', loaded: true, loading: false }));
-    }).catch((e) => { if (n === seq.current) { done(); setState((old) => ({ ...old, error: awV2Message(e, lang), loaded: true, loading: false })); } });
+    }, (e) => {
+      if (n === seq.current) { done(); setState((old) => ({ ...old, error: awV2Message(e, lang), loaded: true, loading: false })); }
+      if (strict) throw e;
+    });
   }, [fetchPage, lang]);
   useEffect(() => {
     if (last.current !== fetchPage) { last.current = fetchPage; setState({ items: [], cursor: null, error: '', loaded: false, loading: false }); }
@@ -83,7 +87,7 @@ export function usePagedList(fetchPage, lang, tick) {
     return () => { seq.current += 1; };
   }, [load, fetchPage, tick]);
   const more = () => { if (!reloading.current && state.cursor) load(state.cursor); };
-  return { ...state, more };
+  return { ...state, more, reload: () => load(null, true) };
 }
 
 // One command per user intent, with its own lock owner. A retry-kind failure keeps the frozen {key, body} and holds the lock, so the

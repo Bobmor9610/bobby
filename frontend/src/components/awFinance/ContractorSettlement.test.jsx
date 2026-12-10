@@ -484,3 +484,45 @@ test('verify refund: a 503 keeps the same key and body', async () => {
   await click('button[data-action="verify-refund"]');
   expect(finance.verifyRefund.mock.calls).toEqual([[9, { expectedVersion: 4 }, 'k-1'], [9, { expectedVersion: 4 }, 'k-1']]);
 });
+
+// ---- Fix round 3 ----
+
+const failOffsetOnce = async () => {
+  finance.offsetReceivable.mockRejectedValueOnce(unavailable()).mockResolvedValue({ remaining: '0.00' });
+  await render();
+  await click('button[data-tab="receivables"]');
+  await setValue(q('[data-panel="receivables"] select[name="contractor"]'), '9');
+  await click('button[data-receivable="5"]');
+  await setValue(q('input[name="offsetAmount"]'), '80');
+  await setValue(q('input[name="offsetReference"]'), 'INST-1');
+  await act(async () => { q('form[data-form="offset"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
+};
+
+test('offset: submit stays disabled while the re-read after an uncertain failure is held open', async () => {
+  await failOffsetOnce();
+  let release;
+  finance.receivables.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  expect(q('button[data-action="record-offset"]').disabled).toBe(true);
+  expect(q('[data-hint="offset-uncertain"]').textContent).not.toContain('المتبقي الآن');
+  await act(async () => { release({ items: [{ ...receivable, remaining: '20.00', status: 'partially_offset' }] }); await flush(); });
+  expect(q('button[data-action="record-offset"]').disabled).toBe(false);
+});
+
+test('offset: a failed re-read keeps submit disabled, never shows the old balance as current, and offers «إعادة التحقق»; a good retry re-enables with the amount capped', async () => {
+  await failOffsetOnce();
+  finance.receivables.mockRejectedValue(unavailable());
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  await act(async () => { await flush(); });
+  expect(q('button[data-action="record-offset"]').disabled).toBe(true);
+  expect(q('[data-hint="offset-recheck-failed"]').textContent).toContain('تعذّر التحقق من المتبقي');
+  expect(container.textContent).not.toContain('المتبقي الآن');
+  finance.receivables.mockResolvedValue({ items: [{ ...receivable, remaining: '20.00', status: 'partially_offset' }] });
+  await click('button[data-action="offset-recheck"]');
+  expect(q('[data-hint="offset-recheck-failed"]')).toBeNull();
+  expect(q('button[data-action="record-offset"]').disabled).toBe(false);
+  expect(q('input[name="offsetAmount"]').value).toBe('20.00');
+  expect(q('[data-hint="offset-uncertain"]').textContent).toContain('المتبقي الآن 20.00 ر.س');
+  await act(async () => { q('form[data-form="offset"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
+  expect(finance.offsetReceivable.mock.calls[1]).toEqual([5, { amount: '20.00', externalReference: 'INST-12' }, 'k-2']);
+});
