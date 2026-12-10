@@ -21,6 +21,9 @@ export function fromHalalas(value) {
   return `${negative ? '-' : ''}${abs / HUNDRED}.${String(abs % HUNDRED).padStart(2, '0')}`;
 }
 
+// A valid money text that is greater than zero.
+export const positiveMoney = (value) => isMoneyText(value) && toHalalas(value) > ZERO;
+
 export const sumMoneyText = (texts) => fromHalalas(texts.reduce((sum, text) => sum + toHalalas(text), ZERO));
 
 export const formatSar = (text, lang) => (typeof text === 'string' && text

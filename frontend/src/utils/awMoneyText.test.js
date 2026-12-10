@@ -1,7 +1,7 @@
 /* global BigInt */
 import {
   findExactSubsets, formatSar, fromHalalas, isMoneyText, normalizeDecimalInput, normalizeMoneyInput,
-  sumMoneyText, toHalalas, toHundredths,
+  positiveMoney, sumMoneyText, toHalalas, toHundredths,
 } from './awMoneyText';
 
 test('money stays text and BigInt, never a float', () => {
@@ -52,4 +52,13 @@ test('subset search is bounded in results and in steps', () => {
   const started = Date.now();
   expect(findExactSubsets('9999999.00', many).length).toBe(0);
   expect(Date.now() - started).toBeLessThan(1000);
+});
+
+test('positiveMoney accepts only a well-formed amount above zero', () => {
+  expect(positiveMoney('0.01')).toBe(true);
+  expect(positiveMoney('345.00')).toBe(true);
+  expect(positiveMoney('0.00')).toBe(false);
+  expect(positiveMoney('10')).toBe(false);
+  expect(positiveMoney('1.005')).toBe(false);
+  expect(positiveMoney(null)).toBe(false);
 });

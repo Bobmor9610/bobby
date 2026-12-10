@@ -8,6 +8,7 @@ jest.mock('react-router-dom', () => ({
 }));
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', name: 'Admin', email: 'admin@example.test' }, logout: jest.fn() }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en', toggleLang: jest.fn(), t: (key) => key }) }));
+jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: () => ({ loading: false, awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, isSystemOwner: false }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 it('collapses the global workspace sidebar behind an accessible control at laptop width', async () => {

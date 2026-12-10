@@ -596,3 +596,44 @@ Database failures are classified in `awV2Common.failure()`: a deliberate `AW_`/`
 ### Uploads and exports
 
 Refund proofs (technician) and evidence files (accountant) are validated completely, then stored in private R2 under a deterministic key and registered through `fin_attach_file`; both use the `customerUpload` rate-limit policy. The five `.xlsx` report routes use the `excel` policy, build workbooks of text cells only, and refuse above 5000 rows rather than truncate. `/api/aw/status` sits outside `/api/technician/`, so it is not reachable bearer-only from the Android gateway; web clients reach it through the frontend proxy.
+
+### Finance frontend routes
+
+Source: `frontend/src/App.js`, `pages/FinanceWorkspace.jsx`, `pages/FinanceSettingsPage.jsx`, `components/awFinance/`, `utils/workspaceNavigation.js`. The screen-to-Worker-route table is in API.md ("Screens and the Worker routes they call").
+
+| Route | Roles | Screen |
+|---|---|---|
+| `/accountant/requests` | accountant | request queues (`FinanceWorkspace view="requests"`) |
+| `/accountant/requests/:requestId` | accountant | request file (`view="request"`) |
+| `/accountant/customers` | accountant | customer accounts, branches, statements |
+| `/accountant/bank` | accountant | bank lines, remittance matching, allocations |
+| `/accountant/contractors` | accountant | contractor settlement: ready payables, batches, receivables, refunds |
+| `/accountant/reports` | accountant | finance reports and `.xlsx` exports |
+| `/admin/accounting` and `/admin/accounting/additional-works` | admin | the existing November `AccountantWorkspace`, wrapped in `FinanceAdminGate` |
+| `/admin/accounting/{requests, requests/:requestId, customers, bank, contractors, reports}` | admin | the same six screens, with `readOnly` and `basePath=/admin/accounting` |
+| `/admin/finance-settings` | admin who is the system owner | company profile versions and accounting settings |
+
+`/accountant` and `/accountant/additional-works` still serve the November workspace and are unchanged.
+
+Gating:
+
+- `FinanceWorkspace` renders its screens only when `GET /api/aw/status` reports `awHttp && awWrites && financeHttp` (one switch; the flags are flipped together). Otherwise it shows "This screen is not enabled yet." Writes inside a screen also need the matching writes flag: `financeWrites` for customers, bank and contractors, `awWrites` for the request-file commands. A missing writes flag disables the buttons and shows a hint.
+- Every `/admin/accounting*` and `/admin/finance-settings` route is wrapped in `FinanceAdminGate`. While `awHttp && awWrites && financeHttp` is not true it renders `ProgramControlWorkspace`, the page the `/admin/*` catch-all gives today, so Production with the flags off is unchanged. `/admin/finance-settings` additionally needs `isSystemOwner` and `financeHttp`; its saves need `financeWrites`.
+- The sidebar shows the accounting group only when `awHttp && awWrites && financeHttp` (`financeEnabled` in `WorkspaceSidebar.jsx` and `workspaceNavigation.js`); the finance settings link is also system-owner only.
+- `useAwStatus` makes one cached request per page session and user; an absent route (404) is all off, a failure or a 5 s timeout is all off for that render.
+
+Roles:
+
+- Accountant has read-write access to every finance screen.
+- Admin gets the same screens with `readOnly`: no write panels, except the full cancel of a request before execution (`CancelPanel`) and, only for an admin who is the system owner, the payout transfer confirmation in contractor settlement (`canConfirm`). The November screens under `/admin/accounting` and `/admin/accounting/additional-works` (`AccountantWorkspace readOnly`) are read-only too: no price catalog editor and no November decision or void controls; the queue, the request and the downloads stay readable. The Worker re-checks every role; the frontend gating is convenience, not security.
+- The system owner alone saves the company profile and the accounting settings.
+
+Operations order chip: `AwOrderFinanceSummary` is mounted under an order in `OperationsOrderPage` only for `operations_manager`, `admin` and `accountant` (`FINANCE_CHIP_ROLES`). It reads `GET /api/operations/orders/:orderId/aw-summary` and renders only when `awHttp && awWrites` and the order has requests. It is read-only and shows no bank data.
+
+Retry rules for finance writes:
+
+- One user intent is one command with one frozen `{Idempotency-Key, body}` (`useAwCommand`, `useSettlementCommand`). A retry after a network failure, `503` or `429` reuses both, so the server never records the action twice. Any input change (`touch`) drops the pair and the next send gets a new key.
+- After an uncertain failure the first attempt may still have landed. Only four writes re-read before the next send: the credit refund (`CreditRefundForm`, in Bank and in Customer accounts), the installation offset (`SettlementReceivables`), and the two owner settings forms (`CompanyProfileForm`, `FinanceSettingsForm`, through `useUncertainEdit`). If the person edits the input, the form re-reads the credit, the receivable or the stored settings, keeps submit disabled until that read succeeds, and keeps the warning until a success. Recording a bank line also warns and refreshes the open lines after such an edit («قد تكون الحركة السابقة سُجّلت؛ راجع قائمة الحركات قبل الحفظ»), backed by the SQL unique (reference, date, amount, direction) guard.
+- Every other write relies on the frozen key while it is unchanged, and on the server's guards once it changes: `expectedVersion` for the request commands, batch transfer and cancel, and refund execute and verify; the SQL duplicate guards for external invoices and credit notes, remittance matches, allocations and batch creation.
+- In Customer accounts a credit refund with a pending retry or an uncertain state locks account selection, the branch tabs, «تعديل» and «حساب جديد», so in-screen navigation cannot drop the frozen key or the warning (Bank and contractor settlement hold the same per-owner locks). A route change still drops the key.
+- A `409` or other reload-kind failure drops the key and rebuilds the form from fresh data. A `400` is never retried.

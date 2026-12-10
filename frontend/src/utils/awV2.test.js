@@ -55,3 +55,49 @@ test('export limit and missing finance settings have their own texts', () => {
   expect(awV2Message(withCode('AW_EXPORT_LIMIT', 413), 'ar')).not.toContain('الملف');
   expect(awV2Message(withCode('FIN_SETTINGS_MISSING', 503), 'ar')).toBe('إعدادات المالية غير مكتملة؛ تواصل مع مالك النظام.');
 });
+
+
+const ACCOUNTANT_CODES = [
+  'AW_ACTION_INVALID', 'AW_ACTOR_NOT_FOUND', 'AW_APPROVAL_BELOW_DUE',
+  'AW_BUYER_REQUIRED', 'AW_BUYER_ROOT_MISMATCH', 'AW_CORRECTION_ZERO',
+  'AW_DECISION_INCOMPLETE', 'AW_DUE_DATE_REQUIRED', 'AW_EXTERNAL_CREDIT_NOTE_EXISTS',
+  'AW_EXTERNAL_INVOICE_EXISTS', 'AW_EXTERNAL_NUMBER_EXISTS', 'AW_INVOICE_ACCOUNT_MISMATCH',
+  'AW_ISSUE_DATE_INVALID', 'AW_MONEY_INVALID', 'AW_NOTHING_TO_REFUND',
+  'AW_OPEN_INCREASE_EXISTS', 'AW_QUERY_INVALID', 'AW_RECEIPT_NOT_VERIFIED',
+  'AW_SELF_DECISION_FORBIDDEN', 'AW_SUPPLY_DATE_INVALID', 'FIN_ACCOUNT_MISMATCH',
+  'FIN_ACCOUNT_NEEDS_REVIEW', 'FIN_ACCOUNT_NOT_FOUND', 'FIN_ALLOCATION_EXCEEDS_DUE',
+  'FIN_AMOUNT_MISMATCH', 'FIN_BANK_TRANSACTION_EXISTS', 'FIN_BANK_TRANSACTION_INVALID',
+  'FIN_BANK_TRANSACTION_NOT_FOUND', 'FIN_BATCH_NOT_FOUND', 'FIN_BATCH_TOTAL_INVALID',
+  'FIN_BRANCH_COMPANY_ONLY', 'FIN_BRANCH_DUPLICATE', 'FIN_BRANCH_NOT_FOUND',
+  'FIN_CONTRACTOR_INVALID', 'FIN_CONTRACTOR_MISMATCH', 'FIN_CUSTODY_NEGATIVE',
+  'FIN_CUSTOMER_ACCOUNT_EXISTS', 'FIN_FILE_EXISTS', 'FIN_INVOICE_NOT_FOUND',
+  'FIN_OFFSET_EXCEEDS_RECEIVABLE', 'FIN_PAYABLE_NOT_READY', 'FIN_PAYLOAD_INVALID',
+  'FIN_PAYOUT_ITEM_MISSING', 'FIN_RECEIVABLE_NOT_FOUND', 'FIN_REDUCTION_INVALID',
+  'FIN_REFUND_DATE_MISMATCH', 'FIN_REFUND_EXCEEDS_AVAILABLE', 'FIN_REFUND_EXCEEDS_PAID',
+  'FIN_REFUND_PENDING', 'FIN_REMITTANCE_CONTRACTOR_MISMATCH', 'FIN_REMITTANCE_DATE_MISMATCH',
+  'FIN_SOURCE_ACCOUNT_REQUIRED', 'FIN_SOURCE_ALREADY_USED', 'FIN_SOURCE_NOT_FOUND',
+  'FIN_VALUE_DATE_INVALID',
+];
+
+test('every accountant code has its own Arabic and English text', () => {
+  ACCOUNTANT_CODES.forEach((code) => {
+    const ar = awV2Message(withCode(code, 409), 'ar');
+    const en = awV2Message(withCode(code, 409), 'en');
+    expect([code, ar]).not.toEqual([code, 'تعذر الحفظ. راجع البيانات وأعد المحاولة.']);
+    expect(ar).not.toMatch(/^تعذر إكمال/);
+    expect(en).not.toBe(awV2Message(withCode('NOPE', 409), 'en'));
+    expect(ar).not.toBe(awV2Message(withCode('NOPE', 409), 'ar'));
+  });
+});
+
+describe('shared finance words', () => {
+  const { AW_PAYABLE_STATUS, AW_REFUND_STATUS, AW_WRITES_OFF_TEXT } = require('./awV2');
+  const shared = require('../components/awFinance/settlementShared');
+  it('the settlement screens use the same maps and off text as the request file', () => {
+    expect(shared.PAYABLE_STATUS).toBe(AW_PAYABLE_STATUS);
+    expect(shared.REFUND_STATUS).toBe(AW_REFUND_STATUS);
+    expect(shared.OFF_TEXT).toBe(AW_WRITES_OFF_TEXT);
+    expect(AW_WRITES_OFF_TEXT[0]).toBe('الحفظ غير مفعّل حاليًا.');
+    expect(AW_PAYABLE_STATUS.awaiting_funds[0]).toBe('بانتظار التوريد');
+  });
+});

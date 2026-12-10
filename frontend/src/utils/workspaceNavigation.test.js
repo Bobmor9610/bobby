@@ -313,3 +313,33 @@ describe('daily monitoring navigation', () => {
     }
   });
 });
+
+describe('finance navigation', () => {
+  const financeLabels = new Proxy({}, { get: (_t, key) => String(key) });
+  const paths = (sections) => sections.flatMap((s) => s.items.map((i) => i.to));
+  const owner = { role: 'admin', systemAuthorities: ['system_owner'] };
+
+  it('leaves the admin and accountant sections unchanged when finance is disabled', () => {
+    const admin = paths(getWorkspaceNavSections('admin', financeLabels, '/admin', owner, { financeEnabled: false }));
+    expect(admin.filter((to) => to.startsWith('/admin/accounting') || to === '/admin/finance-settings')).toEqual([]);
+    expect(paths(getWorkspaceNavSections('admin', financeLabels, '/admin', owner))).toEqual(admin);
+    const accountant = paths(getWorkspaceNavSections('accountant', financeLabels, '/accountant', { role: 'accountant' }, { financeEnabled: false }));
+    expect(accountant).toEqual(['/accountant', '/accountant/additional-works']);
+  });
+
+  it('adds the admin accounting group and the owner settings item only when finance is enabled', () => {
+    const on = paths(getWorkspaceNavSections('admin', financeLabels, '/admin', owner, { financeEnabled: true }));
+    expect(on).toEqual(expect.arrayContaining([
+      '/admin/accounting', '/admin/accounting/requests', '/admin/accounting/customers', '/admin/accounting/bank',
+      '/admin/accounting/contractors', '/admin/accounting/reports', '/admin/finance-settings',
+    ]));
+    const nonOwner = paths(getWorkspaceNavSections('admin', financeLabels, '/admin', { role: 'admin' }, { financeEnabled: true }));
+    expect(nonOwner).toContain('/admin/accounting/bank');
+    expect(nonOwner).not.toContain('/admin/finance-settings');
+  });
+
+  it('gives the accountant the five finance items when enabled', () => {
+    const on = paths(getWorkspaceNavSections('accountant', financeLabels, '/accountant', { role: 'accountant' }, { financeEnabled: true }));
+    expect(on).toEqual(expect.arrayContaining(['/accountant/requests', '/accountant/customers', '/accountant/bank', '/accountant/contractors', '/accountant/reports']));
+  });
+});

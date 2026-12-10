@@ -144,7 +144,10 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         id: 'system-owner',
         title: labels.systemOwner || labels.system,
         grouped: true,
-        items: [item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield')],
+        items: [
+          item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield'),
+          ...(navigation.financeEnabled ? [item(`${workspaceBasePath}/finance-settings`, labels.financeSettings, 'settings')] : []),
+        ],
       }] : []),
       {
         id: 'administration',
@@ -157,6 +160,19 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         ],
       },
       getSchoolProjectSection(role, labels, workspaceBasePath, navigation, { isSystemOwner }),
+      ...(navigation.financeEnabled ? [{
+        id: 'accounting',
+        title: labels.accounting,
+        grouped: true,
+        items: [
+          item(`${workspaceBasePath}/accounting`, labels.accountingOverview, 'barChart', { end: true }),
+          item(`${workspaceBasePath}/accounting/requests`, labels.awRequests, 'clipboard'),
+          item(`${workspaceBasePath}/accounting/customers`, labels.customerAccounts, 'users'),
+          item(`${workspaceBasePath}/accounting/bank`, labels.bankReconciliation, 'activity'),
+          item(`${workspaceBasePath}/accounting/contractors`, labels.contractorSettlement, 'tool'),
+          item(`${workspaceBasePath}/accounting/reports`, labels.financeReports, 'barChart'),
+        ],
+      }] : []),
       {
         id: 'customer-service',
         title: labels.customerServiceOverview || labels.customerService || labels.workspace,
@@ -314,6 +330,13 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
   }
 
   if (role === 'accountant') {
+    const financeItems = navigation.financeEnabled ? [
+      item(`${workspaceBasePath}/requests`, labels.awRequests, 'clipboard'),
+      item(`${workspaceBasePath}/customers`, labels.customerAccounts, 'users'),
+      item(`${workspaceBasePath}/bank`, labels.bankReconciliation, 'activity'),
+      item(`${workspaceBasePath}/contractors`, labels.contractorSettlement, 'tool'),
+      item(`${workspaceBasePath}/reports`, labels.financeReports, 'barChart'),
+    ] : [];
     return [
       {
         id: 'accounting',
@@ -322,6 +345,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(workspaceBasePath, labels.accountingOverview, 'barChart', { end: true }),
           item(`${workspaceBasePath}/additional-works`, labels.additionalWorks, 'fileText'),
+          ...financeItems,
         ],
       },
     ];

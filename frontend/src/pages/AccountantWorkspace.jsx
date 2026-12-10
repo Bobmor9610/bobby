@@ -17,7 +17,7 @@ export const ADDITIONAL_WORK_QUEUE_TABS = Object.freeze([
   { key: 'voided', icon: FiXCircle },
 ]);
 
-function AccountingQueue({ lang, role }) {
+function AccountingQueue({ lang, role, readOnly }) {
   const ar = lang === 'ar';
   const [section, setSection] = useState('queue');
   const [status, setStatus] = useState('submitted');
@@ -51,8 +51,8 @@ function AccountingQueue({ lang, role }) {
   const exportQueue = async () => { if (exporting) return; setExporting(true); setError(''); try { await repository.exportAccounting(query); } catch (exportError) { setError(awMessage(exportError, lang)); } finally { setExporting(false); } };
   const totalCents = items.reduce((sum, item) => sum + Math.round(Number(item.approvedTotal ?? item.proposedTotal ?? 0) * 100), 0);
   return <>
-    <div className="aw-actions" role="tablist" aria-label={ar ? 'أقسام المحاسبة' : 'Accounting sections'}><button className="btn-light" type="button" role="tab" aria-selected={section === 'queue'} onClick={() => setSection('queue')}>{ar ? 'طلبات الأعمال الإضافية' : 'Additional works requests'}</button>{['accountant', 'admin'].includes(role) ? <button className="btn-light" type="button" role="tab" aria-selected={section === 'catalog'} onClick={() => setSection('catalog')}>{ar ? 'قائمة الأسعار' : 'Price catalog'}</button> : null}</div>
-    {section === 'catalog' ? <AdditionalWorkCatalog lang={lang} /> : <article className="panel aw-queue">
+    <div className="aw-actions" role="tablist" aria-label={ar ? 'أقسام المحاسبة' : 'Accounting sections'}><button className="btn-light" type="button" role="tab" aria-selected={section === 'queue'} onClick={() => setSection('queue')}>{ar ? 'طلبات الأعمال الإضافية' : 'Additional works requests'}</button>{!readOnly && ['accountant', 'admin'].includes(role) ? <button className="btn-light" type="button" role="tab" aria-selected={section === 'catalog'} onClick={() => setSection('catalog')}>{ar ? 'قائمة الأسعار' : 'Price catalog'}</button> : null}</div>
+    {section === 'catalog' && !readOnly ? <AdditionalWorkCatalog lang={lang} /> : <article className="panel aw-queue">
       <div className="aw-heading"><h2>{ar ? 'الأعمال الإضافية' : 'Additional works'}</h2><div className="aw-actions"><button type="button" className="btn-light" disabled={loading} onClick={() => fetchPage()}>{ar ? 'تحديث' : 'Refresh'}</button><button type="button" className="btn-light" disabled={exporting} onClick={exportQueue}>{exporting ? (ar ? 'جارٍ التصدير...' : 'Exporting...') : (ar ? 'تصدير Excel' : 'Export Excel')}</button></div></div>
       <div className="segmented-control aw-status-tabs" aria-label={ar ? 'حالات الطلبات' : 'Request states'} role="tablist">{ADDITIONAL_WORK_QUEUE_TABS.map(({ key, icon: Icon }) => <button key={key} type="button" role="tab" className={status === key ? 'active' : ''} aria-selected={status === key} onClick={() => setStatus(key)}><Icon aria-hidden="true" /> {awStatus(key, lang)}</button>)}</div>
       <form className="aw-form-grid aw-filters" data-aw-filters onSubmit={applyFilters}>
@@ -69,15 +69,17 @@ function AccountingQueue({ lang, role }) {
       <div className="aw-request-list">{items.map(item => <article className="aw-list-row" key={item.id}><div><strong>{item.requestNumber}</strong><p>{item.orderReference} · {item.customerName} · {item.city}</p><p>{item.technicianName} · {awStatus(item.status, lang)} · {awMoney(item.approvedTotal ?? item.proposedTotal, lang)}</p><small>{item.hasCustom ? (ar ? 'يتضمن بندًا غير مدرج' : 'Contains a custom item') : item.hasOverride ? (ar ? 'يتضمن سعرًا مقترحًا مختلفًا' : 'Contains a price override') : ''}</small></div><button className="btn-primary" type="button" onClick={() => setSelectedId(item.id)}>{ar ? 'مراجعة الطلب' : 'Review request'}</button></article>)}</div>
       {cursor ? <button className="btn-light" type="button" disabled={loading} onClick={() => fetchPage(cursor)}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
     </article>}
-    {selectedId ? <AdditionalWorkReview requestId={selectedId} role={role} lang={lang} onClose={() => setSelectedId(null)} onChanged={() => fetchPage()} /> : null}
+    {selectedId ? <AdditionalWorkReview requestId={selectedId} role={role} readOnly={readOnly} lang={lang} onClose={() => setSelectedId(null)} onChanged={() => fetchPage()} /> : null}
   </>;
 }
 
-export default function AccountantWorkspace({ view = 'overview' }) {
+// readOnly: the admin's /admin/accounting* view (R8). It hides the price catalog editor and the November decision and void controls;
+// the queue, the request and the downloads stay readable. The accountant's /accountant screens pass nothing and are unchanged.
+export default function AccountantWorkspace({ view = 'overview', readOnly = false }) {
   const { lang } = useLang(); const { user } = useAuth(); const role = user?.role || 'accountant'; const ar = lang === 'ar';
   const basePath = role === 'admin' ? '/admin/accounting' : '/accountant';
   return <section className="page-shell accountant-workspace" dir={ar ? 'rtl' : 'ltr'}>
     <header className="panel"><h1>{ar ? 'المحاسبة' : 'Accounting'}</h1><p className="muted">{ar ? 'مراجعة طلبات الأعمال الإضافية واعتماد السعر النهائي.' : 'Review additional works and approve final prices.'}</p></header>
-    {view === 'additional-works' ? <AccountingQueue lang={lang} role={role} /> : <article className="panel"><h2><FiFileText aria-hidden="true" /> {ar ? 'الأعمال الإضافية' : 'Additional works'}</h2><p>{ar ? 'راجع البنود والأسعار والصور ثم اعتمد الطلب أو أعده للتصحيح. لا يمكنك اعتماد عمل اقترحته بنفسك.' : 'Review items, prices and photos before approval or returning for correction. You cannot approve a proposal you authored.'}</p><Link className="btn-primary" to={`${basePath}/additional-works`}>{ar ? 'فتح طابور الأعمال الإضافية' : 'Open additional works queue'}</Link></article>}
+    {view === 'additional-works' ? <AccountingQueue lang={lang} role={role} readOnly={readOnly} /> : <article className="panel"><h2><FiFileText aria-hidden="true" /> {ar ? 'الأعمال الإضافية' : 'Additional works'}</h2><p>{ar ? 'راجع البنود والأسعار والصور ثم اعتمد الطلب أو أعده للتصحيح. لا يمكنك اعتماد عمل اقترحته بنفسك.' : 'Review items, prices and photos before approval or returning for correction. You cannot approve a proposal you authored.'}</p><Link className="btn-primary" to={`${basePath}/additional-works`}>{ar ? 'فتح طابور الأعمال الإضافية' : 'Open additional works queue'}</Link></article>}
   </section>;
 }

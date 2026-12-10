@@ -10,7 +10,8 @@ jest.mock('react-router-dom', () => {
   return jest.requireActual('react-router');
 });
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'ar' }) }));
-jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'accountant' } }) }));
+let mockRole = 'accountant';
+jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
 jest.mock('../repositories/additionalWorksRepository', () => ({ __esModule: true, default: {
   listAccounting: jest.fn(), getAccounting: jest.fn(), decide: jest.fn(), void: jest.fn(),
   catalog: jest.fn(), saveCatalog: jest.fn(), photoUrl: jest.fn(), download: jest.fn(), exportAccounting: jest.fn(),
@@ -27,6 +28,7 @@ const setValue = (element, value) => act(() => {
 const renderPage = async props => { await act(async () => { root.render(<MemoryRouter><AccountantWorkspace {...props} /></MemoryRouter>); await flush(); }); };
 const item = { id: 3, requestNumber: 'AW-2026-000003', orderReference: 'SO-41', customerName: 'Customer', city: 'Riyadh', technicianName: 'Team A', status: 'submitted', proposedTotal: 115, collectedAmount: 100 };
 beforeEach(() => {
+  mockRole = 'accountant';
   jest.clearAllMocks(); repository.listAccounting.mockResolvedValue({ items: [item], nextCursor: null });
   repository.catalog.mockResolvedValue({ catalogVersion: 4, vatRate: 0.15, items: [] });
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -70,4 +72,33 @@ test('catalog is empty until accounting enters items; it never seeds Android pri
   expect(repository.catalog).toHaveBeenCalledWith(true);
   expect(repository.saveCatalog).not.toHaveBeenCalled();
   expect(container.textContent).toContain('لا توجد بنود');
+});
+
+const decidable = { id: 3, requestNumber: 'AW-2026-000003', status: 'approved', canDecide: true, proposedTotal: 115, approvedTotal: 115, collectedAmount: 100,
+  files: [], events: [], lines: [{ id: 7, labelAr: 'بند', quantity: 1, unitAr: 'قطعة', proposedUnitPrice: 115, referenceUnitPrice: 115, priceSource: 'catalog' }] };
+const openReview = async () => {
+  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'مراجعة الطلب').click(); await flush(); });
+};
+
+test('admin under /admin/accounting is read-only: no price catalog tab, no decision or void controls, the queue and request stay readable', async () => {
+  mockRole = 'admin';
+  repository.getAccounting.mockResolvedValue(decidable);
+  await renderPage({ view: 'additional-works', readOnly: true });
+  expect(Array.from(container.querySelectorAll('button')).some(button => button.textContent === 'قائمة الأسعار')).toBe(false);
+  expect(container.textContent).toContain('AW-2026-000003');
+  await openReview();
+  expect(repository.getAccounting).toHaveBeenCalledWith(3);
+  expect(document.body.querySelector('[data-aw-decision]')).not.toBeNull();
+  expect(document.body.querySelector('select[name="decisionAction"]')).toBeNull();
+  expect(document.body.querySelector('[data-aw-price="7"]')).toBeNull();
+  expect(document.body.textContent).toContain('الإيصال المبدئي');
+});
+
+test('the accountant keeps the price catalog tab and the decision controls', async () => {
+  repository.getAccounting.mockResolvedValue(decidable);
+  await renderPage({ view: 'additional-works' });
+  expect(Array.from(container.querySelectorAll('button')).some(button => button.textContent === 'قائمة الأسعار')).toBe(true);
+  await openReview();
+  expect(document.body.querySelector('select[name="decisionAction"]')).not.toBeNull();
+  expect(document.body.querySelector('[data-aw-price="7"]')).not.toBeNull();
 });

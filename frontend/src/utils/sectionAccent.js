@@ -5,7 +5,7 @@ const REPORT_SEGMENTS = ['/operations-date', '/daily-monitoring', '/performance'
 export function sectionForPath(pathname = '') {
   const path = String(pathname || '').toLowerCase().replace(/\/+$/, '');
   if (!path) return null;
-  if (path.startsWith('/accountant') || path.includes('/additional-works')) return 'finance';
+  if (path.startsWith('/accountant') || path.startsWith('/admin/accounting') || path.startsWith('/admin/finance-settings') || path.includes('/additional-works')) return 'finance';
   if (path.includes('/whatsapp') || path.includes('/complaints')) return 'cs';
   if (REPORT_SEGMENTS.some((segment) => path.includes(segment))) return 'reports';
   if (path.includes('/projects')) return 'projects';
