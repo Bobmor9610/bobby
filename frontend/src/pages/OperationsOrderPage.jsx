@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import OperationsOrderPageView from '../components/operations/Tasks/OperationsOrderPageView';
+import AwOrderFinanceSummary from '../components/awFinance/AwOrderFinanceSummary';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
@@ -30,6 +31,9 @@ export const resolveReturnTo = (returnTo, basePath) => {
     return '';
   }
 };
+
+// The roles the additional-works order summary route allows. Other roles (customer service) never mount the chip, so they never ask /api/aw/status.
+const FINANCE_CHIP_ROLES = ['operations_manager', 'admin', 'accountant'];
 
 const loadOperationsOrder = (orderId, config) => coreRepository.operations.getOrderById(orderId, config);
 
@@ -67,6 +71,7 @@ export default function OperationsOrderPage() {
           orderId={orderId}
         />
       </section>
+      {FINANCE_CHIP_ROLES.includes(user?.role) ? <AwOrderFinanceSummary orderId={orderId} lang={lang} /> : null}
     </section>
   );
 }

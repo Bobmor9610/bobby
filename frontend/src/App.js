@@ -21,6 +21,7 @@ import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
 import AccountantWorkspace from './pages/AccountantWorkspace';
 import FinanceWorkspace from './pages/FinanceWorkspace';
 import FinanceAdminGate from './components/awFinance/FinanceAdminGate';
+import FinanceSettingsPage from './pages/FinanceSettingsPage';
 import TechnicianAdditionalWorks from './pages/TechnicianAdditionalWorks';
 import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
 import ProgramControlWorkspace from './pages/ProgramControlWorkspace';
@@ -247,6 +248,7 @@ function AppChrome() {
             <Route path="/admin/accounting/bank" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="bank" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/contractors" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="contractors" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/reports" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="reports" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/finance-settings" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceSettingsPage /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects/:projectId" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />

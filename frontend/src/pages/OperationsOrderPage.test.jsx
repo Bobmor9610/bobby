@@ -2,18 +2,23 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OperationsOrderPage, { resolveReturnTo } from './OperationsOrderPage';
+import awRepository from '../repositories/awV2Repository';
+import { resetAwStatusCache } from '../hooks/useAwStatus';
 
 jest.mock('react-router-dom', () => {
   const { TextDecoder, TextEncoder } = jest.requireActual('util');
   Object.assign(global, { TextDecoder, TextEncoder });
   return jest.requireActual('react-router');
 });
-jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, role: 'operations_manager' } }) }));
+let mockRole = 'operations_manager';
+jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, role: mockRole } }) }));
+jest.mock('../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => 'k', default: { status: jest.fn(), orderSummary: jest.fn() } }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en', isRTL: false }) }));
 jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { operations: { getOrderById: jest.fn() } } }));
 jest.mock('../components/operations/Tasks/OperationsOrderPageView', () => ({ __esModule: true, default: () => <div /> }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
+beforeEach(() => { mockRole = 'operations_manager'; resetAwStatusCache(); });
 const REPORT = '/operations-manager/operations-date?date=2026-11-29&manager=10#awaiting-reason-section';
 
 const backLink = async (state) => {
@@ -62,4 +67,74 @@ test('resolveReturnTo only accepts same-origin paths inside the workspace base p
     expect(resolveReturnTo(bad, base)).toBe('');
   }
   expect(resolveReturnTo(REPORT, '')).toBe('');
+});
+
+// Additional-works finance chip (PR 5). Production runs with the accounting flags off: the page must then look and behave as before.
+const TODAY_HTML = '<section class="page-shell operations-order-page" dir="ltr"><div class="section-heading operations-order-page-head"><div>'
+  + '<p class="eyebrow">Order details</p><h1>7</h1></div><a class="btn-light" href="/operations-manager/daily" data-discover="true">Back to tasks</a></div>'
+  + '<section class="panel operations-order-page-content"><div></div></section></section>';
+const ALL_ON = { awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, isSystemOwner: false };
+const mountOrder = async (role) => {
+  mockRole = role;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(<MemoryRouter initialEntries={['/operations-manager/orders/7']}>
+      <Routes><Route path="/operations-manager/orders/:orderId" element={<OperationsOrderPage />} /></Routes></MemoryRouter>);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
+};
+
+test('flags off: the operations manager page renders exactly as before and reads no finance data', async () => {
+  awRepository.status.mockResolvedValue({ awHttp: false, awWrites: false, financeHttp: false, financeWrites: false });
+  const { host, unmount } = await mountOrder('operations_manager');
+  expect(host.innerHTML).toBe(TODAY_HTML);
+  expect(awRepository.orderSummary).not.toHaveBeenCalled();
+  expect(awRepository.status).toHaveBeenCalledTimes(1);
+  unmount();
+});
+
+test('flags off, route absent (404 as in Production today): the same page and no finance read', async () => {
+  awRepository.status.mockRejectedValue({ response: { status: 404 } });
+  const { host, unmount } = await mountOrder('operations_manager');
+  expect(host.innerHTML).toBe(TODAY_HTML);
+  expect(awRepository.orderSummary).not.toHaveBeenCalled();
+  unmount();
+});
+
+test.each(['admin', 'accountant'])('flags off: the %s page shows no finance chip and reads no summary', async (role) => {
+  awRepository.status.mockResolvedValue({ awHttp: false, awWrites: false });
+  const { host, unmount } = await mountOrder(role);
+  expect(host.querySelector('[data-section="finance"]')).toBeNull();
+  expect(awRepository.orderSummary).not.toHaveBeenCalled();
+  unmount();
+});
+
+test.each(['operations_manager', 'admin', 'accountant'])('flags on: the %s page shows the additional-works chip', async (role) => {
+  awRepository.status.mockResolvedValue(ALL_ON);
+  awRepository.orderSummary.mockResolvedValue({ items: [{ requestNumber: 'AWR-2026-000004', status: 'ready_to_execute', buyerKind: 'individual', grossTotal: '115.00', paymentState: 'paid' }] });
+  const { host, unmount } = await mountOrder(role);
+  expect(awRepository.orderSummary).toHaveBeenCalledWith('7');
+  expect(host.querySelector('[data-section="finance"]').textContent).toContain('AWR-2026-000004');
+  unmount();
+});
+
+test('awHttp on but awWrites off: no chip and no summary read', async () => {
+  awRepository.status.mockResolvedValue({ ...ALL_ON, awWrites: false });
+  const { host, unmount } = await mountOrder('operations_manager');
+  expect(host.innerHTML).toBe(TODAY_HTML);
+  expect(awRepository.orderSummary).not.toHaveBeenCalled();
+  unmount();
+});
+
+test('customer service never mounts the chip and never calls /api/aw/status', async () => {
+  awRepository.status.mockResolvedValue(ALL_ON);
+  awRepository.orderSummary.mockResolvedValue({ items: [{ requestNumber: 'AWR-2026-000004', status: 'closed', paymentState: 'closed', grossTotal: '1.00' }] });
+  const { host, unmount } = await mountOrder('customer_service');
+  expect(awRepository.status).not.toHaveBeenCalled();
+  expect(awRepository.orderSummary).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-section="finance"]')).toBeNull();
+  unmount();
 });

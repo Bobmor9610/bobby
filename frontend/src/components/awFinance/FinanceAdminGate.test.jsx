@@ -41,3 +41,12 @@ test('every /admin/accounting route in App.js is wrapped by the gate', () => {
   expect(routes.length).toBeGreaterThanOrEqual(8);
   routes.forEach((line) => expect(line).toContain('<FinanceAdminGate>'));
 });
+
+test('/admin/finance-settings is registered once and wrapped by the gate, so flags off fall back like today', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../App.js'), 'utf8');
+  const routes = source.split('\n').filter((line) => line.includes('path="/admin/finance-settings'));
+  expect(routes).toHaveLength(1);
+  expect(routes[0]).toContain('<FinanceAdminGate><FinanceSettingsPage /></FinanceAdminGate>');
+  expect(routes[0]).toContain("allowedRoles={['admin']}");
+  expect(source).toMatch(/import FinanceSettingsPage from '\.\/pages\/FinanceSettingsPage'/);
+});
