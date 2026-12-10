@@ -27,7 +27,7 @@ beforeEach(() => {
   mockKey = 0;
   useAwStatus.mockReturnValue({ loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: true });
   finance.customers.mockResolvedValue({ items: [account], nextCursor: null });
-  finance.statement.mockResolvedValue(statement);
+  finance.statement.mockResolvedValue({ ...statement, account });
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
@@ -42,9 +42,10 @@ test('creates a company account and shows a consolidated statement with outstand
   setValue(container.querySelector('input[name="vatNumber"]'), '٣١١١١١١١١١١١١١٣');
   setValue(container.querySelector('input[name="crNumber"]'), '1010101010');
   setValue(container.querySelector('input[name="city"]'), 'الرياض');
+  setValue(container.querySelector('input[name="line"]'), 'شارع الملك');
   await act(async () => { container.querySelector('form[data-form="account"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
   expect(finance.createCustomer).toHaveBeenCalledWith(expect.objectContaining({ kind: 'company', legalName: 'شركة ب', vatStatus: 'registered',
-    vatNumber: '311111111111113', crNumber: '1010101010', address: { city: 'الرياض', line: '' }, paymentTermsDays: 30 }), 'k-1');
+    vatNumber: '311111111111113', crNumber: '1010101010', address: { city: 'الرياض', line: 'شارع الملك' }, paymentTermsDays: 30 }), 'k-1');
   await click('button[data-account="3"]');
   expect(finance.statement).toHaveBeenCalledWith(3, null);
   expect(container.textContent).toContain('200.00 ر.س');
@@ -84,17 +85,18 @@ test('edits an account with its version and refreshes the selected account', asy
   expect(container.querySelector('h3').textContent).toBe('شركة أ المحدّثة');
 });
 
-test('a version conflict reloads the account and keeps the typed values; the retry uses a new key and the new version', async () => {
+test('a version conflict reloads the account from the statement and keeps the typed values; the retry uses a new key and the new version', async () => {
   const conflict = Object.assign(new Error('x'), { response: { status: 409, data: { code: 'AW_VERSION_CONFLICT' } } });
   finance.updateCustomer.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ ...account, version: 3 });
   await render();
   await click('button[data-account="3"]');
   await click('button[data-action="edit-account"]');
   setValue(container.querySelector('input[name="legalName"]'), 'اسم جديد');
-  finance.customers.mockResolvedValue({ items: [{ ...account, version: 2 }], nextCursor: null });
+  finance.statement.mockResolvedValue({ ...statement, account: { ...account, legalName: 'اسم آخر من مستخدم', version: 2 } });
   await act(async () => { container.querySelector('form[data-form="account"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
   expect(container.querySelector('[role="alert"]')).not.toBeNull();
   expect(container.querySelector('input[name="legalName"]').value).toBe('اسم جديد');
+  expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toContain('اسم آخر من مستخدم');
   await act(async () => { container.querySelector('form[data-form="account"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
   expect(finance.updateCustomer).toHaveBeenLastCalledWith(3, 2, expect.objectContaining({ legalName: 'اسم جديد' }), 'k-2');
 });
@@ -139,4 +141,125 @@ test('adds a branch and honours the next-page cursor of the account list', async
   await click('button[data-action="add-branch"]');
   expect(finance.saveBranch).toHaveBeenCalledWith(3, { name: 'فرع جدة' }, 'k-1');
   expect(container.querySelector('[role="tab"][id="customer-branch-tab-9"]')).not.toBeNull();
+});
+
+const submit = () => act(async () => { container.querySelector('form[data-form="account"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
+
+test('clearing optional fields on edit sends null for them and merges the stored address', async () => {
+  const full = { ...account, legalNameEn: 'Co', crNumber: '1010101010', taxGroupVatNumber: '300000000000003', phone: '0500000000', address: { city: 'جدة', line: 'شارع', zip: '1' } };
+  finance.customers.mockResolvedValue({ items: [full], nextCursor: null });
+  finance.statement.mockResolvedValue({ ...statement, account: full });
+  finance.updateCustomer.mockResolvedValue(full);
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="edit-account"]');
+  for (const n of ['legalNameEn', 'crNumber', 'taxGroupVatNumber', 'phone']) setValue(container.querySelector(`input[name="${n}"]`), '');
+  setValue(container.querySelector('select[name="vatStatus"]'), 'not_registered');
+  setValue(container.querySelector('input[name="vatNumber"]'), '');
+  await submit();
+  const payload = finance.updateCustomer.mock.calls[0][2];
+  expect(payload).toEqual(expect.objectContaining({ legalNameEn: null, crNumber: null, taxGroupVatNumber: null, phone: null, vatNumber: null }));
+  expect(payload.address).toEqual({ city: 'جدة', line: 'شارع', zip: '1' });
+});
+
+test('an empty stored payment-terms value stays empty and a field that was never stored is not sent', async () => {
+  const bare = { ...account, paymentTermsDays: null, vatStatus: 'unknown', vatNumber: null };
+  finance.customers.mockResolvedValue({ items: [bare], nextCursor: null });
+  finance.statement.mockResolvedValue({ ...statement, account: bare });
+  finance.updateCustomer.mockResolvedValue(bare);
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="edit-account"]');
+  expect(container.querySelector('input[name="paymentTermsDays"]').value).toBe('');
+  await submit();
+  const payload = finance.updateCustomer.mock.calls[0][2];
+  expect(payload.paymentTermsDays).toBeUndefined();
+  expect(payload.vatNumber).toBeUndefined();
+});
+
+test('field validation mirrors the table checks, with a message per field', async () => {
+  await render();
+  await click('button[data-action="new-account"]');
+  const save = () => container.querySelector('button[data-action="save-account"]');
+  setValue(container.querySelector('input[name="legalName"]'), 'ب');
+  expect(container.textContent).toContain('حرفان على الأقل');
+  setValue(container.querySelector('input[name="legalName"]'), 'شركة ب');
+  setValue(container.querySelector('input[name="city"]'), 'الرياض');
+  setValue(container.querySelector('input[name="line"]'), 'شارع');
+  expect(save().disabled).toBe(false);
+  setValue(container.querySelector('select[name="vatStatus"]'), 'registered');
+  expect(container.textContent).toContain('يحتاج رقمًا ضريبيًا');
+  expect(save().disabled).toBe(true);
+  setValue(container.querySelector('input[name="vatNumber"]'), '411111111111114');
+  expect(container.textContent).toContain('يبدأ وينتهي بالرقم 3');
+  setValue(container.querySelector('input[name="vatNumber"]'), '311111111111113');
+  expect(save().disabled).toBe(false);
+  setValue(container.querySelector('input[name="crNumber"]'), '12345');
+  expect(container.textContent).toContain('السجل التجاري 10 أرقام');
+  expect(save().disabled).toBe(true);
+  setValue(container.querySelector('input[name="crNumber"]'), '');
+  setValue(container.querySelector('input[name="taxGroupVatNumber"]'), '123');
+  expect(save().disabled).toBe(true);
+  setValue(container.querySelector('input[name="taxGroupVatNumber"]'), '');
+  setValue(container.querySelector('input[name="city"]'), '');
+  expect(save().disabled).toBe(true);
+});
+
+test('after a retryable failure on create, Cancel is disabled and the same key is resent', async () => {
+  const down = Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
+  finance.createCustomer.mockRejectedValueOnce(down).mockResolvedValueOnce({ id: 4 });
+  await render();
+  await click('button[data-action="new-account"]');
+  setValue(container.querySelector('input[name="legalName"]'), 'شركة ب');
+  setValue(container.querySelector('input[name="city"]'), 'الرياض');
+  setValue(container.querySelector('input[name="line"]'), 'شارع');
+  await submit();
+  const cancel = [...container.querySelectorAll('form[data-form="account"] button[type="button"]')].find((b) => b.textContent === 'إلغاء');
+  expect(cancel.disabled).toBe(true);
+  expect(container.querySelector('button[data-action="new-account"]').disabled).toBe(true);
+  await submit();
+  expect(finance.createCustomer).toHaveBeenNthCalledWith(2, finance.createCustomer.mock.calls[0][0], 'k-1');
+  expect(container.querySelector('form[data-form="account"]')).toBeNull();
+});
+
+test('selecting another account closes the edit form', async () => {
+  finance.customers.mockResolvedValue({ items: [account, { ...account, id: 5, legalName: 'شركة ج' }], nextCursor: null });
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="edit-account"]');
+  expect(container.querySelector('form[data-form="account"]')).not.toBeNull();
+  await click('button[data-account="5"]');
+  expect(container.querySelector('form[data-form="account"]')).toBeNull();
+});
+
+test('Back after a retryable refund failure resends the same key; Confirm is disabled once the reload lowers the available amount', async () => {
+  const down = Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
+  const conflict = Object.assign(new Error('x'), { response: { status: 409, data: { code: 'FIN_REFUND_EXCEEDS_AVAILABLE' } } });
+  finance.creditRefund.mockRejectedValueOnce(down).mockRejectedValueOnce(conflict);
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(container.querySelector('input[name="refundAmount"]'), '120.50');
+  setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  await click('button[data-action="credit-refund-back"]');
+  await click('button[data-action="credit-refund-review"]');
+  finance.statement.mockResolvedValue({ ...statement, account, credits: [{ ...statement.credits[0], available: '50.00' }] });
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(finance.creditRefund).toHaveBeenCalledTimes(2);
+  expect(finance.creditRefund.mock.calls[1][1]).toBe(finance.creditRefund.mock.calls[0][1]);
+  expect(container.querySelector('button[data-action="credit-refund-confirm"]').disabled).toBe(true);
+});
+
+test('download button is disabled while the download runs; readOnly view has no action column', async () => {
+  let done;
+  finance.downloadReport.mockReturnValue(new Promise((r) => { done = r; }));
+  await render({ readOnly: true });
+  await click('button[data-account="3"]');
+  expect(container.textContent).not.toContain('إجراء');
+  await click('button[data-action="download-statement"]');
+  expect(container.querySelector('button[data-action="download-statement"]').disabled).toBe(true);
+  await act(async () => { done(); await flush(); });
+  expect(container.querySelector('button[data-action="download-statement"]').disabled).toBe(false);
 });

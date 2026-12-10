@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar, isMoneyText, normalizeDecimalInput, normalizeMoneyInput, toHalalas } from '../../utils/awMoneyText';
-import { awV2Message } from '../../utils/awV2';
+import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 
 const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
@@ -24,20 +24,46 @@ function formFromAccount(a) {
   return { ...EMPTY, id: a.id, version: a.version, kind: a.kind || 'company', legalName: a.legalName || '', legalNameEn: a.legalNameEn || '',
     vatStatus: a.vatStatus || 'unknown', vatNumber: a.vatNumber || '', crNumber: a.crNumber || '', taxGroupVatNumber: a.taxGroupVatNumber || '',
     city: a.address?.city || '', line: a.address?.line || '', phone: a.phone || '', invoiceChannel: a.invoiceChannel || 'email',
-    invoiceRecipient: a.invoiceRecipient || '', paymentTermsDays: String(a.paymentTermsDays ?? ''), status: a.status || 'active' };
+    invoiceRecipient: a.invoiceRecipient || '', paymentTermsDays: a.paymentTermsDays == null ? '' : String(a.paymentTermsDays), status: a.status || 'active',
+    stored: a };
 }
 
+// Create omits empty optional fields. Edit sends null for a field that had a stored value and is now empty (SQL: a present key replaces,
+// an absent key keeps), and replaces the whole address object, so the stored keys are merged first.
 function accountPayload(form) {
-  const optional = (key, value) => (value ? { [key]: value } : {});
+  const edit = Boolean(form.id);
+  const stored = form.stored || {};
+  const field = (key, value, storedValue) => {
+    if (value) return { [key]: value };
+    return edit && storedValue ? { [key]: null } : {};
+  };
+  const terms = normalizeDecimalInput(form.paymentTermsDays);
   return { kind: form.kind, legalName: form.legalName.trim(), vatStatus: form.vatStatus,
-    address: { city: form.city.trim(), line: form.line.trim() },
-    ...optional('legalNameEn', form.legalNameEn.trim()), ...optional('vatNumber', normalizeDecimalInput(form.vatNumber)),
-    ...optional('crNumber', normalizeDecimalInput(form.crNumber)), ...optional('taxGroupVatNumber', normalizeDecimalInput(form.taxGroupVatNumber)),
-    ...optional('phone', form.phone.trim()), invoiceChannel: form.invoiceChannel, invoiceRecipient: form.invoiceRecipient.trim(),
-    paymentTermsDays: Number(normalizeDecimalInput(form.paymentTermsDays)), status: form.status };
+    address: { ...(edit ? stored.address || {} : {}), city: form.city.trim(), line: form.line.trim() },
+    ...field('legalNameEn', form.legalNameEn.trim(), stored.legalNameEn), ...field('vatNumber', normalizeDecimalInput(form.vatNumber), stored.vatNumber),
+    ...field('crNumber', normalizeDecimalInput(form.crNumber), stored.crNumber), ...field('taxGroupVatNumber', normalizeDecimalInput(form.taxGroupVatNumber), stored.taxGroupVatNumber),
+    ...field('phone', form.phone.trim(), stored.phone), invoiceChannel: form.invoiceChannel, invoiceRecipient: form.invoiceRecipient.trim(),
+    ...(terms ? { paymentTermsDays: Number(terms) } : (edit && stored.paymentTermsDays != null ? { paymentTermsDays: null } : {})), status: form.status };
 }
 
-const termsValid = (text) => /^\d{1,3}$/.test(normalizeDecimalInput(text)) && Number(normalizeDecimalInput(text)) <= 365;
+// Mirrors the customer_accounts table checks; the server answers every one of them with the same generic text.
+function accountErrors(form, ar) {
+  const e = {};
+  const msg = (a, en) => (ar ? a : en);
+  const vat = normalizeDecimalInput(form.vatNumber);
+  const group = normalizeDecimalInput(form.taxGroupVatNumber);
+  const cr = normalizeDecimalInput(form.crNumber);
+  const terms = normalizeDecimalInput(form.paymentTermsDays);
+  if (form.legalName.trim().length < 2) e.legalName = msg('الاسم النظامي حرفان على الأقل.', 'The legal name needs at least 2 characters.');
+  if (vat && !/^3\d{13}3$/.test(vat)) e.vatNumber = msg('الرقم الضريبي 15 رقمًا يبدأ وينتهي بالرقم 3.', 'The VAT number is 15 digits starting and ending with 3.');
+  else if (form.vatStatus === 'registered' && !vat) e.vatNumber = msg('الحساب المسجّل ضريبيًا يحتاج رقمًا ضريبيًا.', 'A VAT-registered account needs a VAT number.');
+  if (cr && !/^\d{10}$/.test(cr)) e.crNumber = msg('السجل التجاري 10 أرقام.', 'The commercial registration is 10 digits.');
+  if (group && !/^3\d{13}3$/.test(group)) e.taxGroupVatNumber = msg('رقم المجموعة الضريبية 15 رقمًا يبدأ وينتهي بالرقم 3.', 'The VAT group number is 15 digits starting and ending with 3.');
+  if (form.kind === 'company' && !form.city.trim()) e.city = msg('المدينة مطلوبة للشركات.', 'The city is required for companies.');
+  if (form.kind === 'company' && !form.line.trim()) e.line = msg('العنوان مطلوب للشركات.', 'The address is required for companies.');
+  if (terms && !(/^\d{1,3}$/.test(terms) && Number(terms) <= 365)) e.paymentTermsDays = msg('أيام السداد من 0 إلى 365.', 'Payment terms are 0 to 365 days.');
+  return e;
+}
 
 // One refund action per credit with an available balance: typed amount, reason, then an explicit confirm step.
 function CreditRefund({ credit, lang, canWrite, guard, setMessage, onDone }) {
@@ -66,17 +92,17 @@ function CreditRefund({ credit, lang, canWrite, guard, setMessage, onDone }) {
     {confirming
       ? <>
         <p role="status">{ar ? 'تأكيد رد' : 'Confirm refund of'} <span className="aw2-amount">{formatSar(normalized, lang)}</span> ({credit.reference})</p>
-        <button type="button" className="btn-primary" data-action="credit-refund-confirm" disabled={!canWrite || cmd.busy} onClick={send}>{ar ? 'تأكيد الرد' : 'Confirm refund'}</button>
-        <button type="button" className="btn-light" disabled={cmd.busy} onClick={() => { cmd.touch(); setConfirming(false); }}>{ar ? 'رجوع' : 'Back'}</button>
+        <button type="button" className="btn-primary" data-action="credit-refund-confirm" disabled={!canWrite || !valid || cmd.busy} onClick={send}>{ar ? 'تأكيد الرد' : 'Confirm refund'}</button>
+        <button type="button" className="btn-light" data-action="credit-refund-back" disabled={cmd.busy} onClick={() => setConfirming(false)}>{ar ? 'رجوع' : 'Back'}</button>
       </>
       : <>
         <button type="button" className="btn-primary" data-action="credit-refund-review" disabled={!canWrite || !valid} onClick={() => setConfirming(true)}>{ar ? 'مراجعة الرد' : 'Review refund'}</button>
-        <button type="button" className="btn-light" onClick={() => { cmd.touch(); setOpen(false); }}>{ar ? 'إلغاء' : 'Cancel'}</button>
+        <button type="button" className="btn-light" onClick={() => setOpen(false)}>{ar ? 'إلغاء' : 'Cancel'}</button>
       </>}
   </div>;
 }
 
-function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onDownload }) {
+function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onDownload, downloading }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
   return <div>
@@ -99,8 +125,12 @@ function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onR
       <dt>{t('مستحق', 'Outstanding')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.outstanding, lang)}</dd>
       <dt>{t('رصيد دائن غير مخصص', 'Unallocated credit')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.unallocated, lang)}</dd>
     </dl>
-    <button type="button" className="btn-light" data-action="download-statement" onClick={onDownload}>{t('تنزيل Excel', 'Download Excel')}</button>
+    <button type="button" className="btn-light" data-action="download-statement" disabled={downloading} onClick={onDownload}>{t('تنزيل Excel', 'Download Excel')}</button>
   </div>;
+}
+
+function FieldError({ id, text }) {
+  return text ? <span id={id} className="form-error" role="alert">{text}</span> : null;
 }
 
 export default function CustomerAccounts({ lang, readOnly }) {
@@ -118,6 +148,9 @@ export default function CustomerAccounts({ lang, readOnly }) {
   const [statementTick, setStatementTick] = useState(0);
   const [branchName, setBranchName] = useState('');
   const [message, setMessage] = useState('');
+  const [pendingRetry, setPendingRetry] = useState(false);
+  const [touched, setTouched] = useState({});
+  const [downloading, setDownloading] = useState(false);
   const guard = useRef(false);
   const seq = useRef(0);
   const qRef = useRef('');
@@ -134,33 +167,34 @@ export default function CustomerAccounts({ lang, readOnly }) {
   useEffect(() => { fetchAccounts('', null); }, [fetchAccounts]);
 
   const search = () => { qRef.current = q; fetchAccounts(q, null); };
-  // Re-read the selected account (found again by its own name). An open form keeps its typed values; only its version moves on.
-  const refreshSelected = useCallback(async (id, nameHint) => {
-    try {
-      const d = await finance.customers(nameHint || '', null);
-      const fresh = (d?.items || []).find((a) => a.id === id);
-      if (fresh) {
-        setSelected(fresh);
-        setForm((f) => (f && f.id === id ? { ...f, version: fresh.version } : f));
-      }
-    } catch (e) { setMessage(awV2Message(e, lang)); }
-  }, [lang]);
-
+  // The statement answer carries the whole account (version and branches). After a conflict, the selected account and an open form's
+  // version and stored values come from it; the typed values stay.
+  const syncForm = useRef(false);
   useEffect(() => {
     if (selectedId === null) return undefined;
     let live = true;
-    finance.statement(selectedId, branchId).then((d) => { if (live) setStatement(d); }).catch((e) => { if (live) setMessage(awV2Message(e, lang)); });
+    finance.statement(selectedId, branchId).then((d) => {
+      if (!live) return;
+      setStatement(d);
+      const fresh = d?.account;
+      if (fresh && fresh.id === selectedId) {
+        setSelected(fresh);
+        if (syncForm.current) setForm((f) => (f && f.id === fresh.id ? { ...f, version: fresh.version, stored: fresh } : f));
+      }
+      syncForm.current = false;
+    }).catch((e) => { if (live) setMessage(awV2Message(e, lang)); });
     return () => { live = false; };
   }, [selectedId, branchId, lang, statementTick]);
 
   const reloadStatement = useCallback(() => setStatementTick((n) => n + 1), []);
   const reloadAccounts = useCallback(() => {
     fetchAccounts(qRef.current, null);
-    if (selected) refreshSelected(selected.id, selected.legalName);
-  }, [fetchAccounts, refreshSelected, selected]);
+    if (selectedId !== null) { syncForm.current = true; setStatementTick((n) => n + 1); }
+  }, [fetchAccounts, selectedId]);
 
   const accountCmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: reloadAccounts, onCurrent: reloadAccounts,
     onApplied: (saved) => {
+      setPendingRetry(false);
       setForm(null);
       fetchAccounts(qRef.current, null);
       if (saved?.id && saved.legalName && saved.id === selectedId) setSelected(saved);
@@ -176,23 +210,38 @@ export default function CustomerAccounts({ lang, readOnly }) {
       fetchAccounts(qRef.current, null);
     } });
 
-  const set = (key) => (e) => { accountCmd.touch(); setForm((f) => ({ ...f, [key]: e.target.value })); };
-  const formValid = Boolean(form) && form.legalName.trim().length > 0 && termsValid(form.paymentTermsDays);
+  const set = (key) => (e) => {
+    accountCmd.touch(); setPendingRetry(false);
+    setTouched((x) => ({ ...x, [key]: true, ...(key === 'vatStatus' ? { vatNumber: true } : {}) }));
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+  };
+  const errors = form ? accountErrors(form, ar) : {};
+  const formValid = Boolean(form) && Object.keys(errors).length === 0;
   const save = (event) => {
     event.preventDefault();
     if (!canWrite || !formValid) return;
     const snapshot = form;
-    accountCmd.run(() => ({ id: snapshot.id, version: snapshot.version, payload: accountPayload(snapshot) }),
-      (body, key) => (body.id ? finance.updateCustomer(body.id, body.version, body.payload, key) : finance.createCustomer(body.payload, key)));
+    accountCmd.run(() => ({ id: snapshot.id, version: snapshot.version, payload: accountPayload(snapshot) }), async (body, key) => {
+      try {
+        return await (body.id ? finance.updateCustomer(body.id, body.version, body.payload, key) : finance.createCustomer(body.payload, key));
+      } catch (e) { setPendingRetry(awV2ErrorKind(e) === 'retry'); throw e; }
+    });
   };
   const addBranch = () => {
     if (!canWrite || !selected || !branchName.trim()) return;
     const accountId = selected.id;
     branchCmd.run(() => ({ accountId, name: branchName.trim() }), (body, key) => finance.saveBranch(body.accountId, { name: body.name }, key));
   };
-  const choose = (a) => { setSelected(a); setBranchId(null); setStatement(null); setMessage(''); };
+  const choose = (a) => {
+    setSelected(a); setBranchId(null); setStatement(null); setMessage('');
+    branchCmd.reset(); setBranchName('');
+    if (!pendingRetry) setForm(null);
+  };
   const chooseBranch = (id) => { setBranchId(id); setStatement(null); };
-  const download = () => finance.downloadReport('customer-statement', { accountId: selected.id, branchId }).catch((e) => setMessage(awV2Message(e, lang)));
+  const download = () => {
+    setDownloading(true);
+    return finance.downloadReport('customer-statement', { accountId: selected.id, branchId }).catch((e) => setMessage(awV2Message(e, lang))).finally(() => setDownloading(false));
+  };
   const tabId = (id) => `customer-branch-tab-${id ?? 'all'}`;
 
   return <div className="finance-grid" dir={ar ? 'rtl' : 'ltr'}>
@@ -200,7 +249,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
       <label>{t('بحث بالاسم أو الرقم الضريبي أو السجل', 'Search by name, VAT number or CR')}
         <input name="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
       <button type="button" className="btn-light" data-action="search" onClick={search}>{t('بحث', 'Search')}</button>
-      {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite} onClick={() => { accountCmd.reset(); setMessage(''); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
+      {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); setTouched({}); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
       {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
       {accounts.length === 0 ? <p className="aw2-hint">{t('لا توجد حسابات.', 'No accounts.')}</p> : null}
       <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
@@ -210,25 +259,25 @@ export default function CustomerAccounts({ lang, readOnly }) {
     {form && !readOnly ? <form className="panel" data-form="account" onSubmit={save}>
       <h3>{form.id ? t('تعديل الحساب', 'Edit account') : t('حساب جديد', 'New account')}</h3>
       <label>{t('النوع', 'Kind')}<select name="kind" value={form.kind} onChange={set('kind')} disabled={Boolean(form.id)}>{options(KINDS, ar)}</select></label>
-      <label>{t('الاسم النظامي', 'Legal name')}<input name="legalName" value={form.legalName} onChange={set('legalName')} /></label>
+      <label>{t('الاسم النظامي', 'Legal name')}<input aria-invalid={Boolean(touched.legalName && errors.legalName)} aria-describedby="err-legalName" name="legalName" value={form.legalName} onChange={set('legalName')} /></label><FieldError id="err-legalName" text={touched.legalName ? errors.legalName : ''} />
       <label>{t('الاسم بالإنجليزية', 'English name')}<input name="legalNameEn" dir="ltr" value={form.legalNameEn} onChange={set('legalNameEn')} /></label>
       <label>{t('التسجيل الضريبي', 'VAT status')}<select name="vatStatus" value={form.vatStatus} onChange={set('vatStatus')}>{options(VAT_STATUSES, ar)}</select></label>
-      <label>{t('الرقم الضريبي', 'VAT number')}<input name="vatNumber" inputMode="numeric" dir="ltr" value={form.vatNumber} onChange={set('vatNumber')} /></label>
-      <label>{t('السجل التجاري', 'Commercial registration')}<input name="crNumber" inputMode="numeric" dir="ltr" value={form.crNumber} onChange={set('crNumber')} /></label>
-      <label>{t('رقم المجموعة الضريبية', 'VAT group number')}<input name="taxGroupVatNumber" inputMode="numeric" dir="ltr" value={form.taxGroupVatNumber} onChange={set('taxGroupVatNumber')} /></label>
-      <label>{t('المدينة', 'City')}<input name="city" value={form.city} onChange={set('city')} /></label>
-      <label>{t('العنوان', 'Address')}<input name="line" value={form.line} onChange={set('line')} /></label>
+      <label>{t('الرقم الضريبي', 'VAT number')}<input aria-invalid={Boolean(touched.vatNumber && errors.vatNumber)} aria-describedby="err-vatNumber" name="vatNumber" inputMode="numeric" dir="ltr" value={form.vatNumber} onChange={set('vatNumber')} /></label><FieldError id="err-vatNumber" text={touched.vatNumber ? errors.vatNumber : ''} />
+      <label>{t('السجل التجاري', 'Commercial registration')}<input aria-invalid={Boolean(touched.crNumber && errors.crNumber)} aria-describedby="err-crNumber" name="crNumber" inputMode="numeric" dir="ltr" value={form.crNumber} onChange={set('crNumber')} /></label><FieldError id="err-crNumber" text={touched.crNumber ? errors.crNumber : ''} />
+      <label>{t('رقم المجموعة الضريبية', 'VAT group number')}<input aria-invalid={Boolean(touched.taxGroupVatNumber && errors.taxGroupVatNumber)} aria-describedby="err-taxGroupVatNumber" name="taxGroupVatNumber" inputMode="numeric" dir="ltr" value={form.taxGroupVatNumber} onChange={set('taxGroupVatNumber')} /></label><FieldError id="err-taxGroupVatNumber" text={touched.taxGroupVatNumber ? errors.taxGroupVatNumber : ''} />
+      <label>{t('المدينة', 'City')}<input aria-invalid={Boolean(touched.city && errors.city)} aria-describedby="err-city" name="city" value={form.city} onChange={set('city')} /></label><FieldError id="err-city" text={touched.city ? errors.city : ''} />
+      <label>{t('العنوان', 'Address')}<input aria-invalid={Boolean(touched.line && errors.line)} aria-describedby="err-line" name="line" value={form.line} onChange={set('line')} /></label><FieldError id="err-line" text={touched.line ? errors.line : ''} />
       <label>{t('الجوال', 'Phone')}<input name="phone" inputMode="tel" dir="ltr" value={form.phone} onChange={set('phone')} /></label>
       <label>{t('قناة استلام الفواتير', 'Invoice channel')}<select name="invoiceChannel" value={form.invoiceChannel} onChange={set('invoiceChannel')}>{options(CHANNELS, ar)}</select></label>
       <label>{t('جهة الاستلام', 'Recipient')}<input name="invoiceRecipient" dir="ltr" value={form.invoiceRecipient} onChange={set('invoiceRecipient')} /></label>
-      <label>{t('أيام السداد (0 إلى 365)', 'Payment terms (days, 0 to 365)')}<input name="paymentTermsDays" inputMode="numeric" value={form.paymentTermsDays} onChange={set('paymentTermsDays')} /></label>
+      <label>{t('أيام السداد (0 إلى 365)', 'Payment terms (days, 0 to 365)')}<input aria-invalid={Boolean(touched.paymentTermsDays && errors.paymentTermsDays)} aria-describedby="err-paymentTermsDays" name="paymentTermsDays" inputMode="numeric" value={form.paymentTermsDays} onChange={set('paymentTermsDays')} /></label><FieldError id="err-paymentTermsDays" text={touched.paymentTermsDays ? errors.paymentTermsDays : ''} />
       <label>{t('الحالة', 'Status')}<select name="status" value={form.status} onChange={set('status')}>{options(STATUSES, ar)}</select></label>
       <button className="btn-primary" type="submit" data-action="save-account" disabled={!canWrite || !formValid || accountCmd.busy}>{t('حفظ', 'Save')}</button>
-      <button className="btn-light" type="button" onClick={() => { accountCmd.reset(); setForm(null); }}>{t('إلغاء', 'Cancel')}</button>
+      <button className="btn-light" type="button" disabled={pendingRetry} onClick={() => setForm(null)}>{t('إلغاء', 'Cancel')}</button>
     </form> : null}
     {selected ? <article className="panel"><h3>{selected.legalName}</h3>
       <p className="aw2-hint">{pickText(KINDS, selected.kind, ar)} · {t('التسجيل الضريبي', 'VAT')}: {pickText(VAT_STATUSES, selected.vatStatus, ar)} · {t('القناة', 'Channel')}: {pickText(CHANNELS, selected.invoiceChannel, ar)} · {pickText(STATUSES, selected.status, ar)}</p>
-      {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite} onClick={() => { accountCmd.reset(); setMessage(''); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
+      {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
       <div className="finance-tabs" role="tablist" aria-label={t('الفروع', 'Branches')}>
         <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>
         {(selected.branches || []).map((b) => <button key={b.id} type="button" role="tab" id={tabId(b.id)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === b.id} onClick={() => chooseBranch(b.id)}>{b.name}</button>)}
@@ -237,7 +286,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
         <label>{t('اسم فرع جديد', 'New branch name')}<input name="branchName" value={branchName} onChange={(e) => { branchCmd.touch(); setBranchName(e.target.value); }} /></label>
         <button type="button" className="btn-light" data-action="add-branch" disabled={!canWrite || !branchName.trim() || branchCmd.busy} onClick={addBranch}>{t('إضافة فرع', 'Add branch')}</button></p> : null}
       <div role="tabpanel" id="customer-statement-panel" aria-labelledby={tabId(branchId)}>
-        {statement ? <Statement statement={statement} lang={lang} readOnly={readOnly} canWrite={canWrite} guard={guard} setMessage={setMessage} onRefundDone={reloadStatement} onDownload={download} />
+        {statement ? <Statement statement={statement} lang={lang} readOnly={readOnly} canWrite={canWrite} guard={guard} setMessage={setMessage} onRefundDone={reloadStatement} onDownload={download} downloading={downloading} />
           : <p role="status">{t('جارٍ تحميل الكشف...', 'Loading statement...')}</p>}
       </div>
     </article> : null}
