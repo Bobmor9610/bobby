@@ -271,3 +271,22 @@ test('payable and refund words in the request file are the shared settlement wor
   expect(container.textContent).toContain('معتمد بانتظار التنفيذ');
   expect(container.textContent).toContain('ضمن دفعة صرف');
 });
+
+const amounts = () => [...container.querySelectorAll('.aw2-amount')].map((el) => el.textContent);
+test('panel amounts go through formatSar: requested discount, the exact transfer amount and the credit-note amount', async () => {
+  repository.getAccounting.mockResolvedValue({ ...pending, lines: [{ ...pending.lines[0], discountRequested: undefined }] });
+  await render({ readOnly: false });
+  expect(container.querySelector('fieldset legend').textContent).toContain('خصم —');
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  repository.getAccounting.mockResolvedValue({ ...pending, status: 'awaiting_payment' });
+  await render({ readOnly: false });
+  expect(amounts()).toContain('115.00 ر.س');
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  repository.getAccounting.mockResolvedValue({ ...approvedIndividual,
+    externalInvoices: [{ id: 3, kind: 'invoice', number: 'INV-1', grossAmount: '115.00', due: '0.00' }],
+    refunds: [{ id: 8, scope: 'partial', amount: '42.55', payer: 'contractor', status: 'executed', proofFileId: 4 }] });
+  await render({ readOnly: false });
+  expect(amounts()).toContain('42.55 ر.س');
+});

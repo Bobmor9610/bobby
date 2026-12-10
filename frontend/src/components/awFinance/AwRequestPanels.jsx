@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import repository from '../../repositories/awV2Repository';
 import financeRepository from '../../repositories/financeRepository';
 import {
-  fromHalalas, isMoneyText, isQuantityText, normalizeDecimalInput, normalizeMoneyInput, sumMoneyText, toHalalas, toHundredths,
+  formatSar, fromHalalas, isMoneyText, isQuantityText, normalizeDecimalInput, normalizeMoneyInput, sumMoneyText, toHalalas, toHundredths,
 } from '../../utils/awMoneyText';
 import { AW_WRITES_OFF_TEXT, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
@@ -45,7 +45,7 @@ export function EvidenceLink({ fileId, lang, label }) {
 }
 
 export function PricingPanel({ ctx }) {
-  const { r, ar, canAw, busy } = ctx;
+  const { r, ar, lang, canAw, busy } = ctx;
   const cmd = usePanel(ctx);
   const [decisions, setDecisions] = useState({});
   const [prices, setPrices] = useState({});
@@ -63,7 +63,7 @@ export function PricingPanel({ ctx }) {
       ? <label key={l.id}>{l.labelAr} — {ar ? 'سعر الوحدة قبل الضريبة (ر.س)' : 'Unit price excl. VAT (SAR)'}
         <input name={`price-${l.id}`} inputMode="decimal" placeholder="0.00" value={prices[l.id] || ''}
           onChange={(e) => { cmd.touch(); setPrices((p) => ({ ...p, [l.id]: e.target.value })); }} /></label>
-      : <fieldset key={l.id}><legend>{l.labelAr}: {ar ? 'خصم' : 'discount'} {l.discountRequested} {ar ? 'ر.س' : 'SAR'} — {l.discountReason}</legend>
+      : <fieldset key={l.id}><legend>{l.labelAr}: {ar ? 'خصم' : 'discount'} <span className="aw2-amount">{formatSar(l.discountRequested, lang)}</span> — {l.discountReason}</legend>
         {['approve', 'reject'].map((v) => <label key={v}><input type="radio" name={`discount-${l.id}`} value={v} checked={decisions[l.id] === v}
           onChange={() => { cmd.touch(); setDecisions((d) => ({ ...d, [l.id]: v })); }} />
           {v === 'approve' ? (ar ? 'موافقة' : 'Approve') : (ar ? 'رفض' : 'Reject')}</label>)}</fieldset>))}
@@ -163,7 +163,7 @@ export function DirectTransferPanel({ ctx }) {
   const submit = () => cmd.run(() => ({ expectedVersion: r.version, bankTransactionId: Number(bankId),
     receivedAt: new Date(`${receivedDate}T${receivedTime}:00+03:00`).toISOString() }), (body, key) => repository.directTransfer(r.id, body, key));
   return <Panel title={ar ? 'تحويل مباشر من العميل' : 'Direct transfer from the customer'} ctx={ctx} writable={canAw}>
-    <p>{ar ? `المطلوب تحويل بمبلغ ${r.grossTotal} ر.س بالضبط.` : `Looking for a transfer of exactly ${r.grossTotal} SAR.`}</p>
+    <p>{ar ? 'المطلوب تحويل بمبلغ' : 'Looking for a transfer of exactly'} <span className="aw2-amount">{formatSar(r.grossTotal, lang)}</span>{ar ? ' بالضبط.' : '.'}</p>
     <label>{ar ? 'حركة بنكية واردة' : 'Incoming bank line'}<select value={bankId} onChange={pick}>
       <option value="">—</option>{lines.map((t) => <option key={t.id} value={t.id}>{t.bankReference} · {t.valueDate} · {t.amount} {ar ? 'ر.س' : 'SAR'}</option>)}</select></label>
     {!lines.length && !loadError ? <p role="status">{ar ? 'لا توجد حركة واردة مفتوحة بهذا المبلغ في الصفحات المحمّلة.' : 'No open incoming line with this amount in the loaded pages.'}</p> : null}
@@ -232,14 +232,14 @@ export function InvoicePanel({ ctx }) {
 }
 
 function CreditNoteRow({ ctx, item, invoiceId }) {
-  const { r, ar, canAw, busy } = ctx;
+  const { r, ar, lang, canAw, busy } = ctx;
   const cmd = usePanel(ctx);
   const [number, setNumber] = useState('');
   const [issueDate, setIssueDate] = useState(todayRiyadh());
   const submit = () => cmd.run(() => ({ kind: 'credit_note', number: number.trim(), issueDate, grossAmount: item.amount, originalInvoiceId: invoiceId,
     ...(item.refundId ? { refundId: item.refundId } : { correctionId: item.correctionId }) }), (body, key) => repository.externalInvoice(r.id, body, key));
   return <div>
-    <label>{item.refundId ? (ar ? 'إشعار دائن لرد' : 'Credit note for refund') : (ar ? 'إشعار دائن لتصحيح كمية' : 'Credit note for correction')} {item.amount} {ar ? 'ر.س' : 'SAR'}
+    <label>{item.refundId ? (ar ? 'إشعار دائن لرد' : 'Credit note for refund') : (ar ? 'إشعار دائن لتصحيح كمية' : 'Credit note for correction')} <span className="aw2-amount">{formatSar(item.amount, lang)}</span>
       <input value={number} maxLength={60} onChange={(e) => { cmd.touch(); setNumber(e.target.value); }} /></label>
     <label>{ar ? 'تاريخه' : 'Date'}<input type="date" max={todayRiyadh()} value={issueDate} onChange={(e) => { cmd.touch(); setIssueDate(e.target.value); }} /></label>
     <button type="button" className="btn-light" data-action="credit-note" disabled={busy || !canAw || !number.trim() || !issueDate} onClick={submit}>{ar ? 'تسجيل' : 'Record'}</button>
