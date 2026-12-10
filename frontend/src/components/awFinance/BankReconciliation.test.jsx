@@ -371,3 +371,66 @@ test('a line opened from a later page stays open through the page-1 reload after
   expect(finance.creditRefund.mock.calls.map((c) => c[1])).toEqual(['k-1', 'k-1']);
   expect(finance.creditRefund.mock.calls[1][0].sourceId).toBe(2);
 });
+
+const openLaterLine = async (fetchById) => {
+  const later = { ...receipt, id: 2, bankReference: 'CO-T2' };
+  finance.bankList.mockImplementation((params) => {
+    if (params.limit === 1) return fetchById(params);
+    return Promise.resolve(params.cursor ? { items: [later], nextCursor: null } : { items: [receipt], nextCursor: 3 });
+  });
+  finance.creditRefund.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 1 });
+  finance.bankCreate.mockResolvedValue({ id: 9 });
+  await render();
+  await click('button[data-action="more-lines"]');
+  await click('button[data-bank="2"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(q('input[name="refundAmount"]'), '45');
+  setValue(q('input[name="refundReason"]'), 'تحويل مكرر');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  await click('button[data-action="credit-refund-back"]');
+  setValue(q('input[name="refundAmount"]'), '40'); // a real edit: the refund lock clears
+  expect(q('button[data-action="close-line"]').disabled).toBe(false);
+  setValue(q('input[name="amount"]'), '10');
+  setValue(q('input[name="bankReference"]'), 'NEW 1');
+  await submit();
+};
+
+test('a line from a later page stays open after the lock clears and a page-1 reload; its row is fetched by id for a fresh balance', async () => {
+  await openLaterLine(() => Promise.resolve({ items: [{ ...receipt, id: 2, bankReference: 'CO-T2', available: '300.00' }], nextCursor: null }));
+  expect(finance.bankList).toHaveBeenCalledWith({ open: '1', cursor: 3, limit: 1 });
+  expect(q('[data-panel="line"]').textContent).toContain('CO-T2');
+  expect(q('[data-panel="allocation"]').textContent).toContain('300.00 ر.س');
+  expect(q('[data-hint="stale-line"]')).toBeNull();
+});
+
+test('when the line cannot be fetched by id, the last copy stays open with a stale-balance note', async () => {
+  await openLaterLine(() => Promise.reject(new Error('x')));
+  expect(q('[data-panel="line"]').textContent).toContain('CO-T2');
+  expect(q('[data-hint="stale-line"]').textContent).toContain('قد لا يكون الرصيد محدّثًا');
+});
+
+test('a failed record submit moves focus to the first invalid field in form order', async () => {
+  await render();
+  setValue(q('input[name="amount"]'), '');
+  setValue(q('input[name="bankReference"]'), 'REF 1');
+  await submit();
+  expect(document.activeElement).toBe(q('input[name="amount"]'));
+  setValue(q('input[name="amount"]'), '10');
+  setValue(q('input[name="valueDate"]'), '2999-01-01');
+  setValue(q('input[name="bankReference"]'), '-');
+  await submit();
+  expect(document.activeElement).toBe(q('input[name="valueDate"]'));
+});
+
+test('a retryable failure on the record form does not lock Close or line selection', async () => {
+  finance.bankCreate.mockRejectedValueOnce(unavailable());
+  await render();
+  await click('button[data-bank="3"]');
+  setValue(q('input[name="amount"]'), '10');
+  setValue(q('input[name="bankReference"]'), 'REF 1');
+  await submit();
+  expect(q('button[data-action="close-line"]').disabled).toBe(false);
+  expect(q('button[data-bank="3"]').disabled).toBe(false);
+  expect(q('select[name="purposeFilter"]').disabled).toBe(false);
+});

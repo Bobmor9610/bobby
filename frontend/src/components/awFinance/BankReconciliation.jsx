@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
+import { awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import BankLineDetail from './BankLinePanels';
 import { ContractorPicker, CustomerPicker, contractorName, useContractors } from './BankPickers';
@@ -27,7 +27,7 @@ export default function BankReconciliation({ lang, readOnly }) {
   const [selectedLine, setSelectedLine] = useState(null);
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
-  // One lock per command owner (create, match, allocate, refund): only that command's own edit or success clears it.
+  // One lock per command owner (match, allocate, refund; the record form never unmounts, so it needs none): only that command's own edit or success clears it.
   const [locks, setLocks] = useState(() => new Set());
   const retryPending = locks.size > 0;
   const lockedRef = useRef(false);
@@ -45,6 +45,7 @@ export default function BankReconciliation({ lang, readOnly }) {
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState({});
   const guard = useRef(false);
+  const formRef = useRef(null);
   const seq = useRef(0);
   const filterRef = useRef('');
   const contractors = useContractors(lang);
@@ -63,25 +64,34 @@ export default function BankReconciliation({ lang, readOnly }) {
   // After a conflict or a change: re-read the open lines and let the open panel re-read its own data.
   const reloadDetail = useCallback(() => { loadLines(null); setTick((n) => n + 1); }, [loadLines]);
   const afterApplied = reloadDetail;
-  // The open line follows the fresh list. A line missing from the first page stays open while any command has a pending retry
-  // (its frozen key lives in that panel); otherwise it is closed, because it was most likely used up.
+  // The opened line stays open until the user closes it. A reload refreshes it from the list when it is there. When it is missing
+  // (opened from a later page, or used up) the last copy is kept; with no lock held, its row is fetched by id (the list route with
+  // cursor id+1 and limit 1) so the available amount is fresh. When that fails too, a note says the balance may be stale.
+  const [stale, setStale] = useState(false);
   const selectedId = selectedLine?.id ?? null;
   useEffect(() => {
-    if (selectedId === null) return;
+    if (selectedId === null) { setStale(false); return undefined; }
     const fresh = lines.find((l) => l.id === selectedId);
-    if (fresh) setSelectedLine(fresh); else if (!lockedRef.current) setSelectedLine(null);
+    if (fresh) { setSelectedLine(fresh); setStale(false); return undefined; }
+    if (lockedRef.current) return undefined;
+    let live = true;
+    Promise.resolve().then(() => finance.bankList({ open: '1', cursor: selectedId + 1, limit: 1 })).then((d) => {
+      if (!live) return;
+      const row = (d?.items || [])[0];
+      if (row && row.id === selectedId) { setSelectedLine(row); setStale(false); } else setStale(true);
+    }).catch(() => { if (live) setStale(true); });
+    return () => { live = false; };
   }, [lines, selectedId, retryPending]);
   const selected = selectedLine;
 
   const createCmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: () => loadLines(null),
     onApplied: () => {
-      setLock('create', false);
       setNotice(t('سُجّلت الحركة.', 'The line was recorded.'));
       setForm(blankForm()); setFile(null); setFileKey((n) => n + 1); setSubmitted(false); setTouched({});
       loadLines(null);
     } });
   const set = (key, value) => {
-    createCmd.touch(); setLock('create', false); setNotice(''); setTouched((x) => ({ ...x, [key]: true }));
+    createCmd.touch(); setNotice(''); setTouched((x) => ({ ...x, [key]: true }));
     setForm((f) => {
       const next = { ...f, [key]: value };
       if (key === 'purpose') {
@@ -97,14 +107,19 @@ export default function BankReconciliation({ lang, readOnly }) {
   const record = (event) => {
     event.preventDefault();
     if (!canWrite) return;
-    if (Object.keys(errors).length) { setSubmitted(true); return; }
+    if (Object.keys(errors).length) {
+      setSubmitted(true);
+      // Move focus to the first invalid field, in form order.
+      const field = ['direction', 'valueDate', 'amount', 'bankReference', 'counterparty', 'contractor', 'file'].find((k) => errors[k]);
+      const target = field ? formRef.current?.querySelector(`[name="${field === 'file' ? 'proof' : field}"]`) : null;
+      target?.focus();
+      return;
+    }
     const snapshot = { form, file };
     createCmd.run(() => ({ payload: bankLinePayload(snapshot.form), file: snapshot.file }), async (body, key) => {
-      try {
-        // The proof upload shares the command key: the file is content addressed, so a retry returns the same file id.
-        const evidence = body.file ? await finance.uploadEvidence('bank_proof', body.file, key) : null;
-        return await finance.bankCreate({ ...body.payload, ...(evidence ? { evidenceFileId: evidence.id } : {}) }, key);
-      } catch (e) { setLock('create', awV2ErrorKind(e) === 'retry'); throw e; }
+      // The proof upload shares the command key: the file is content addressed, so a retry returns the same file id.
+      const evidence = body.file ? await finance.uploadEvidence('bank_proof', body.file, key) : null;
+      return finance.bankCreate({ ...body.payload, ...(evidence ? { evidenceFileId: evidence.id } : {}) }, key);
     });
   };
 
@@ -115,7 +130,7 @@ export default function BankReconciliation({ lang, readOnly }) {
   const idFor = (name) => `bank-${name}`;
 
   return <div className="finance-grid" dir={ar ? 'rtl' : 'ltr'}>
-    {!readOnly ? <form className="panel" data-form="bank-line" onSubmit={record} noValidate>
+    {!readOnly ? <form className="panel" ref={formRef} data-form="bank-line" onSubmit={record} noValidate>
       <h2>{t('تسجيل حركة من كشف البنك', 'Record a bank statement line')}</h2>
       <label>{t('الغرض', 'Purpose')}
         <select name="purpose" value={form.purpose} onChange={(e) => set('purpose', e.target.value)}>
@@ -143,7 +158,7 @@ export default function BankReconciliation({ lang, readOnly }) {
       <FieldError id={idFor('contractor')} text={shown('contractor')} />
       <label>{t('إثبات الحركة (اختياري، صورة أو PDF)', 'Proof (optional, image or PDF)')}
         <input key={fileKey} name="proof" type="file" aria-invalid={Boolean(shown('file'))} aria-describedby={idFor('file')} accept="image/jpeg,image/png,image/webp,application/pdf"
-          onChange={(e) => { createCmd.touch(); setLock('create', false); setNotice(''); setTouched((x) => ({ ...x, file: true })); setFile(e.target.files?.[0] || null); }} /></label>
+          onChange={(e) => { createCmd.touch(); setNotice(''); setTouched((x) => ({ ...x, file: true })); setFile(e.target.files?.[0] || null); }} /></label>
       <FieldError id={idFor('file')} text={shown('file')} />
       {!canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
       <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy}>{t('تسجيل', 'Record')}</button>
@@ -170,6 +185,7 @@ export default function BankReconciliation({ lang, readOnly }) {
       {cursor ? <button type="button" className="btn-light" data-action="more-lines" disabled={retryPending} onClick={() => loadLines(cursor)}>{t('تحميل المزيد', 'Load more')}</button> : null}
     </article>
 
+    {selected && stale ? <p className="aw2-hint" role="status" data-hint="stale-line">{t('قد لا يكون الرصيد محدّثًا؛ أعد فتح الحركة بعد التحديث.', 'The balance may not be up to date; reopen the line after refreshing.')}</p> : null}
     {selected ? <BankLineDetail key={selected.id} line={selected} ctx={ctx} onClose={() => setSelectedLine(null)} /> : null}
     {notice ? <p role="status" className="aw2-hint">{notice}</p> : null}
     {message ? <p role="alert" className="form-error">{message}</p> : null}
