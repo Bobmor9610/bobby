@@ -142,46 +142,60 @@ export function DirectTransferPanel({ ctx }) {
   const [loadError, setLoadError] = useState('');
   const [bankId, setBankId] = useState('');
   const [receivedAt, setReceivedAt] = useState('');
-  const fetchPage = (next) => financeRepository.bankList({ purpose: 'customer_receipt', open: '1', cursor: next })
-    .then((d) => {
-      const exact = (d?.items || []).filter((t) => (!t.direction || t.direction === 'in') && t.available === r.grossTotal);
-      setLines((old) => (next ? [...old, ...exact] : exact)); setCursor(d?.nextCursor || null); setLoadError('');
-    }).catch((e) => { if (!next) setLines([]); setLoadError(awV2Message(e, lang)); });
+  const seq = useRef(0);
+  const fetchPage = (next) => {
+    seq.current += 1;
+    const n = seq.current;
+    return financeRepository.bankList({ purpose: 'customer_receipt', open: '1', cursor: next })
+      .then((d) => {
+        if (n !== seq.current) return;
+        const exact = (d?.items || []).filter((t) => (!t.direction || t.direction === 'in') && t.amount === r.grossTotal && t.available === r.grossTotal);
+        setLines((old) => (next ? [...old, ...exact] : exact)); setCursor(d?.nextCursor || null); setLoadError('');
+      }).catch((e) => { if (n !== seq.current) return; if (!next) setLines([]); setLoadError(awV2Message(e, lang)); });
+  };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { fetchPage(null); }, [r.grossTotal]);
+  useEffect(() => { fetchPage(null); return () => { seq.current += 1; }; }, [r.grossTotal]);
+  const chosen = lines.find((t) => String(t.id) === bankId);
+  const day = chosen?.valueDate ? String(chosen.valueDate).slice(0, 10) : '';
+  const pick = (e) => {
+    cmd.touch(); setBankId(e.target.value);
+    const line = lines.find((t) => String(t.id) === e.target.value);
+    setReceivedAt(line?.valueDate ? `${String(line.valueDate).slice(0, 10)}T00:00` : '');
+  };
   const at = receivedAt.length === 16 ? `${receivedAt}:00` : receivedAt;
   const submit = () => cmd.run(() => ({ expectedVersion: r.version, bankTransactionId: Number(bankId),
     receivedAt: new Date(`${at}+03:00`).toISOString() }), (body, key) => repository.directTransfer(r.id, body, key));
   return <Panel title={ar ? 'تحويل مباشر من العميل' : 'Direct transfer from the customer'} ctx={ctx} writable={canAw}>
     <p>{ar ? `المطلوب تحويل بمبلغ ${r.grossTotal} ر.س بالضبط.` : `Looking for a transfer of exactly ${r.grossTotal} SAR.`}</p>
-    <label>{ar ? 'حركة بنكية واردة' : 'Incoming bank line'}<select value={bankId} onChange={(e) => { cmd.touch(); setBankId(e.target.value); }}>
+    <label>{ar ? 'حركة بنكية واردة' : 'Incoming bank line'}<select value={bankId} onChange={pick}>
       <option value="">—</option>{lines.map((t) => <option key={t.id} value={t.id}>{t.bankReference} · {t.valueDate} · {t.amount} {ar ? 'ر.س' : 'SAR'}</option>)}</select></label>
     {!lines.length && !loadError ? <p role="status">{ar ? 'لا توجد حركة واردة مفتوحة بهذا المبلغ في الصفحات المحمّلة.' : 'No open incoming line with this amount in the loaded pages.'}</p> : null}
     {cursor ? <button type="button" className="btn-light" onClick={() => fetchPage(cursor)}>{ar ? 'تحميل المزيد من الحركات' : 'Load more lines'}</button> : null}
     {loadError ? <p role="alert" className="form-error">{loadError}</p> : null}
-    <label>{ar ? 'وقت وصول المبلغ' : 'Received at'}<input type="datetime-local" value={receivedAt} onChange={(e) => { cmd.touch(); setReceivedAt(e.target.value); }} /></label>
+    <label>{ar ? 'وقت وصول المبلغ' : 'Received at'}<input type="datetime-local" min={day ? `${day}T00:00` : undefined} max={day ? `${day}T23:59` : undefined} value={receivedAt} onChange={(e) => { cmd.touch(); setReceivedAt(e.target.value); }} /></label>
     <button type="button" className="btn-primary" data-action="direct-transfer" disabled={busy || !canAw || !bankId || !receivedAt} onClick={submit}>{ar ? 'تأكيد التحويل' : 'Verify transfer'}</button>
   </Panel>;
 }
 
 export function ReviewPanel({ ctx }) {
   const { r, ar, canAw, busy } = ctx;
-  const cmd = usePanel(ctx);
+  const approveCmd = usePanel(ctx);
+  const returnCmd = usePanel(ctx);
   const [review, setReview] = useState({ supplyDate: todayRiyadh(), invoiceDueDate: '', note: '' });
-  const set = (field) => (e) => { cmd.touch(); setReview((v) => ({ ...v, [field]: e.target.value })); };
+  const set = (field) => (e) => { approveCmd.touch(); returnCmd.touch(); setReview((v) => ({ ...v, [field]: e.target.value })); };
   const company = r.buyerKind === 'company';
-  const approve = () => cmd.run(() => ({ expectedVersion: r.version, action: 'approve', supplyDate: review.supplyDate,
+  const approve = () => approveCmd.run(() => ({ expectedVersion: r.version, action: 'approve', supplyDate: review.supplyDate,
     ...(company && review.invoiceDueDate ? { invoiceDueDate: review.invoiceDueDate } : {}), note: review.note }),
   (body, key) => repository.executionReview(r.id, body, key));
-  const giveBack = () => cmd.run(() => ({ expectedVersion: r.version, action: 'return', note: review.note }),
+  const giveBack = () => returnCmd.run(() => ({ expectedVersion: r.version, action: 'return', note: review.note }),
     (body, key) => repository.executionReview(r.id, body, key));
   return <Panel title={ar ? 'مراجعة التنفيذ' : 'Execution review'} ctx={ctx} writable={canAw}>
     <label>{ar ? 'تاريخ التوريد' : 'Supply date'}<input type="date" max={todayRiyadh()} value={review.supplyDate} onChange={set('supplyDate')} /></label>
-    {company ? <label>{ar ? 'تاريخ استحقاق السداد' : 'Payment due date'}<input type="date" value={review.invoiceDueDate} onChange={set('invoiceDueDate')} /></label> : null}
+    {company ? <label>{ar ? 'تاريخ استحقاق السداد' : 'Payment due date'}<input type="date" min={review.supplyDate} value={review.invoiceDueDate} onChange={set('invoiceDueDate')} /></label> : null}
     <label>{ar ? 'ملاحظة' : 'Note'}<textarea value={review.note} maxLength={1000} onChange={set('note')} /></label>
     <button type="button" className="btn-primary" data-action="review-approve"
-      disabled={busy || !canAw || !review.supplyDate || (company && !review.invoiceDueDate)} onClick={approve}>{ar ? 'اعتماد الكميات ومبلغ الرد' : 'Approve quantities and refund'}</button>
-    <button type="button" className="btn-light" data-action="review-return" disabled={busy || !canAw} onClick={giveBack}>{ar ? 'إعادة للفني' : 'Return to technician'}</button>
+      disabled={busy || !canAw || !review.supplyDate || (company && (!review.invoiceDueDate || review.invoiceDueDate < review.supplyDate))} onClick={approve}>{ar ? 'اعتماد الكميات ومبلغ الرد' : 'Approve quantities and refund'}</button>
+    <button type="button" className="btn-light" data-action="review-return" disabled={busy || !canAw || review.note.trim().length < 3} onClick={giveBack}>{ar ? 'إعادة للفني' : 'Return to technician'}</button>
   </Panel>;
 }
 

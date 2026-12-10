@@ -24,7 +24,7 @@ export default function AwQueues({ lang, basePath }) {
   const seq = useRef(0);
   const tabs = useRef({});
 
-  useEffect(() => { repository.counts().then((c) => setCounts(c || {})).catch(() => setCounts({})); }, []);
+  const refreshCounts = useCallback(() => repository.counts().then((c) => setCounts(c || {})).catch(() => setCounts({})), []);
 
   // Only the latest request of the current queue may apply; an older answer (other tab, older page) is dropped.
   const load = useCallback(async (name, next) => {
@@ -43,7 +43,7 @@ export default function AwQueues({ lang, basePath }) {
       if (n === seq.current) setLoading(false);
     }
   }, [lang]);
-  useEffect(() => { setRows([]); setCursor(null); load(queue, null); return () => { seq.current += 1; }; }, [queue, load]);
+  useEffect(() => { setRows([]); setCursor(null); refreshCounts(); load(queue, null); return () => { seq.current += 1; }; }, [queue, load, refreshCounts]);
 
   const onKeyDown = (event, index) => {
     const step = { ArrowRight: ar ? -1 : 1, ArrowLeft: ar ? 1 : -1 }[event.key];

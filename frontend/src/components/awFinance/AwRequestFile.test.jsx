@@ -47,6 +47,8 @@ test('shows original price, requested discount, net, VAT and total; approves the
   expect(repository.decidePricing).toHaveBeenCalledWith(5, { expectedVersion: 3, lines: [{ lineId: 51, discount: 'approve' }], note: '' }, 'k-1');
 });
 
+const approvedCompany = { ...pending, status: 'execution_approved', buyerKind: 'company', finalGrossTotal: '72.45', receipt: null,
+  lines: [{ ...pending.lines[0], executedQuantity: '3.00', correctedQuantity: '0.00' }] };
 test('admin sees no decision controls but can request full cancellation, and cannot decline a cancellation request', async () => {
   repository.getAccounting.mockResolvedValue({ ...pending, status: 'ready_to_execute', cancellationRequestedAt: '2026-12-09T10:00:00Z', cancellationRequestReason: 'العميل غيّر رأيه' });
   await render({ readOnly: true });
@@ -54,6 +56,13 @@ test('admin sees no decision controls but can request full cancellation, and can
   expect(container.querySelector('button[data-action="decline-cancellation"]')).toBeNull();
   expect(container.querySelector('button[data-action="cancel"]')).not.toBeNull();
   expect(container.textContent).toContain('العميل غيّر رأيه');
+});
+
+test('admin sees none of the accountant buttons on an execution_approved file', async () => {
+  repository.getAccounting.mockResolvedValue({ ...approvedCompany, externalInvoices: [{ id: 3, kind: 'invoice', number: 'INV-1', grossAmount: '72.45', due: '0.00' }],
+    refunds: [{ id: 8, scope: 'full', amount: '1.00', payer: 'company', status: 'executed' }] });
+  await render({ readOnly: true });
+  for (const a of ['invoice', 'credit-note', 'correction', 'close']) expect(container.querySelector(`button[data-action="${a}"]`)).toBeNull();
 });
 
 test('a version conflict reloads the file and keeps the typed values', async () => {
@@ -132,7 +141,7 @@ test('the invoice panel is pre-filled from the receipt, and an invoice is record
 test('credit notes are asked only for full or partial refunds and corrections; the close button shows the server text', async () => {
   repository.getAccounting.mockResolvedValue({ ...approvedIndividual,
     externalInvoices: [{ id: 3, kind: 'invoice', number: 'INV-1', grossAmount: '115.00', due: '0.00' }],
-    refunds: [{ id: 8, scope: 'partial', amount: '42.55', payer: 'contractor', status: 'executed', proofFileId: 4 }, { id: 9, scope: 'line', amount: '1.00', payer: 'company', status: 'approved' }] });
+    refunds: [{ id: 8, scope: 'partial', amount: '42.55', payer: 'contractor', status: 'executed', proofFileId: 4 }, { id: 9, scope: 'credit_balance', amount: '1.00', payer: 'company', status: 'approved' }] });
   repository.close.mockRejectedValue({ response: { status: 409, data: { code: 'AW_EXTERNAL_INVOICE_TOTAL_MISMATCH' } } });
   await render({ readOnly: false });
   expect(container.querySelectorAll('button[data-action="credit-note"]')).toHaveLength(1);
@@ -196,4 +205,34 @@ test('the direct transfer panel offers only open incoming lines of exactly the a
   const options = [...container.querySelectorAll('select option')].map((o) => o.textContent);
   expect(options.some((t) => t.includes('REF-A'))).toBe(true);
   expect(options.some((t) => t.includes('REF-B'))).toBe(false);
+});
+
+test('approve failing with a retryable error does not freeze the return action', async () => {
+  repository.getAccounting.mockResolvedValue({ ...pending, status: 'execution_reported' });
+  repository.executionReview.mockRejectedValueOnce({ response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } }).mockResolvedValue({});
+  await render({ readOnly: false });
+  expect(container.querySelector('button[data-action="review-return"]').disabled).toBe(true);
+  await click('button[data-action="review-approve"]');
+  await typeInto(container.querySelector('textarea'), 'أعد القياس');
+  await click('button[data-action="review-return"]');
+  const [, first] = repository.executionReview.mock.calls[0];
+  const [, second, key2] = repository.executionReview.mock.calls[1];
+  expect(first.action).toBe('approve');
+  expect([second.action, second.note, key2]).toEqual(['return', 'أعد القياس', 'k-2']);
+});
+
+test('choosing a bank line prefills and constrains the received time; only amount and available both exact are listed', async () => {
+  repository.getAccounting.mockResolvedValue({ ...pending, status: 'awaiting_payment' });
+  financeRepository.bankList.mockResolvedValue({ items: [
+    { id: 1, direction: 'in', available: '115.00', amount: '115.00', bankReference: 'REF-A', valueDate: '2026-12-08' },
+    { id: 2, direction: 'in', available: '115.00', amount: '200.00', bankReference: 'REF-C', valueDate: '2026-12-08' }], nextCursor: null });
+  await render({ readOnly: false });
+  expect([...container.querySelectorAll('select option')].some((o) => o.textContent.includes('REF-C'))).toBe(false);
+  await act(async () => {
+    const select = container.querySelector('select');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '1');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const input = container.querySelector('input[type="datetime-local"]');
+  expect([input.value, input.min, input.max]).toEqual(['2026-12-08T00:00', '2026-12-08T00:00', '2026-12-08T23:59']);
 });

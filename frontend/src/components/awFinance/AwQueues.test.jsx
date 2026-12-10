@@ -64,3 +64,10 @@ test('a failed load shows the Arabic error text', async () => {
   await render();
   expect(container.querySelector('[role="alert"]').textContent).toContain('النتائج كثيرة');
 });
+
+test('counts are refreshed when the queue reloads', async () => {
+  await render();
+  expect(repository.counts).toHaveBeenCalledTimes(1);
+  await act(async () => { container.querySelector('button[data-queue="refunds"]').click(); await flush(); });
+  expect(repository.counts).toHaveBeenCalledTimes(2);
+});
