@@ -63,7 +63,7 @@ function accountErrors(form, ar) {
   return e;
 }
 
-function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onRecheck, onDownload, downloading }) {
+function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onRecheck, onRefundLock, onDownload, downloading }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
   return <div>
@@ -79,7 +79,9 @@ function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onR
         <th scope="col">{t('المبلغ', 'Amount')}</th><th scope="col">{t('المتاح', 'Available')}</th>{!readOnly ? <th scope="col">{t('إجراء', 'Action')}</th> : null}</tr></thead>
       <tbody>{(statement.credits || []).map((c) => <tr key={`${c.kind}-${c.id}`}><td>{c.reference}</td><td>{pickText(CREDIT_KINDS, c.kind, ar)}</td><td>{c.date}</td>
         <td>{formatSar(c.amount, lang)}</td><td>{formatSar(c.available, lang)}</td>
-        {!readOnly ? <td>{positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} onRecheck={onRecheck} /> : '—'}</td> : null}</tr>)}</tbody></table>
+        {!readOnly ? <td>{positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} onRecheck={onRecheck}
+          onRetryPending={(on) => onRefundLock(`retry-${c.kind}-${c.id}`, on)}
+          onUncertain={(on) => onRefundLock(`uncertain-${c.kind}-${c.id}`, on)} /> : '—'}</td> : null}</tr>)}</tbody></table>
     <dl>
       <dt>{t('إجمالي الفواتير', 'Invoiced')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.invoiced, lang)}</dd>
       <dt>{t('إشعارات الدائن', 'Credited')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.credited, lang)}</dd>
@@ -110,6 +112,16 @@ export default function CustomerAccounts({ lang, readOnly }) {
   const [branchName, setBranchName] = useState('');
   const [message, setMessage] = useState('');
   const [pendingRetry, setPendingRetry] = useState(false);
+  // One lock per credit refund form: held while its frozen key waits for a retry or its uncertain state lasts (CreditRefundForm), so
+  // nothing in this screen can clear the statement and unmount the form.
+  const [refundLocks, setRefundLocks] = useState(() => new Set());
+  const setRefundLock = useCallback((owner, on) => setRefundLocks((old) => {
+    if (old.has(owner) === on) return old;
+    const next = new Set(old);
+    if (on) next.add(owner); else next.delete(owner);
+    return next;
+  }), []);
+  const locked = pendingRetry || refundLocks.size > 0;
   const [touched, setTouched] = useState({});
   const [downloading, setDownloading] = useState(false);
   const guard = useRef(false);
@@ -230,11 +242,12 @@ export default function CustomerAccounts({ lang, readOnly }) {
     branchCmd.run(() => ({ accountId, name: branchName.trim() }), (body, key) => finance.saveBranch(body.accountId, { name: body.name }, key));
   };
   const choose = (a) => {
+    if (locked) return;
     setSelected(a); setBranchId(null); setStatement(null); setMessage('');
     branchCmd.reset(); setBranchName('');
     setForm(null);
   };
-  const chooseBranch = (id) => { setBranchId(id); setStatement(null); };
+  const chooseBranch = (id) => { if (locked) return; setBranchId(id); setStatement(null); };
   const download = () => {
     setDownloading(true);
     return finance.downloadReport('customer-statement', { accountId: selected.id, branchId }).catch((e) => setMessage(awV2Message(e, lang))).finally(() => setDownloading(false));
@@ -246,10 +259,10 @@ export default function CustomerAccounts({ lang, readOnly }) {
       <label>{t('بحث بالاسم أو الرقم الضريبي أو السجل', 'Search by name, VAT number or CR')}
         <input name="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
       <button type="button" className="btn-light" data-action="search" onClick={search}>{t('بحث', 'Search')}</button>
-      {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
+      {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite || locked} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
       {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
       {accounts.length === 0 ? <p className="aw2-hint">{t('لا توجد حسابات.', 'No accounts.')}</p> : null}
-      <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" disabled={pendingRetry} data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
+      <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" disabled={locked} data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
         {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}</button></li>)}</ul>
       {cursor ? <button type="button" className="btn-light" data-action="more-accounts" onClick={() => fetchAccounts(qRef.current, cursor)}>{t('تحميل المزيد', 'Load more')}</button> : null}
     </article>
@@ -276,16 +289,16 @@ export default function CustomerAccounts({ lang, readOnly }) {
     </form> : null}
     {selected ? <article className="panel"><h3>{selected.legalName}</h3>
       <p className="aw2-hint">{pickText(KINDS, selected.kind, ar)} · {t('التسجيل الضريبي', 'VAT')}: {pickText(VAT_STATUSES, selected.vatStatus, ar)} · {t('القناة', 'Channel')}: {pickText(CHANNELS, selected.invoiceChannel, ar)} · {pickText(STATUSES, selected.status, ar)}</p>
-      {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || pendingRetry} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
+      {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || locked} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
       <div className="finance-tabs" role="tablist" aria-label={t('الفروع', 'Branches')}>
-        <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>
-        {(selected.branches || []).map((b) => <button key={b.id} type="button" role="tab" id={tabId(b.id)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === b.id} onClick={() => chooseBranch(b.id)}>{b.name}</button>)}
+        <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} disabled={locked} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>
+        {(selected.branches || []).map((b) => <button key={b.id} type="button" role="tab" id={tabId(b.id)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === b.id} disabled={locked} onClick={() => chooseBranch(b.id)}>{b.name}</button>)}
       </div>
       {!readOnly && selected.kind === 'company' ? <p>
         <label>{t('اسم فرع جديد', 'New branch name')}<input name="branchName" value={branchName} onChange={(e) => { branchCmd.touch(); setBranchName(e.target.value); }} /></label>
         <button type="button" className="btn-light" data-action="add-branch" disabled={!canWrite || !branchName.trim() || branchCmd.busy} onClick={addBranch}>{t('إضافة فرع', 'Add branch')}</button></p> : null}
       <div role="tabpanel" id="customer-statement-panel" aria-labelledby={tabId(branchId)}>
-        {statement ? <Statement statement={statement} lang={lang} readOnly={readOnly} canWrite={canWrite} guard={guard} setMessage={setMessage} onRefundDone={reloadStatement} onRecheck={recheckStatement} onDownload={download} downloading={downloading} />
+        {statement ? <Statement statement={statement} lang={lang} readOnly={readOnly} canWrite={canWrite} guard={guard} setMessage={setMessage} onRefundDone={reloadStatement} onRecheck={recheckStatement} onRefundLock={setRefundLock} onDownload={download} downloading={downloading} />
           : <p role="status">{t('جارٍ تحميل الكشف...', 'Loading statement...')}</p>}
       </div>
     </article> : null}

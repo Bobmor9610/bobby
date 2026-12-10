@@ -377,3 +377,46 @@ test('credit refund: a failed re-read keeps Review disabled, says the balance co
   expect(container.querySelector('[data-hint="refund-recheck-failed"]')).toBeNull();
   expect(container.querySelector('button[data-action="credit-refund-review"]').disabled).toBe(false);
 });
+
+test('credit refund: after a 503 on confirm, branch tabs, account selection, edit and new account are locked and the retry reuses the key', async () => {
+  const down = Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
+  finance.creditRefund.mockRejectedValueOnce(down).mockResolvedValueOnce({ id: 1 });
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(container.querySelector('input[name="refundAmount"]'), '40');
+  setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  const tabs = [...container.querySelectorAll('button[role="tab"]')];
+  expect(tabs.length).toBe(2);
+  tabs.forEach((tab) => expect(tab.disabled).toBe(true));
+  expect(container.querySelector('button[data-account="3"]').disabled).toBe(true);
+  expect(container.querySelector('button[data-action="edit-account"]').disabled).toBe(true);
+  expect(container.querySelector('button[data-action="new-account"]').disabled).toBe(true);
+  const reads = finance.statement.mock.calls.length;
+  await click('#customer-branch-tab-8');
+  await click('button[data-account="3"]');
+  expect(finance.statement.mock.calls.length).toBe(reads);
+  expect(container.querySelector('button[data-action="credit-refund-confirm"]')).not.toBeNull();
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(finance.creditRefund).toHaveBeenCalledTimes(2);
+  expect(finance.creditRefund.mock.calls[1]).toEqual(finance.creditRefund.mock.calls[0]);
+  expect(finance.creditRefund.mock.calls[1][1]).toBe('k-1');
+  expect(container.querySelector('#customer-branch-tab-8').disabled).toBe(false);
+  expect(container.querySelector('button[data-account="3"]').disabled).toBe(false);
+});
+
+test('credit refund: the lock stays through the uncertain re-read after an edit and lifts after a success', async () => {
+  await failRefundOnce();
+  finance.statement.mockResolvedValue({ ...statement, account, credits: [{ ...statement.credits[0], available: '160.00' }] });
+  await act(async () => { setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد ثان'); await flush(); });
+  await act(async () => { await flush(); });
+  expect(container.querySelector('[data-hint="refund-uncertain"]')).not.toBeNull();
+  expect(container.querySelector('#customer-branch-tab-8').disabled).toBe(true);
+  expect(container.querySelector('button[data-account="3"]').disabled).toBe(true);
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  expect(finance.creditRefund).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('#customer-branch-tab-8').disabled).toBe(false);
+});

@@ -6,7 +6,7 @@ import useAwCommand from '../awV2/useAwCommand';
 
 // One refund action per credit with an available balance: typed amount, reason, then an explicit confirm step.
 // onRecheck (required by both parents): re-reads this credit and resolves once the fresh balance is applied (rejects on failure).
-export default function CreditRefundForm({ credit, lang, canWrite, guard, setMessage, onDone, onRecheck, onRetryPending }) {
+export default function CreditRefundForm({ credit, lang, canWrite, guard, setMessage, onDone, onRecheck, onRetryPending, onUncertain }) {
   const ar = lang === 'ar';
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
@@ -21,6 +21,15 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   const mounted = useRef(true);
   const recheckSeq = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // onRetryPending(true) while a frozen key waits for its retry; onUncertain(true) while the uncertain state lasts (optional: Customer
+  // accounts locks its navigation on both, so neither the key nor the warning is dropped). Both report false on success and on unmount;
+  // Cancel ends the uncertain state once the re-read has finished.
+  const [retryPending, setRetryPending] = useState(false);
+  const holders = useRef({ onRetryPending, onUncertain });
+  holders.current = { onRetryPending, onUncertain };
+  useEffect(() => { holders.current.onRetryPending?.(retryPending); }, [retryPending]);
+  useEffect(() => { holders.current.onUncertain?.(uncertain); }, [uncertain]);
+  useEffect(() => () => { holders.current.onRetryPending?.(false); holders.current.onUncertain?.(false); }, []);
   const runRecheck = useCallback(() => {
     recheckSeq.current += 1;
     const n = recheckSeq.current;
@@ -29,7 +38,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
       .then(() => { if (mounted.current && n === recheckSeq.current) setRecheck(''); })
       .catch(() => { if (mounted.current && n === recheckSeq.current) setRecheck('failed'); });
   }, [onRecheck, onDone]);
-  const done = useCallback(() => { uncertainFailure.current = false; setUncertain(false); setRecheck(''); onRetryPending?.(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone, onRetryPending]);
+  const done = useCallback(() => { uncertainFailure.current = false; setUncertain(false); setRecheck(''); setRetryPending(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone]);
   const cmd = useAwCommand({ lang, onApplied: done, onCurrent: onDone, onReload: onDone, onMessage: setMessage, guard });
   useEffect(() => {
     if (!uncertain || recheck || !isMoneyText(credit.available)) return;
@@ -41,11 +50,11 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   const send = () => cmd.run(() => ({ sourceKind: credit.kind, sourceId: credit.id, amount: normalized, reason: reason.trim() }),
     async (body, key) => {
       try { return await finance.creditRefund(body, key); } catch (e) {
-        uncertainFailure.current = awV2ErrorKind(e) === 'retry'; onRetryPending?.(uncertainFailure.current); throw e;
+        uncertainFailure.current = awV2ErrorKind(e) === 'retry'; setRetryPending(uncertainFailure.current); throw e;
       }
     });
   const edit = (apply) => (e) => {
-    cmd.touch(); onRetryPending?.(false); apply(e.target.value);
+    cmd.touch(); setRetryPending(false); apply(e.target.value);
     if (uncertainFailure.current) { uncertainFailure.current = false; setUncertain(true); runRecheck(); }
   };
   if (!open) {
@@ -75,7 +84,8 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
       </>
       : <>
         <button type="button" className="btn-primary" data-action="credit-refund-review" disabled={!canWrite || !valid || Boolean(recheck)} onClick={() => setConfirming(true)}>{ar ? 'مراجعة الرد' : 'Review refund'}</button>
-        <button type="button" className="btn-light" onClick={() => setOpen(false)}>{ar ? 'إلغاء' : 'Cancel'}</button>
+        <button type="button" className="btn-light" data-action="credit-refund-cancel" disabled={retryPending || recheck === 'pending'}
+          onClick={() => { if (!recheck) setUncertain(false); setOpen(false); }}>{ar ? 'إلغاء' : 'Cancel'}</button>
       </>}
   </div>;
 }
