@@ -341,3 +341,39 @@ test('credit refund: after an uncertain failure, an edit re-reads the statement,
   expect(hint.textContent).toContain('50.00 ر.س');
   expect(container.querySelector('input[name="refundAmount"]').value).toBe('50.00');
 });
+
+const failRefundOnce = async () => {
+  const down = Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
+  finance.creditRefund.mockRejectedValueOnce(down).mockResolvedValue({ id: 1 });
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(container.querySelector('input[name="refundAmount"]'), '40');
+  setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  await click('button[data-action="credit-refund-back"]');
+};
+
+test('credit refund: Review stays disabled until the re-read after an uncertain failure has finished', async () => {
+  await failRefundOnce();
+  let release;
+  finance.statement.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  await act(async () => { setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد ثان'); await flush(); });
+  expect(container.querySelector('button[data-action="credit-refund-review"]').disabled).toBe(true);
+  await act(async () => { release({ ...statement, account, credits: [{ ...statement.credits[0], available: '160.00' }] }); await flush(); });
+  expect(container.querySelector('button[data-action="credit-refund-review"]').disabled).toBe(false);
+});
+
+test('credit refund: a failed re-read keeps Review disabled, says the balance could not be checked, and offers «إعادة التحقق»', async () => {
+  await failRefundOnce();
+  finance.statement.mockRejectedValue(Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } }));
+  await act(async () => { setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد ثان'); await flush(); });
+  await act(async () => { await flush(); });
+  expect(container.querySelector('button[data-action="credit-refund-review"]').disabled).toBe(true);
+  expect(container.querySelector('[data-hint="refund-recheck-failed"]').textContent).toContain('تعذّر التحقق من الرصيد');
+  finance.statement.mockResolvedValue({ ...statement, account, credits: [{ ...statement.credits[0], available: '160.00' }] });
+  await click('button[data-action="credit-refund-recheck"]');
+  expect(container.querySelector('[data-hint="refund-recheck-failed"]')).toBeNull();
+  expect(container.querySelector('button[data-action="credit-refund-review"]').disabled).toBe(false);
+});

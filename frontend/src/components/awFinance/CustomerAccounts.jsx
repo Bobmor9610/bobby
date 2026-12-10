@@ -63,7 +63,7 @@ function accountErrors(form, ar) {
   return e;
 }
 
-function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onDownload, downloading }) {
+function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onRecheck, onDownload, downloading }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
   return <div>
@@ -79,7 +79,7 @@ function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onR
         <th scope="col">{t('المبلغ', 'Amount')}</th><th scope="col">{t('المتاح', 'Available')}</th>{!readOnly ? <th scope="col">{t('إجراء', 'Action')}</th> : null}</tr></thead>
       <tbody>{(statement.credits || []).map((c) => <tr key={`${c.kind}-${c.id}`}><td>{c.reference}</td><td>{pickText(CREDIT_KINDS, c.kind, ar)}</td><td>{c.date}</td>
         <td>{formatSar(c.amount, lang)}</td><td>{formatSar(c.available, lang)}</td>
-        {!readOnly ? <td>{positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} /> : '—'}</td> : null}</tr>)}</tbody></table>
+        {!readOnly ? <td>{positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} onRecheck={onRecheck} /> : '—'}</td> : null}</tr>)}</tbody></table>
     <dl>
       <dt>{t('إجمالي الفواتير', 'Invoiced')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.invoiced, lang)}</dd>
       <dt>{t('إشعارات الدائن', 'Credited')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.credited, lang)}</dd>
@@ -178,6 +178,11 @@ export default function CustomerAccounts({ lang, readOnly }) {
   }, [selectedId, branchId, lang, statementTick]);
 
   const reloadStatement = useCallback(() => setStatementTick((n) => n + 1), []);
+  // The credit refund form's re-read after an uncertain failure: resolves once the fresh statement is on screen, rejects if it cannot be read.
+  const recheckStatement = useCallback(() => {
+    const id = selectedId; const branch = branchId;
+    return finance.statement(id, branch).then((d) => { if (selectedRef.current?.id === id) setStatement(d); });
+  }, [selectedId, branchId]);
   const reloadAccounts = useCallback(() => {
     fetchAccounts(qRef.current, null);
     if (selectedId !== null) { syncForm.current = true; setStatementTick((n) => n + 1); }
@@ -280,7 +285,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
         <label>{t('اسم فرع جديد', 'New branch name')}<input name="branchName" value={branchName} onChange={(e) => { branchCmd.touch(); setBranchName(e.target.value); }} /></label>
         <button type="button" className="btn-light" data-action="add-branch" disabled={!canWrite || !branchName.trim() || branchCmd.busy} onClick={addBranch}>{t('إضافة فرع', 'Add branch')}</button></p> : null}
       <div role="tabpanel" id="customer-statement-panel" aria-labelledby={tabId(branchId)}>
-        {statement ? <Statement statement={statement} lang={lang} readOnly={readOnly} canWrite={canWrite} guard={guard} setMessage={setMessage} onRefundDone={reloadStatement} onDownload={download} downloading={downloading} />
+        {statement ? <Statement statement={statement} lang={lang} readOnly={readOnly} canWrite={canWrite} guard={guard} setMessage={setMessage} onRefundDone={reloadStatement} onRecheck={recheckStatement} onDownload={download} downloading={downloading} />
           : <p role="status">{t('جارٍ تحميل الكشف...', 'Loading statement...')}</p>}
       </div>
     </article> : null}

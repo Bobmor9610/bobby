@@ -434,3 +434,25 @@ test('a retryable failure on the record form does not lock Close or line selecti
   expect(q('button[data-bank="3"]').disabled).toBe(false);
   expect(q('select[name="purposeFilter"]').disabled).toBe(false);
 });
+
+test('bank credit refund: after an uncertain failure, an edit re-reads the line by id; Review waits for it, and a failed read offers «إعادة التحقق»', async () => {
+  finance.creditRefund.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 1 });
+  await render();
+  await openRefund();
+  await click('button[data-action="credit-refund-confirm"]');
+  await click('button[data-action="credit-refund-back"]');
+  let fail;
+  finance.bankList.mockImplementation((params) => (params.limit === 1
+    ? new Promise((_resolve, reject) => { fail = reject; }) : Promise.resolve({ items: [receipt], nextCursor: null })));
+  await act(async () => { setValue(q('input[name="refundReason"]'), 'تحويل مكرر ثان'); await flush(); });
+  expect(finance.bankList).toHaveBeenCalledWith({ open: '1', cursor: 4, limit: 1 });
+  expect(q('button[data-action="credit-refund-review"]').disabled).toBe(true);
+  await act(async () => { fail(unavailable()); await flush(); });
+  expect(q('button[data-action="credit-refund-review"]').disabled).toBe(true);
+  expect(q('[data-hint="refund-recheck-failed"]').textContent).toContain('تعذّر التحقق من الرصيد');
+  finance.bankList.mockResolvedValue({ items: [{ ...receipt, available: '300.00' }], nextCursor: null }); // the first refund landed
+  await click('button[data-action="credit-refund-recheck"]');
+  expect(q('[data-hint="refund-recheck-failed"]')).toBeNull();
+  expect(q('button[data-action="credit-refund-review"]').disabled).toBe(false);
+  expect(q('[data-hint="refund-uncertain"]').textContent).toContain('300.00 ر.س');
+});

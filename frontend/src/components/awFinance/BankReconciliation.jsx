@@ -83,6 +83,14 @@ export default function BankReconciliation({ lang, readOnly }) {
     return () => { live = false; };
   }, [lines, selectedId, retryPending]);
   const selected = selectedLine;
+  // The credit refund form's re-read after an uncertain failure: the open line by id (cursor id+1, limit 1). A line no longer listed as open
+  // has nothing left (available 0.00). Resolves once the fresh balance is on screen; rejects when the read fails.
+  const recheckLine = useCallback((id) => finance.bankList({ open: '1', cursor: id + 1, limit: 1 }).then((d) => {
+    const row = (d?.items || [])[0];
+    setSelectedLine((cur) => (cur && cur.id === id ? (row && row.id === id ? row : { ...cur, available: '0.00' }) : cur));
+    setStale(false);
+    loadLines(null);
+  }), [loadLines]);
 
   const createCmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: () => loadLines(null),
     onApplied: () => {
@@ -123,7 +131,7 @@ export default function BankReconciliation({ lang, readOnly }) {
     });
   };
 
-  const ctx = { lang, canWrite, readOnly, guard, setMessage, setNotice, retryPending, setLock, tick, reloadDetail, afterApplied };
+  const ctx = { lang, canWrite, readOnly, guard, setMessage, setNotice, retryPending, setLock, tick, reloadDetail, afterApplied, recheckLine };
   // The typed counterparty first; a name from the pickers or an id only when it is empty.
   const partyOf = (l) => l.counterparty || (l.contractorTechnicianId ? contractorName(contractors.list, l.contractorTechnicianId, ar)
     : (l.customerAccountId ? `${t('حساب', 'Account')} #${l.customerAccountId}` : '—'));
