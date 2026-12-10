@@ -47,7 +47,7 @@ beforeEach(() => {
   finance.createBatch.mockResolvedValue({ id: 3, transferAmount: '200.00' });
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); jest.restoreAllMocks(); });
 
 const pickBatch = async () => {
   await click('input[data-payable="1"]');
@@ -261,8 +261,9 @@ test('a contractor refund awaiting verification shows its proof through a blob U
     ? [{ ...companyRefund, id: 9, payer: 'contractor', status: 'executed_pending_verification', proofFileId: 44, version: 4 }] : [], nextCursor: null }));
   finance.fileUrl.mockResolvedValue('blob:proof');
   finance.verifyRefund.mockResolvedValue({ id: 9 });
-  window.open = jest.fn();
-  URL.revokeObjectURL = jest.fn();
+  if (!URL.revokeObjectURL) URL.revokeObjectURL = () => {};
+  jest.spyOn(window, 'open').mockImplementation(() => null);
+  jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   await render();
   await click('button[data-tab="refunds"]');
   await setValue(q('select[name="refundStatus"]'), 'executed_pending_verification');
@@ -347,4 +348,139 @@ test('tabs are an ARIA tablist with labelled panels; statuses and payers are Ara
   expect(q('[data-refund="8"]').textContent).toContain('معتمد بانتظار التنفيذ');
   expect(q('[data-refund="8"]').textContent).toContain('الشركة');
   expect(q('[data-panel="ready"] thead th[scope="col"]')).not.toBeNull();
+});
+
+// ---- Fix round 1 ----
+
+test('offset: after an uncertain failure, an edit re-reads the receivable, caps the amount to the fresh remaining and warns', async () => {
+  finance.offsetReceivable.mockRejectedValueOnce(unavailable()).mockResolvedValue({ remaining: '0.00' });
+  await render();
+  await click('button[data-tab="receivables"]');
+  await setValue(q('[data-panel="receivables"] select[name="contractor"]'), '9');
+  await click('button[data-receivable="5"]');
+  await setValue(q('input[name="offsetAmount"]'), '80');
+  await setValue(q('input[name="offsetReference"]'), 'INST-1');
+  await act(async () => { q('form[data-form="offset"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
+  const reads = finance.receivables.mock.calls.length;
+  finance.receivables.mockResolvedValue({ items: [{ ...receivable, remaining: '20.00', status: 'partially_offset' }] }); // the first offset landed
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  expect(finance.receivables.mock.calls.length).toBeGreaterThan(reads);
+  expect(q('[data-hint="offset-uncertain"]').textContent).toContain('قد يكون الخصم السابق سُجّل');
+  expect(q('[data-hint="offset-uncertain"]').textContent).toContain('20.00 ر.س');
+  expect(q('input[name="offsetAmount"]').value).toBe('20.00');
+  await act(async () => { q('form[data-form="offset"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
+  expect(finance.offsetReceivable.mock.calls[1]).toEqual([5, { amount: '20.00', externalReference: 'INST-12' }, 'k-2']);
+  expect(q('[data-hint="offset-uncertain"]')).toBeNull();
+});
+
+test('a reload that drops ticked payables from a later page says how many left the selection', async () => {
+  finance.payables.mockImplementation((params) => Promise.resolve(params?.status === 'ready'
+    ? (params.cursor ? { items: [payable(2, '100.00')], nextCursor: null } : { items: [payable(1, '200.00')], nextCursor: 2 })
+    : { items: [payable(1, '200.00')], nextCursor: null }));
+  finance.createBatch.mockRejectedValueOnce(conflict('FIN_PAYABLE_NOT_READY'));
+  await render();
+  await click('button[data-action="more-payables"]');
+  await click('input[data-payable="1"]');
+  await click('input[data-payable="2"]');
+  await click('button[data-action="create-batch"]');
+  expect(q('input[data-payable="1"]').checked).toBe(true);
+  expect(container.textContent).toContain('أُزيل 1 من المستحقات المختارة');
+});
+
+test('ready tab with writes off says why its controls are disabled', async () => {
+  useAwStatus.mockReturnValue({ loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: false });
+  await render();
+  expect(q('[data-panel="ready"]').textContent).toContain('الحفظ غير مفعّل حاليًا');
+});
+
+test('«تحميل المزيد» is ignored while a page-1 reload is pending', async () => {
+  let release;
+  let reloads = 0;
+  finance.payables.mockImplementation((params) => {
+    if (params?.status !== 'ready') return Promise.resolve({ items: [], nextCursor: null });
+    if (params.cursor) return Promise.resolve({ items: [payable(2, '100.00')], nextCursor: null });
+    reloads += 1;
+    if (reloads === 1) return Promise.resolve({ items: [payable(1, '200.00')], nextCursor: 2 });
+    return new Promise((resolve) => { release = resolve; });
+  });
+  finance.createBatch.mockRejectedValueOnce(conflict('FIN_PAYABLE_NOT_READY'));
+  await render();
+  await click('input[data-payable="1"]');
+  await click('button[data-action="create-batch"]'); // 409: page 1 reload starts and hangs
+  expect(q('button[data-action="more-payables"]').disabled).toBe(true);
+  await act(async () => { release({ items: [payable(1, '200.00')], nextCursor: 2 }); await flush(); });
+  expect(q('button[data-action="more-payables"]').disabled).toBe(false);
+});
+
+test('the 100-payable cap error moves focus to an enabled control', async () => {
+  const many = Array.from({ length: 101 }, (_, i) => payable(100 + i, '1.00'));
+  finance.payables.mockImplementation((params) => Promise.resolve(params?.status === 'ready'
+    ? { items: [payable(4, '50.00', 12, 'م. آخر'), ...many], nextCursor: null } : { items: [], nextCursor: null }));
+  await render();
+  await act(async () => { many.forEach((p) => q(`input[data-payable="${p.id}"]`).click()); await flush(); });
+  await click('button[data-action="create-batch"]');
+  expect(finance.createBatch).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(q('input[data-payable="100"]'));
+  expect(container.textContent).toContain('الحد الأعلى 100');
+});
+
+const draftWithLine = () => {
+  finance.batches.mockResolvedValue({ items: [draft], nextCursor: null });
+  finance.bankList.mockImplementation(({ purpose }) => Promise.resolve({ items: purpose === 'contractor_payout' ? [payoutLine] : [], nextCursor: null }));
+};
+
+test('transfer: a 503 keeps the same key and body; tabs and cancel are locked until the retry', async () => {
+  draftWithLine();
+  finance.transferBatch.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 3, status: 'transferred' });
+  await render();
+  await click('button[data-tab="batches"]');
+  await setValue(q('select[name="payoutLine"]'), '70');
+  await click('button[data-action="confirm-transfer"]');
+  expect(q('button[data-tab="ready"]').disabled).toBe(true);
+  expect(q('button[data-action="cancel-batch"]').disabled).toBe(true);
+  await click('button[data-tab="ready"]');
+  expect(q('#settle-panel-batches').hidden).toBe(false);
+  await click('button[data-action="confirm-transfer"]');
+  expect(finance.transferBatch.mock.calls).toEqual([[3, { expectedVersion: 1, bankTransactionId: 70 }, 'k-1'], [3, { expectedVersion: 1, bankTransactionId: 70 }, 'k-1']]);
+  expect(q('button[data-tab="ready"]').disabled).toBe(false);
+});
+
+test('transfer 409: batches and lines are re-read; the next confirm uses the fresh version and a new key', async () => {
+  draftWithLine();
+  finance.transferBatch.mockRejectedValueOnce(conflict('AW_VERSION_CONFLICT')).mockResolvedValue({ id: 3 });
+  await render();
+  await click('button[data-tab="batches"]');
+  await setValue(q('select[name="payoutLine"]'), '70');
+  finance.batches.mockResolvedValue({ items: [{ ...draft, version: 2 }], nextCursor: null });
+  await click('button[data-action="confirm-transfer"]');
+  expect(container.textContent).toContain('أُعيد تحميله');
+  expect(q('select[name="payoutLine"]').value).toBe('70');
+  await click('button[data-action="confirm-transfer"]');
+  expect(finance.transferBatch.mock.calls[1]).toEqual([3, { expectedVersion: 2, bankTransactionId: 70 }, 'k-2']);
+});
+
+test('cancel batch: a 503 keeps the same key and body and locks Back', async () => {
+  finance.batches.mockResolvedValue({ items: [draft], nextCursor: null });
+  finance.cancelBatch.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 3, status: 'canceled' });
+  await render();
+  await click('button[data-tab="batches"]');
+  await click('button[data-action="cancel-batch"]');
+  await setValue(q('input[name="cancelReason"]'), 'خطأ');
+  await click('button[data-action="confirm-cancel"]');
+  expect(q('button[data-action="cancel-back"]').disabled).toBe(true);
+  await click('button[data-action="confirm-cancel"]');
+  expect(finance.cancelBatch.mock.calls).toEqual([[3, { expectedVersion: 1, reason: 'خطأ' }, 'k-1'], [3, { expectedVersion: 1, reason: 'خطأ' }, 'k-1']]);
+});
+
+test('verify refund: a 503 keeps the same key and body', async () => {
+  finance.refunds.mockImplementation((status) => Promise.resolve({ items: status === 'executed_pending_verification'
+    ? [{ ...companyRefund, id: 9, payer: 'contractor', status: 'executed_pending_verification', proofFileId: 44, version: 4 }] : [], nextCursor: null }));
+  finance.verifyRefund.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 9 });
+  await render();
+  await click('button[data-tab="refunds"]');
+  await setValue(q('select[name="refundStatus"]'), 'executed_pending_verification');
+  await click('button[data-action="verify-refund"]');
+  expect(q('button[data-tab="ready"]').disabled).toBe(true);
+  await click('button[data-action="verify-refund"]');
+  expect(finance.verifyRefund.mock.calls).toEqual([[9, { expectedVersion: 4 }, 'k-1'], [9, { expectedVersion: 4 }, 'k-1']]);
 });

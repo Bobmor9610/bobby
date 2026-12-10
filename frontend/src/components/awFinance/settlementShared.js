@@ -57,35 +57,44 @@ export function proofError(file, ar) {
 
 // One list read with paging. The newest request wins: a page that answers after a newer read (filter change, reload, unmount) is dropped.
 // A change of fetchPage (a new filter) clears the list at once; a reload (tick) keeps the rows on screen until the fresh page arrives.
+// While a page-1 read is in flight, «تحميل المزيد» is ignored (and `loading` lets the button show it), so a later page is never
+// appended to rows that are about to be replaced.
 export function usePagedList(fetchPage, lang, tick) {
-  const [state, setState] = useState({ items: [], cursor: null, error: '', loaded: false });
+  const [state, setState] = useState({ items: [], cursor: null, error: '', loaded: false, loading: false });
   const seq = useRef(0);
   const last = useRef(null);
+  const reloading = useRef(false);
   const load = useCallback((cursor) => {
     seq.current += 1;
     const n = seq.current;
-    if (!fetchPage) { setState({ items: [], cursor: null, error: '', loaded: false }); return Promise.resolve(); }
+    if (!cursor) reloading.current = Boolean(fetchPage);
+    if (!fetchPage) { setState({ items: [], cursor: null, error: '', loaded: false, loading: false }); return Promise.resolve(); }
+    if (!cursor) setState((old) => ({ ...old, loading: true }));
+    const done = () => { if (!cursor) reloading.current = false; };
     return Promise.resolve().then(() => fetchPage(cursor)).then((d) => {
       if (n !== seq.current) return;
-      setState((old) => ({ items: cursor ? [...old.items, ...(d?.items || [])] : (d?.items || []), cursor: d?.nextCursor || null, error: '', loaded: true }));
-    }).catch((e) => { if (n === seq.current) setState((old) => ({ ...old, error: awV2Message(e, lang), loaded: true })); });
+      done();
+      setState((old) => ({ items: cursor ? [...old.items, ...(d?.items || [])] : (d?.items || []), cursor: d?.nextCursor || null, error: '', loaded: true, loading: false }));
+    }).catch((e) => { if (n === seq.current) { done(); setState((old) => ({ ...old, error: awV2Message(e, lang), loaded: true, loading: false })); } });
   }, [fetchPage, lang]);
   useEffect(() => {
-    if (last.current !== fetchPage) { last.current = fetchPage; setState({ items: [], cursor: null, error: '', loaded: false }); }
+    if (last.current !== fetchPage) { last.current = fetchPage; setState({ items: [], cursor: null, error: '', loaded: false, loading: false }); }
     load(null);
     return () => { seq.current += 1; };
   }, [load, fetchPage, tick]);
-  return { ...state, more: () => load(state.cursor) };
+  const more = () => { if (!reloading.current && state.cursor) load(state.cursor); };
+  return { ...state, more };
 }
 
 // One command per user intent, with its own lock owner. A retry-kind failure keeps the frozen {key, body} and holds the lock, so the
 // screen keeps this command's panel and tab in place; only this command's own input change (touch) or its success releases it.
 // A 409 or other reload-kind failure drops the key (useAwCommand) and calls onConflict to rebuild from fresh data.
-export function useSettlementCommand(ctx, owner, { onApplied, onConflict }) {
+export function useSettlementCommand(ctx, owner, { onApplied, onConflict, onUncertainEdit }) {
   const { lang, guard, setMessage, setLock, locks } = ctx;
   const cmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: onConflict, onCurrent: onConflict,
     onApplied: (result) => { setLock(owner, false); onApplied?.(result); } });
-  const touch = () => { cmd.touch(); setLock(owner, false); };
+  // An edit after an uncertain failure starts a new key, so the caller re-reads the record first (onUncertainEdit).
+  const touch = () => { const wasLocked = locks.has(owner); cmd.touch(); setLock(owner, false); if (wasLocked) onUncertainEdit?.(); };
   const run = (build, send) => cmd.run(build, async (body, key) => {
     try { return await send(body, key); } catch (e) { setLock(owner, awV2ErrorKind(e) === 'retry'); throw e; }
   });

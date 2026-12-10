@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { formatSar, fromHalalas, positiveMoney, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
-import { MAX_BATCH_OFFSETS, MAX_BATCH_PAYABLES, REASON_KIND, RULES, moneyField, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { MAX_BATCH_OFFSETS, MAX_BATCH_PAYABLES, OFF_TEXT, REASON_KIND, RULES, moneyField, usePagedList, useSettlementCommand, word } from './settlementShared';
 
 // «جاهز للصرف»: ready payables grouped by contractor. Ticking a payable fixes the contractor; only that contractor's open receivables
 // (receivables?contractorId=&open=1) can be offset. The transfer is Σ payables − Σ offsets, in halalas, and must stay above zero
@@ -19,6 +19,9 @@ export default function SettlementReady({ ctx }) {
   const [offsets, setOffsets] = useState({});
   const [submitted, setSubmitted] = useState(false);
   const root = useRef(null);
+  const { setNotice } = ctx;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const contractorId = contractor?.id ?? null;
   const fetchReceivables = useCallback(() => finance.receivables({ contractorId, open: '1' }), [contractorId]);
   const receivables = usePagedList(contractorId ? fetchReceivables : null, lang, tick);
@@ -36,11 +39,15 @@ export default function SettlementReady({ ctx }) {
   // Rebuild after a fresh read: keep only payables that are still ready and receivables that are still open for this contractor.
   useEffect(() => {
     if (!payables.loaded || cmd.locked) return;
-    setSelected((old) => {
-      const next = old.filter((id) => payables.items.some((p) => p.id === id));
-      return next.length === old.length ? old : next;
-    });
-  }, [payables.items, payables.loaded, cmd.locked]);
+    const old = selectedRef.current;
+    const next = old.filter((id) => payables.items.some((p) => p.id === id));
+    if (next.length === old.length) return;
+    setSelected(next);
+    // A reload reads page 1 only: say how many ticked payables (from later pages, or no longer ready) left the selection.
+    const gone = old.length - next.length;
+    setNotice(ar ? `أُزيل ${gone} من المستحقات المختارة بعد إعادة التحميل؛ حمّل المزيد لإعادتها إن كانت ما تزال جاهزة.`
+      : `${gone} selected payable(s) left the selection after the reload; load more to tick them again if they are still ready.`);
+  }, [payables.items, payables.loaded, cmd.locked, setNotice, ar]);
   useEffect(() => { if (!selected.length && !cmd.locked) { setContractor(null); setOffsets({}); } }, [selected.length, cmd.locked]);
   useEffect(() => {
     if (!receivables.loaded || cmd.locked) return;
@@ -89,7 +96,7 @@ export default function SettlementReady({ ctx }) {
       setSubmitted(true);
       const first = checks.find((c) => c.error);
       const target = first ? root.current?.querySelector(`[name="offset-amount-${first.r.id}"]`)
-        : root.current?.querySelector(errors.payables ? 'input[data-payable]' : '[name^="offset-amount-"], input[data-offset]');
+        : root.current?.querySelector(errors.payables ? 'input[data-payable]:checked' : '[name^="offset-amount-"], input[data-offset]');
       target?.focus();
       return;
     }
@@ -126,8 +133,9 @@ export default function SettlementReady({ ctx }) {
       </tbody>)}
     </table>
     {payables.loaded && !payables.items.length ? <p className="aw2-hint">{t('لا توجد مستحقات جاهزة للصرف.', 'No ready payables.')}</p> : null}
-    {payables.cursor ? <button type="button" className="btn-light" data-action="more-payables" onClick={payables.more}>{t('تحميل المزيد', 'Load more')}</button> : null}
+    {payables.cursor ? <button type="button" className="btn-light" data-action="more-payables" disabled={payables.loading} onClick={payables.more}>{t('تحميل المزيد', 'Load more')}</button> : null}
     {err('payables')}
+    {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
 
     {!readOnly && contractor ? <section aria-label={t('دفعة الصرف', 'Payout batch')}>
       <h3>{t('دفعة صرف للمقاول', 'Payout batch for')} {contractor.name || `#${contractor.id}`}</h3>

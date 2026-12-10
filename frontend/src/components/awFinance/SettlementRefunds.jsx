@@ -27,8 +27,8 @@ export default function SettlementRefunds({ ctx }) {
     {lines.error ? <p role="alert" className="form-error">{lines.error}</p> : null}
     {refunds.items.map((f) => <RefundCard key={f.id} refund={f} lines={lines.items} ctx={ctx} />)}
     {refunds.loaded && !refunds.items.length ? <p className="aw2-hint">{t('لا توجد ردود بهذه الحالة.', 'No refunds with this status.')}</p> : null}
-    {refunds.cursor ? <button type="button" className="btn-light" data-action="more-refunds" onClick={refunds.more}>{t('تحميل المزيد من الردود', 'Load more refunds')}</button> : null}
-    {!readOnly && lines.cursor ? <button type="button" className="btn-light" data-action="more-refund-lines" onClick={lines.more}>
+    {refunds.cursor ? <button type="button" className="btn-light" data-action="more-refunds" disabled={refunds.loading} onClick={refunds.more}>{t('تحميل المزيد من الردود', 'Load more refunds')}</button> : null}
+    {!readOnly && lines.cursor ? <button type="button" className="btn-light" data-action="more-refund-lines" disabled={lines.loading} onClick={lines.more}>
       {t('تحميل المزيد من حركات الرد البنكية', 'Load more refund bank lines')}</button> : null}
   </div>;
 }

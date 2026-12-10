@@ -318,3 +318,26 @@ test('retry hint is shown, account selection is disabled while a retry is pendin
   expect(container.querySelector('[data-hint="retry"]').textContent).toContain('لإعادة المحاولة');
   expect(container.querySelector('button[data-account="3"]').disabled).toBe(true);
 });
+
+test('credit refund: after an uncertain failure, an edit re-reads the statement, caps the amount to the fresh available and warns', async () => {
+  const down = Object.assign(new Error('net'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
+  finance.creditRefund.mockRejectedValueOnce(down).mockResolvedValue({ id: 1 });
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="credit-refund"]');
+  setValue(container.querySelector('input[name="refundAmount"]'), '150');
+  setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد');
+  await click('button[data-action="credit-refund-review"]');
+  await click('button[data-action="credit-refund-confirm"]');
+  const reads = finance.statement.mock.calls.length;
+  // The first refund landed: only 50.00 is left on the credit.
+  finance.statement.mockResolvedValue({ ...statement, account, credits: [{ ...statement.credits[0], available: '50.00' }] });
+  await click('button[data-action="credit-refund-back"]');
+  await act(async () => { setValue(container.querySelector('input[name="refundReason"]'), 'تحويل زائد ثان'); await flush(); });
+  await act(async () => { await flush(); });
+  expect(finance.statement.mock.calls.length).toBeGreaterThan(reads);
+  const hint = container.querySelector('[data-hint="refund-uncertain"]');
+  expect(hint.textContent).toContain('قد يكون الرد السابق سُجّل');
+  expect(hint.textContent).toContain('50.00 ر.س');
+  expect(container.querySelector('input[name="refundAmount"]').value).toBe('50.00');
+});

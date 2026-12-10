@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
-import { formatSar, positiveMoney } from '../../utils/awMoneyText';
+import { formatSar, isMoneyText, normalizeMoneyInput, positiveMoney, toHalalas } from '../../utils/awMoneyText';
 import { awV2Message } from '../../utils/awV2';
 import { ContractorPicker } from './BankPickers';
 import { OFF_TEXT, REASON_KIND, RECEIVABLE_STATUS, moneyField, proofError, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
@@ -24,13 +24,17 @@ export default function SettlementReceivables({ ctx }) {
   const [shownForm, setShownForm] = useState(false);
   const [fileKey, setFileKey] = useState(0);
   const [submitted, setSubmitted] = useState(false);
+  // Set when the user edits after an uncertain failure (the first offset may have landed): the receivable is re-read, the amount is
+  // capped to the fresh remaining, and a warning stays until a success or another receivable.
+  const [uncertain, setUncertain] = useState(false);
 
   const cmd = useSettlementCommand(ctx, 'offset', {
     onApplied: (result) => {
       ctx.setNotice(t(`سُجّل الخصم. المتبقي على المقاول ${formatSar(result?.remaining, lang)}.`, `Offset recorded. Remaining ${formatSar(result?.remaining, lang)}.`));
-      setForm(blank); setShownForm(false); setSubmitted(false); setFileKey((n) => n + 1); bump();
+      setForm(blank); setShownForm(false); setSubmitted(false); setUncertain(false); setFileKey((n) => n + 1); bump();
     },
     onConflict: bump,
+    onUncertainEdit: () => { setUncertain(true); bump(); },
   });
 
   // Custody balance of the contractor, from the contractor statement (context for the offset).
@@ -49,12 +53,16 @@ export default function SettlementReceivables({ ctx }) {
     if (!list.loaded || cmd.locked || form.receivableId === null) return;
     const fresh = list.items.find((r) => r.id === form.receivableId);
     if (!fresh) { setShownForm(false); return; }
-    if (!form.touched.amount && form.amount !== fresh.remaining) setForm((f) => ({ ...f, amount: fresh.remaining }));
-  }, [list.items, list.loaded, cmd.locked, form.receivableId, form.touched.amount, form.amount]);
+    if (!form.touched.amount) { if (form.amount !== fresh.remaining) setForm((f) => ({ ...f, amount: fresh.remaining })); return; }
+    const typed = normalizeMoneyInput(form.amount);
+    if (uncertain && !list.loading && isMoneyText(typed) && isMoneyText(fresh.remaining) && toHalalas(typed) > toHalalas(fresh.remaining)) {
+      setForm((f) => ({ ...f, amount: fresh.remaining }));
+    }
+  }, [list.items, list.loaded, list.loading, cmd.locked, form.receivableId, form.touched.amount, form.amount, uncertain]);
 
-  const chooseContractor = (c) => { cmd.touch(); setForm(blank); setShownForm(false); setSubmitted(false); setContractor(c); };
+  const chooseContractor = (c) => { cmd.touch(); setUncertain(false); setForm(blank); setShownForm(false); setSubmitted(false); setContractor(c); };
   const openForm = (r) => {
-    if (form.receivableId !== r.id) { cmd.touch(); setForm({ ...blank, receivableId: r.id, amount: r.remaining }); setSubmitted(false); setFileKey((n) => n + 1); }
+    if (form.receivableId !== r.id) { cmd.touch(); setUncertain(false); setForm({ ...blank, receivableId: r.id, amount: r.remaining }); setSubmitted(false); setFileKey((n) => n + 1); }
     ctx.setNotice(''); setShownForm(true);
   };
   const set = (key, value) => { cmd.touch(); setForm((f) => ({ ...f, [key]: value, touched: { ...f.touched, [key]: true } })); };
@@ -70,7 +78,7 @@ export default function SettlementReceivables({ ctx }) {
 
   const record = (event) => {
     event.preventDefault();
-    if (!canWrite || !target) return;
+    if (!canWrite || !target || (uncertain && list.loading)) return;
     if (Object.keys(errors).length) {
       setSubmitted(true);
       const first = ['amount', 'reference', 'file'].find((k) => errors[k]);
@@ -117,7 +125,11 @@ export default function SettlementReceivables({ ctx }) {
         <input key={fileKey} name="offsetProof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" aria-invalid={Boolean(shown('file'))} aria-describedby={idFor('file')}
           onChange={(e) => set('file', e.target.files?.[0] || null)} /></label>
       {shown('file') ? <span id={idFor('file')} className="form-error">{shown('file')}</span> : null}
-      <button type="submit" className="btn-primary" data-action="record-offset" disabled={!canWrite || cmd.blocked || cmd.busy}>{t('تسجيل الخصم', 'Record offset')}</button>
+      {uncertain ? <p className="aw2-badge aw2-state-warn" role="status" data-hint="offset-uncertain">{list.loading
+        ? t('قد يكون الخصم السابق سُجّل؛ جارٍ تحديث المتبقي...', 'The previous offset may have been recorded; refreshing the remaining balance...')
+        : t(`قد يكون الخصم السابق سُجّل؛ راجع المتبقي المحدّث قبل الإرسال. المتبقي الآن ${formatSar(target.remaining, lang)}.`,
+          `The previous offset may have been recorded; check the refreshed balance before sending. Remaining now ${formatSar(target.remaining, lang)}.`)}</p> : null}
+      <button type="submit" className="btn-primary" data-action="record-offset" disabled={!canWrite || cmd.blocked || cmd.busy || (uncertain && list.loading)}>{t('تسجيل الخصم', 'Record offset')}</button>
       <button type="button" className="btn-light" data-action="close-offset" disabled={cmd.locked || cmd.busy} onClick={() => setShownForm(false)}>{t('إغلاق', 'Close')}</button>
     </form> : null}
   </div>;

@@ -25,8 +25,8 @@ export default function SettlementBatches({ ctx }) {
     {lines.error ? <p role="alert" className="form-error">{lines.error}</p> : null}
     {batches.items.map((b) => <BatchCard key={b.id} batch={b} lines={lines.items} ctx={ctx} />)}
     {batches.loaded && !batches.items.length ? <p className="aw2-hint">{t('لا توجد دفعات بهذه الحالة.', 'No batches with this status.')}</p> : null}
-    {batches.cursor ? <button type="button" className="btn-light" data-action="more-batches" onClick={batches.more}>{t('تحميل المزيد من الدفعات', 'Load more batches')}</button> : null}
-    {canConfirm && lines.cursor ? <button type="button" className="btn-light" data-action="more-payout-lines" onClick={lines.more}>
+    {batches.cursor ? <button type="button" className="btn-light" data-action="more-batches" disabled={batches.loading} onClick={batches.more}>{t('تحميل المزيد من الدفعات', 'Load more batches')}</button> : null}
+    {canConfirm && lines.cursor ? <button type="button" className="btn-light" data-action="more-payout-lines" disabled={lines.loading} onClick={lines.more}>
       {t('تحميل المزيد من حركات الصرف البنكية', 'Load more payout bank lines')}</button> : null}
   </div>;
 }
