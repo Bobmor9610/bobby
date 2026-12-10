@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
-import { formatSar, isMoneyText, normalizeDecimalInput, normalizeMoneyInput, toHalalas } from '../../utils/awMoneyText';
+import { formatSar, normalizeDecimalInput } from '../../utils/awMoneyText';
 import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
+import CreditRefundForm, { positiveMoney } from './CreditRefundForm';
 
 const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 const EMPTY = { kind: 'company', legalName: '', legalNameEn: '', vatStatus: 'unknown', vatNumber: '', crNumber: '', taxGroupVatNumber: '', city: '', line: '',
@@ -14,11 +15,9 @@ const CHANNELS = { email: ['بريد إلكتروني', 'Email'], whatsapp: ['و
 const STATUSES = { active: ['نشط', 'Active'], needs_review: ['يحتاج تحقق', 'Needs review'], inactive: ['موقوف', 'Inactive'] };
 const DOC_KINDS = { invoice: ['فاتورة خارجية', 'External invoice'], credit_note: ['إشعار دائن', 'Credit note'] };
 const CREDIT_KINDS = { bank_transaction: ['حوالة بنكية', 'Bank transfer'], credit_note: ['إشعار دائن', 'Credit note'] };
-const ZERO = toHalalas('0.00');
 
 const pickText = (map, key, ar) => (map[key] ? map[key][ar ? 0 : 1] : key || '—');
 const options = (map, ar) => Object.keys(map).map((value) => <option key={value} value={value}>{map[value][ar ? 0 : 1]}</option>);
-const positive = (text) => isMoneyText(text) && toHalalas(text) > ZERO;
 
 function formFromAccount(a) {
   return { ...EMPTY, id: a.id, version: a.version, kind: a.kind || 'company', legalName: a.legalName || '', legalNameEn: a.legalNameEn || '',
@@ -64,43 +63,6 @@ function accountErrors(form, ar) {
   return e;
 }
 
-// One refund action per credit with an available balance: typed amount, reason, then an explicit confirm step.
-function CreditRefund({ credit, lang, canWrite, guard, setMessage, onDone }) {
-  const ar = lang === 'ar';
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  const done = useCallback(() => { setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone]);
-  const cmd = useAwCommand({ lang, onApplied: done, onCurrent: onDone, onReload: onDone, onMessage: setMessage, guard });
-  const normalized = normalizeMoneyInput(amount);
-  const valid = positive(normalized) && toHalalas(normalized) <= toHalalas(credit.available) && reason.trim().length >= 3;
-  const send = () => cmd.run(() => ({ sourceKind: credit.kind, sourceId: credit.id, amount: normalized, reason: reason.trim() }),
-    (body, key) => finance.creditRefund(body, key));
-  if (!open) {
-    return <button type="button" className="btn-light" data-action="credit-refund" data-credit={`${credit.kind}-${credit.id}`} disabled={!canWrite}
-      onClick={() => { setMessage(''); setOpen(true); }}>{ar ? 'رد الرصيد' : 'Refund balance'}</button>;
-  }
-  return <div data-form="credit-refund">
-    <label>{ar ? 'المبلغ المراد رده (ر.س)' : 'Refund amount (SAR)'}
-      <input name="refundAmount" inputMode="decimal" placeholder="0.00" dir="ltr" value={amount} disabled={confirming}
-        onChange={(e) => { cmd.touch(); setAmount(e.target.value); }} /></label>
-    <label>{ar ? 'سبب الرد' : 'Reason'}
-      <input name="refundReason" maxLength={1000} value={reason} disabled={confirming}
-        onChange={(e) => { cmd.touch(); setReason(e.target.value); }} /></label>
-    {confirming
-      ? <>
-        <p role="status">{ar ? 'تأكيد رد' : 'Confirm refund of'} <span className="aw2-amount">{formatSar(normalized, lang)}</span> ({credit.reference})</p>
-        <button type="button" className="btn-primary" data-action="credit-refund-confirm" disabled={!canWrite || !valid || cmd.busy} onClick={send}>{ar ? 'تأكيد الرد' : 'Confirm refund'}</button>
-        <button type="button" className="btn-light" data-action="credit-refund-back" disabled={cmd.busy} onClick={() => setConfirming(false)}>{ar ? 'رجوع' : 'Back'}</button>
-      </>
-      : <>
-        <button type="button" className="btn-primary" data-action="credit-refund-review" disabled={!canWrite || !valid} onClick={() => setConfirming(true)}>{ar ? 'مراجعة الرد' : 'Review refund'}</button>
-        <button type="button" className="btn-light" onClick={() => setOpen(false)}>{ar ? 'إلغاء' : 'Cancel'}</button>
-      </>}
-  </div>;
-}
-
 function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onRefundDone, onDownload, downloading }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
@@ -117,7 +79,7 @@ function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onR
         <th scope="col">{t('المبلغ', 'Amount')}</th><th scope="col">{t('المتاح', 'Available')}</th>{!readOnly ? <th scope="col">{t('إجراء', 'Action')}</th> : null}</tr></thead>
       <tbody>{(statement.credits || []).map((c) => <tr key={`${c.kind}-${c.id}`}><td>{c.reference}</td><td>{pickText(CREDIT_KINDS, c.kind, ar)}</td><td>{c.date}</td>
         <td>{formatSar(c.amount, lang)}</td><td>{formatSar(c.available, lang)}</td>
-        {!readOnly ? <td>{positive(c.available) ? <CreditRefund credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} /> : '—'}</td> : null}</tr>)}</tbody></table>
+        {!readOnly ? <td>{positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} /> : '—'}</td> : null}</tr>)}</tbody></table>
     <dl>
       <dt>{t('إجمالي الفواتير', 'Invoiced')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.invoiced, lang)}</dd>
       <dt>{t('إشعارات الدائن', 'Credited')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.credited, lang)}</dd>
