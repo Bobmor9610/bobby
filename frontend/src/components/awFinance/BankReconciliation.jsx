@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
-import { awV2Message } from '../../utils/awV2';
+import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import BankLineDetail from './BankLinePanels';
+import useUncertainEdit from './useUncertainEdit';
 import { ContractorPicker, CustomerPicker, contractorName, useContractors } from './BankPickers';
 import { DIRECTIONS, FORCED_DIRECTION, PURPOSES, bankLineErrors, bankLinePayload, lineStatus, needsContractor, riyadhToday, takesCustomer, word } from './bankLineRules';
 
@@ -92,14 +93,19 @@ export default function BankReconciliation({ lang, readOnly }) {
     loadLines(null);
   }), [loadLines]);
 
+  // After an uncertain failure (network, 503, 429) the first line may have been recorded; an edit starts a new key, so the edit
+  // re-reads the open lines and a warning stays until the next save succeeds. The server's unique (reference, date, amount,
+  // direction) guard stops an exact duplicate; this warning covers a corrected amount or reference.
+  const recordUncertain = useUncertainEdit(() => loadLines(null));
   const createCmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: () => loadLines(null),
     onApplied: () => {
+      recordUncertain.clear();
       setNotice(t('سُجّلت الحركة.', 'The line was recorded.'));
       setForm(blankForm()); setFile(null); setFileKey((n) => n + 1); setSubmitted(false); setTouched({});
       loadLines(null);
     } });
   const set = (key, value) => {
-    createCmd.touch(); setNotice(''); setTouched((x) => ({ ...x, [key]: true }));
+    createCmd.touch(); recordUncertain.onEdit(); setNotice(''); setTouched((x) => ({ ...x, [key]: true }));
     setForm((f) => {
       const next = { ...f, [key]: value };
       if (key === 'purpose') {
@@ -114,7 +120,7 @@ export default function BankReconciliation({ lang, readOnly }) {
   const shown = (key) => (submitted || touched[key] ? errors[key] : '');
   const record = (event) => {
     event.preventDefault();
-    if (!canWrite) return;
+    if (!canWrite || recordUncertain.recheck === 'pending') return;
     if (Object.keys(errors).length) {
       setSubmitted(true);
       // Move focus to the first invalid field, in form order.
@@ -126,8 +132,10 @@ export default function BankReconciliation({ lang, readOnly }) {
     const snapshot = { form, file };
     createCmd.run(() => ({ payload: bankLinePayload(snapshot.form), file: snapshot.file }), async (body, key) => {
       // The proof upload shares the command key: the file is content addressed, so a retry returns the same file id.
-      const evidence = body.file ? await finance.uploadEvidence('bank_proof', body.file, key) : null;
-      return finance.bankCreate({ ...body.payload, ...(evidence ? { evidenceFileId: evidence.id } : {}) }, key);
+      try {
+        const evidence = body.file ? await finance.uploadEvidence('bank_proof', body.file, key) : null;
+        return await finance.bankCreate({ ...body.payload, ...(evidence ? { evidenceFileId: evidence.id } : {}) }, key);
+      } catch (e) { recordUncertain.mark(awV2ErrorKind(e) === 'retry'); throw e; }
     });
   };
 
@@ -166,10 +174,12 @@ export default function BankReconciliation({ lang, readOnly }) {
       <FieldError id={idFor('contractor')} text={shown('contractor')} />
       <label>{t('إثبات الحركة (اختياري، صورة أو PDF)', 'Proof (optional, image or PDF)')}
         <input key={fileKey} name="proof" type="file" aria-invalid={Boolean(shown('file'))} aria-describedby={idFor('file')} accept="image/jpeg,image/png,image/webp,application/pdf"
-          onChange={(e) => { createCmd.touch(); setNotice(''); setTouched((x) => ({ ...x, file: true })); setFile(e.target.files?.[0] || null); }} /></label>
+          onChange={(e) => { createCmd.touch(); recordUncertain.onEdit(); setNotice(''); setTouched((x) => ({ ...x, file: true })); setFile(e.target.files?.[0] || null); }} /></label>
       <FieldError id={idFor('file')} text={shown('file')} />
+      {recordUncertain.warned ? <p className="aw2-badge aw2-state-warn" role="status" data-hint="record-uncertain">{t('قد تكون الحركة السابقة سُجّلت؛ راجع قائمة الحركات قبل الحفظ.',
+        'The previous line may have been recorded; check the list of lines before saving.')}</p> : null}
       {!canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
-      <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy}>{t('تسجيل', 'Record')}</button>
+      <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy || recordUncertain.recheck === 'pending'}>{t('تسجيل', 'Record')}</button>
     </form> : null}
 
     <article className="panel">

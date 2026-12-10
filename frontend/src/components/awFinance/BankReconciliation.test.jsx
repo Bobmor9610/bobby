@@ -456,3 +456,24 @@ test('bank credit refund: after an uncertain failure, an edit re-reads the line 
   expect(q('button[data-action="credit-refund-review"]').disabled).toBe(false);
   expect(q('[data-hint="refund-uncertain"]').textContent).toContain('300.00 ر.س');
 });
+
+test('record line: an edit after an uncertain failure refreshes the open lines and keeps an Arabic warning until the next save succeeds', async () => {
+  finance.bankCreate.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 9 });
+  await render();
+  setValue(q('input[name="amount"]'), '100');
+  setValue(q('input[name="bankReference"]'), 'REF 1');
+  setValue(q('input[name="valueDate"]'), '2026-12-09');
+  setValue(q('select[name="customerAccount"]'), '7');
+  await submit();
+  expect(q('[data-hint="record-uncertain"]')).toBeNull();
+  const reads = finance.bankList.mock.calls.length;
+  await act(async () => { setValue(q('input[name="amount"]'), '110'); await flush(); });
+  expect(finance.bankList.mock.calls.length).toBeGreaterThan(reads);
+  expect(q('[data-hint="record-uncertain"]').textContent).toContain('قد تكون الحركة السابقة سُجّلت؛ راجع قائمة الحركات قبل الحفظ');
+  await act(async () => { setValue(q('input[name="bankReference"]'), 'REF 2'); await flush(); });
+  expect(q('[data-hint="record-uncertain"]')).not.toBeNull();
+  await submit();
+  expect(finance.bankCreate).toHaveBeenCalledTimes(2);
+  expect(finance.bankCreate.mock.calls[1][1]).not.toBe(finance.bankCreate.mock.calls[0][1]);
+  expect(q('[data-hint="record-uncertain"]')).toBeNull();
+});
