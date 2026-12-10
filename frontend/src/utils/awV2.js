@@ -146,6 +146,17 @@ const MESSAGES = Object.freeze({
   FIN_VALUE_DATE_INVALID: ['تاريخ القيمة غير صالح أو في المستقبل.', 'The value date is invalid or in the future.'],
   ADDITIONAL_WORKS_LEGACY_READ_ONLY: ['المسار القديم للقراءة فقط. استخدم المسار الجديد.', 'The old flow is read-only.'],
 });
+// One wording for the finance values the request file and the settlement screens both show (SQL enums), Arabic first.
+export const AW_PAYABLE_STATUS = Object.freeze({ awaiting_funds: ['بانتظار التوريد', 'Awaiting funds'], ready: ['جاهز للصرف', 'Ready'],
+  in_batch: ['ضمن دفعة صرف', 'In a payout batch'], paid: ['مصروف', 'Paid'], canceled: ['ملغى', 'Canceled'] });
+export const AW_REFUND_STATUS = Object.freeze({ approved: ['معتمد بانتظار التنفيذ', 'Approved, awaiting execution'],
+  executed_pending_verification: ['نُفّذ وبانتظار التحقق', 'Executed, awaiting verification'], executed: ['منفّذ', 'Executed'] });
+export const AW_REFUND_PAYER = Object.freeze({ company: ['الشركة', 'Company'], contractor: ['المقاول', 'Contractor'] });
+export const AW_REFUND_SCOPE = Object.freeze({ full: ['رد كامل', 'Full refund'], partial: ['رد جزئي', 'Partial refund'],
+  credit_balance: ['رد رصيد دائن', 'Credit balance refund'] });
+// Shown beside every finance write control while FINANCE_WRITES_ENABLED (or AW_V2_WRITES_ENABLED) is off.
+export const AW_WRITES_OFF_TEXT = Object.freeze(['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.']);
+
 const pick = (pair, lang) => (pair ? pair[lang === 'ar' ? 0 : 1] : '');
 export const awV2Status = (status, lang) => pick(AW_V2_STATUSES[status], lang) || status;
 export const awV2NextAction = (action, lang) => pick(NEXT[action], lang) || action;

@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar, normalizeDecimalInput, positiveMoney } from '../../utils/awMoneyText';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
+import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import CreditRefundForm from './CreditRefundForm';
 
-const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 const EMPTY = { kind: 'company', legalName: '', legalNameEn: '', vatStatus: 'unknown', vatNumber: '', crNumber: '', taxGroupVatNumber: '', city: '', line: '',
   phone: '', invoiceChannel: 'email', invoiceRecipient: '', paymentTermsDays: '30', status: 'active' };
 const KINDS = { company: ['شركة أو مؤسسة', 'Company'], individual: ['فرد', 'Individual'] };
@@ -260,7 +259,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
         <input name="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
       <button type="button" className="btn-light" data-action="search" onClick={search}>{t('بحث', 'Search')}</button>
       {!readOnly ? <button type="button" className="btn-primary" data-action="new-account" disabled={!canWrite || locked} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm({ ...EMPTY }); }}>{t('حساب جديد', 'New account')}</button> : null}
-      {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
+      {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
       {accounts.length === 0 ? <p className="aw2-hint">{t('لا توجد حسابات.', 'No accounts.')}</p> : null}
       <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" disabled={locked} data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
         {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}</button></li>)}</ul>

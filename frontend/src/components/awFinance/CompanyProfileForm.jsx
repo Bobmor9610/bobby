@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
+import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import { PROFILE_FIELDS, formFromProfile, profileErrors, profilePayload } from './financeSettingsRules';
 import useUncertainEdit from './useUncertainEdit';
 
-const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 
 // Company (seller) identity, saved as a new immutable version each time. The form starts empty when nothing is stored: no value is seeded.
 export default function CompanyProfileForm({ lang, canWrite }) {
@@ -88,7 +87,7 @@ export default function CompanyProfileForm({ lang, canWrite }) {
     {uncertain.recheck === 'failed' ? <p role="alert" className="form-error" data-hint="profile-recheck-failed">{t(
       'تعذّر التحقق من الإصدار الحالي؛ لا يمكن الإرسال قبل التحقق.', 'The current version could not be checked; sending is blocked until it is.')}
       <button type="button" className="btn-light" data-action="profile-recheck" onClick={uncertain.recheckNow}>{t('إعادة التحقق', 'Check again')}</button></p> : null}
-    {!canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
+    {!canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
     {error ? <p role="alert" className="form-error">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
   </>;

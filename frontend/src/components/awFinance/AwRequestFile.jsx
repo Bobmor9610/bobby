@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import repository from '../../repositories/awV2Repository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
-import { awV2Message, awV2Status } from '../../utils/awV2';
+import { AW_PAYABLE_STATUS, AW_REFUND_PAYER, AW_REFUND_SCOPE, AW_REFUND_STATUS, awV2Message, awV2Status } from '../../utils/awV2';
 import { statusTone } from '../awV2/AwRequestDetail';
 import {
   BuyerPanel, CancelPanel, ClosePanel, CompanyApprovalPanel, CorrectionPanel, CreditNotes, DeclinePanel, DirectTransferPanel, EvidenceLink,
@@ -14,11 +14,6 @@ const PRE_EXECUTION = ['pricing_pending', 'awaiting_customer_confirmation', 'awa
 const CREDIT_STATUSES = ['execution_approved', 'cancellation_pending_refund', 'canceled_refunded'];
 const METHOD = { contractor_collected: ['حصّله الفني نقدًا أو بتحويل', 'Collected by the technician'], direct_transfer: ['تحويل مباشر من العميل', 'Direct transfer'] };
 const RECEIPT_STATUS = { recorded: ['مسجّل', 'Recorded'], verified: ['مُتحقَّق منه', 'Verified'] };
-const PAYER = { contractor: ['من عهدة المقاول', 'From the contractor'], company: ['من الشركة', 'From the company'] };
-const REFUND_STATUS = { approved: ['معتمد', 'Approved'], executed_pending_verification: ['نُفّذ وبانتظار التحقق', 'Executed, pending verification'], executed: ['نُفّذ', 'Executed'] };
-const PAYABLE_STATUS = { awaiting_funds: ['بانتظار وصول العهدة', 'Awaiting funds'], ready: ['جاهز للصرف', 'Ready'], in_batch: ['ضمن دفعة صرف', 'In a payout batch'],
-  paid: ['مصروف', 'Paid'], canceled: ['ملغى', 'Canceled'] };
-const SCOPE = { full: ['رد كامل', 'Full refund'], partial: ['رد جزئي', 'Partial refund'] };
 const word = (map, key, ar) => (map[key] ? map[key][ar ? 0 : 1] : key);
 
 export default function AwRequestFile({ requestId, lang, readOnly, basePath }) {
@@ -82,11 +77,11 @@ export default function AwRequestFile({ requestId, lang, readOnly, basePath }) {
           {receiptError ? <span role="alert" className="form-error"> {receiptError}</span> : null}</p> : null}
         {r.companyApproval ? <p>{ar ? 'موافقة الشركة' : 'Company approval'}: {r.companyApproval.representativeName} · {money(r.companyApproval.approvedGross)} · {r.companyApproval.reference}{' '}
           <EvidenceLink fileId={r.companyApproval.evidenceFileId} lang={lang} /></p> : null}
-        {r.refunds.map((f) => <p key={f.id}>{word(SCOPE, f.scope, ar)}: <span className="finance-negative"><span className="sr-only">{ar ? 'مخصوم ' : 'minus '}</span>{money(f.amount)}</span>
-          {' · '}{word(PAYER, f.payer, ar)} · {word(REFUND_STATUS, f.status, ar)}{' '}<EvidenceLink fileId={f.proofFileId} lang={lang} label={ar ? 'إثبات الرد' : 'Refund proof'} /></p>)}
+        {r.refunds.map((f) => <p key={f.id}>{word(AW_REFUND_SCOPE, f.scope, ar)}: <span className="finance-negative"><span className="sr-only">{ar ? 'مخصوم ' : 'minus '}</span>{money(f.amount)}</span>
+          {' · '}{ar ? 'يدفعه' : 'Paid by'}: {word(AW_REFUND_PAYER, f.payer, ar)} · {word(AW_REFUND_STATUS, f.status, ar)}{' '}<EvidenceLink fileId={f.proofFileId} lang={lang} label={ar ? 'إثبات الرد' : 'Refund proof'} /></p>)}
         {r.externalInvoices.map((i) => <p key={i.id}>{i.kind === 'invoice' ? (ar ? 'فاتورة خارجية' : 'External invoice') : (ar ? 'إشعار دائن خارجي' : 'External credit note')} {i.number}: {money(i.grossAmount)}
           {i.due ? ` · ${ar ? 'المتبقي' : 'due'} ${money(i.due)}` : ''}</p>)}
-        {r.payable ? <p>{ar ? 'مستحق المقاول (صافي بدون ضريبة)' : 'Contractor payable (net of VAT)'}: {money(r.payable.amount)} · {word(PAYABLE_STATUS, r.payable.status, ar)}</p> : null}
+        {r.payable ? <p>{ar ? 'مستحق المقاول (صافي بدون ضريبة)' : 'Contractor payable (net of VAT)'}: {money(r.payable.amount)} · {word(AW_PAYABLE_STATUS, r.payable.status, ar)}</p> : null}
       </section>
     </article>
 

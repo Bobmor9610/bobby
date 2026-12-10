@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { normalizeMoneyInput } from '../../utils/awMoneyText';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
+import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import { formFromSettings, settingsErrors, settingsPayload } from './financeSettingsRules';
 import useUncertainEdit from './useUncertainEdit';
 
-const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 const KEYS = ['payoutOwnerThreshold', 'lateCollectionMinutes'];
 
 // Accounting settings: payout owner threshold (money text) and late-recording minutes (integer), saved against the stored version.
@@ -92,7 +91,7 @@ export default function FinanceSettingsForm({ lang, canWrite }) {
     {uncertain.recheck === 'failed' ? <p role="alert" className="form-error" data-hint="settings-recheck-failed">{t(
       'تعذّر التحقق من الإعدادات الحالية؛ لا يمكن الإرسال قبل التحقق.', 'The current settings could not be checked; sending is blocked until they are.')}
       <button type="button" className="btn-light" data-action="settings-recheck" onClick={uncertain.recheckNow}>{t('إعادة التحقق', 'Check again')}</button></p> : null}
-    {!canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
+    {!canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
     {error ? <p role="alert" className="form-error">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
     <button className="btn-primary" type="submit" data-action="settings-save" disabled={!canWrite || cmd.busy || Boolean(uncertain.recheck)}>{t('حفظ', 'Save')}</button>

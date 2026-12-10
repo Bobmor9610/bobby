@@ -2,14 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
+import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import BankLineDetail from './BankLinePanels';
 import useUncertainEdit from './useUncertainEdit';
 import { ContractorPicker, CustomerPicker, contractorName, useContractors } from './BankPickers';
 import { DIRECTIONS, FORCED_DIRECTION, PURPOSES, bankLineErrors, bankLinePayload, lineStatus, needsContractor, riyadhToday, takesCustomer, word } from './bankLineRules';
 
-const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 const blankForm = () => ({ direction: 'in', valueDate: riyadhToday(), amount: '', bankReference: '', counterparty: '', purpose: 'customer_receipt', customer: null, contractor: null });
 
 // Linked to its control with aria-describedby; no live region, so each message is read once, when the control is focused.
@@ -178,7 +177,7 @@ export default function BankReconciliation({ lang, readOnly }) {
       <FieldError id={idFor('file')} text={shown('file')} />
       {recordUncertain.warned ? <p className="aw2-badge aw2-state-warn" role="status" data-hint="record-uncertain">{t('قد تكون الحركة السابقة سُجّلت؛ راجع قائمة الحركات قبل الحفظ.',
         'The previous line may have been recorded; check the list of lines before saving.')}</p> : null}
-      {!canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
+      {!canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
       <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy || recordUncertain.recheck === 'pending'}>{t('تسجيل', 'Record')}</button>
     </form> : null}
 

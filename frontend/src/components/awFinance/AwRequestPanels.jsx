@@ -4,11 +4,10 @@ import financeRepository from '../../repositories/financeRepository';
 import {
   fromHalalas, isMoneyText, isQuantityText, normalizeDecimalInput, normalizeMoneyInput, sumMoneyText, toHalalas, toHundredths,
 } from '../../utils/awMoneyText';
-import { awV2Message } from '../../utils/awV2';
+import { AW_WRITES_OFF_TEXT, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 
 export const todayRiyadh = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
-const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 
 // One command hook per panel; they share the screen's in-flight guard, message and busy state (see AwRequestFile).
 function usePanel(ctx) {
@@ -18,7 +17,7 @@ function usePanel(ctx) {
 
 function Panel({ title, ctx, writable = true, children, tone }) {
   return <article className={`panel${tone ? ` ${tone}` : ''}`}><h3>{title}</h3>
-    {!writable ? <p className="aw2-hint" role="status">{OFF_TEXT[ctx.ar ? 0 : 1]}</p> : null}
+    {!writable ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ctx.ar ? 0 : 1]}</p> : null}
     {children}</article>;
 }
 

@@ -89,3 +89,15 @@ test('every accountant code has its own Arabic and English text', () => {
     expect(ar).not.toBe(awV2Message(withCode('NOPE', 409), 'ar'));
   });
 });
+
+describe('shared finance words', () => {
+  const { AW_PAYABLE_STATUS, AW_REFUND_STATUS, AW_WRITES_OFF_TEXT } = require('./awV2');
+  const shared = require('../components/awFinance/settlementShared');
+  it('the settlement screens use the same maps and off text as the request file', () => {
+    expect(shared.PAYABLE_STATUS).toBe(AW_PAYABLE_STATUS);
+    expect(shared.REFUND_STATUS).toBe(AW_REFUND_STATUS);
+    expect(shared.OFF_TEXT).toBe(AW_WRITES_OFF_TEXT);
+    expect(AW_WRITES_OFF_TEXT[0]).toBe('الحفظ غير مفعّل حاليًا.');
+    expect(AW_PAYABLE_STATUS.awaiting_funds[0]).toBe('بانتظار التوريد');
+  });
+});

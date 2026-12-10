@@ -262,3 +262,12 @@ test('choosing a bank line prefills and constrains the received time; only amoun
   await typeInto(time, '14:30');
   expect(container.querySelector('button[data-action="direct-transfer"]').disabled).toBe(false);
 });
+
+test('payable and refund words in the request file are the shared settlement words', async () => {
+  repository.getAccounting.mockResolvedValue({ ...pending, status: 'execution_approved',
+    refunds: [{ id: 8, scope: 'partial', amount: '1.00', payer: 'contractor', status: 'approved' }], payable: { amount: '50.00', status: 'in_batch' } });
+  await render();
+  expect(container.textContent).toContain('يدفعه: المقاول');
+  expect(container.textContent).toContain('معتمد بانتظار التنفيذ');
+  expect(container.textContent).toContain('ضمن دفعة صرف');
+});
