@@ -58,11 +58,30 @@ test('admin sees no decision controls but can request full cancellation, and can
   expect(container.textContent).toContain('العميل غيّر رأيه');
 });
 
+const noInvoice = () => ({ ...approvedCompany, refunds: [], externalInvoices: [] });
+const invoiced = () => ({ ...approvedCompany, externalInvoices: [{ id: 3, kind: 'invoice', number: 'INV-1', grossAmount: '72.45', due: '0.00' }],
+  refunds: [{ id: 8, scope: 'full', amount: '1.00', payer: 'company', status: 'executed' }] });
+const remount = async (file, readOnly) => {
+  await act(async () => root.unmount()); root = createRoot(container);
+  repository.getAccounting.mockResolvedValue(file); await render({ readOnly });
+};
+const has = (a) => container.querySelector(`button[data-action="${a}"]`) !== null;
+
 test('admin sees none of the accountant buttons on an execution_approved file', async () => {
-  repository.getAccounting.mockResolvedValue({ ...approvedCompany, externalInvoices: [{ id: 3, kind: 'invoice', number: 'INV-1', grossAmount: '72.45', due: '0.00' }],
-    refunds: [{ id: 8, scope: 'full', amount: '1.00', payer: 'company', status: 'executed' }] });
+  repository.getAccounting.mockResolvedValue(noInvoice());
   await render({ readOnly: true });
-  for (const a of ['invoice', 'credit-note', 'correction', 'close']) expect(container.querySelector(`button[data-action="${a}"]`)).toBeNull();
+  expect(has('invoice')).toBe(false); expect(has('close')).toBe(false);
+  await remount(invoiced(), true);
+  for (const a of ['credit-note', 'correction', 'close']) expect(has(a)).toBe(false);
+});
+
+test('the accountant sees the invoice button on a file without an invoice, and the rest on an invoiced file', async () => {
+  repository.getAccounting.mockResolvedValue(noInvoice());
+  await render({ readOnly: false });
+  expect(has('invoice')).toBe(true); expect(has('close')).toBe(true);
+  await remount(invoiced(), false);
+  for (const a of ['credit-note', 'correction', 'close']) expect(has(a)).toBe(true);
+  expect(has('invoice')).toBe(false);
 });
 
 test('a version conflict reloads the file and keeps the typed values', async () => {
@@ -212,13 +231,16 @@ test('approve failing with a retryable error does not freeze the return action',
   repository.executionReview.mockRejectedValueOnce({ response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } }).mockResolvedValue({});
   await render({ readOnly: false });
   expect(container.querySelector('button[data-action="review-return"]').disabled).toBe(true);
-  await click('button[data-action="review-approve"]');
   await typeInto(container.querySelector('textarea'), 'أعد القياس');
+  await click('button[data-action="review-approve"]');
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
   await click('button[data-action="review-return"]');
   const [, first] = repository.executionReview.mock.calls[0];
   const [, second, key2] = repository.executionReview.mock.calls[1];
   expect(first.action).toBe('approve');
-  expect([second.action, second.note, key2]).toEqual(['return', 'أعد القياس', 'k-2']);
+  const key1 = repository.executionReview.mock.calls[0][2];
+  expect([second.action, second.note]).toEqual(['return', 'أعد القياس']);
+  expect(key2).not.toBe(key1);
 });
 
 test('choosing a bank line prefills and constrains the received time; only amount and available both exact are listed', async () => {
@@ -233,6 +255,10 @@ test('choosing a bank line prefills and constrains the received time; only amoun
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '1');
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  const input = container.querySelector('input[type="datetime-local"]');
-  expect([input.value, input.min, input.max]).toEqual(['2026-12-08T00:00', '2026-12-08T00:00', '2026-12-08T23:59']);
+  const date = container.querySelector('input[type="date"]');
+  const time = container.querySelector('input[type="time"]');
+  expect([date.value, date.min, date.max, time.value]).toEqual(['2026-12-08', '2026-12-08', '2026-12-08', '']);
+  expect(container.querySelector('button[data-action="direct-transfer"]').disabled).toBe(true);
+  await typeInto(time, '14:30');
+  expect(container.querySelector('button[data-action="direct-transfer"]').disabled).toBe(false);
 });

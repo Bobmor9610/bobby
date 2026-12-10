@@ -141,7 +141,8 @@ export function DirectTransferPanel({ ctx }) {
   const [cursor, setCursor] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [bankId, setBankId] = useState('');
-  const [receivedAt, setReceivedAt] = useState('');
+  const [receivedDate, setReceivedDate] = useState('');
+  const [receivedTime, setReceivedTime] = useState('');
   const seq = useRef(0);
   const fetchPage = (next) => {
     seq.current += 1;
@@ -155,16 +156,13 @@ export function DirectTransferPanel({ ctx }) {
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { fetchPage(null); return () => { seq.current += 1; }; }, [r.grossTotal]);
-  const chosen = lines.find((t) => String(t.id) === bankId);
-  const day = chosen?.valueDate ? String(chosen.valueDate).slice(0, 10) : '';
   const pick = (e) => {
     cmd.touch(); setBankId(e.target.value);
     const line = lines.find((t) => String(t.id) === e.target.value);
-    setReceivedAt(line?.valueDate ? `${String(line.valueDate).slice(0, 10)}T00:00` : '');
+    setReceivedDate(line?.valueDate ? String(line.valueDate).slice(0, 10) : ''); setReceivedTime('');
   };
-  const at = receivedAt.length === 16 ? `${receivedAt}:00` : receivedAt;
   const submit = () => cmd.run(() => ({ expectedVersion: r.version, bankTransactionId: Number(bankId),
-    receivedAt: new Date(`${at}+03:00`).toISOString() }), (body, key) => repository.directTransfer(r.id, body, key));
+    receivedAt: new Date(`${receivedDate}T${receivedTime}:00+03:00`).toISOString() }), (body, key) => repository.directTransfer(r.id, body, key));
   return <Panel title={ar ? 'تحويل مباشر من العميل' : 'Direct transfer from the customer'} ctx={ctx} writable={canAw}>
     <p>{ar ? `المطلوب تحويل بمبلغ ${r.grossTotal} ر.س بالضبط.` : `Looking for a transfer of exactly ${r.grossTotal} SAR.`}</p>
     <label>{ar ? 'حركة بنكية واردة' : 'Incoming bank line'}<select value={bankId} onChange={pick}>
@@ -172,8 +170,9 @@ export function DirectTransferPanel({ ctx }) {
     {!lines.length && !loadError ? <p role="status">{ar ? 'لا توجد حركة واردة مفتوحة بهذا المبلغ في الصفحات المحمّلة.' : 'No open incoming line with this amount in the loaded pages.'}</p> : null}
     {cursor ? <button type="button" className="btn-light" onClick={() => fetchPage(cursor)}>{ar ? 'تحميل المزيد من الحركات' : 'Load more lines'}</button> : null}
     {loadError ? <p role="alert" className="form-error">{loadError}</p> : null}
-    <label>{ar ? 'وقت وصول المبلغ' : 'Received at'}<input type="datetime-local" min={day ? `${day}T00:00` : undefined} max={day ? `${day}T23:59` : undefined} value={receivedAt} onChange={(e) => { cmd.touch(); setReceivedAt(e.target.value); }} /></label>
-    <button type="button" className="btn-primary" data-action="direct-transfer" disabled={busy || !canAw || !bankId || !receivedAt} onClick={submit}>{ar ? 'تأكيد التحويل' : 'Verify transfer'}</button>
+    <label>{ar ? 'تاريخ وصول المبلغ (من الحركة البنكية)' : 'Received date (from the bank line)'}<input type="date" value={receivedDate} min={receivedDate} max={receivedDate} readOnly /></label>
+    <label>{ar ? 'وقت وصول المبلغ' : 'Received time'}<input type="time" required value={receivedTime} onChange={(e) => { cmd.touch(); setReceivedTime(e.target.value); }} /></label>
+    <button type="button" className="btn-primary" data-action="direct-transfer" disabled={busy || !canAw || !bankId || !receivedDate || !/^\d{2}:\d{2}$/.test(receivedTime)} onClick={submit}>{ar ? 'تأكيد التحويل' : 'Verify transfer'}</button>
   </Panel>;
 }
 
