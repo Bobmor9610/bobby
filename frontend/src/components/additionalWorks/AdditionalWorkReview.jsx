@@ -25,7 +25,7 @@ function RequestPhotos({ requestId, files, lang }) {
   </section>;
 }
 
-export default function AdditionalWorkReview({ requestId, lang = 'ar', role = 'accountant', onClose, onChanged }) {
+export default function AdditionalWorkReview({ requestId, lang = 'ar', role = 'accountant', readOnly = false, onClose, onChanged }) {
   const ar = lang === 'ar';
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -99,8 +99,8 @@ export default function AdditionalWorkReview({ requestId, lang = 'ar', role = 'a
     } finally { setBusy(false); }
   };
   const download = async kind => { setBusy(true); setError(''); try { await repository.download(request.id, kind); } catch (downloadError) { setError(awMessage(downloadError, lang)); } finally { setBusy(false); } };
-  const mayDecide = request?.canDecide === true && ['accountant', 'admin'].includes(role);
-  const mayVoid = role === 'admin' && request?.status === 'approved';
+  const mayDecide = !readOnly && request?.canDecide === true && ['accountant', 'admin'].includes(role);
+  const mayVoid = !readOnly && role === 'admin' && request?.status === 'approved';
   return createPortal(<div className="aw-review-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose?.(); }}><section ref={dialogRef} tabIndex={-1} className="aw-review panel" role="dialog" aria-modal="true" aria-label={ar ? 'مراجعة الأعمال الإضافية' : 'Additional works review'} dir={ar ? 'rtl' : 'ltr'}>
     <div className="aw-heading"><h2>{request?.requestNumber || (ar ? 'مراجعة الطلب' : 'Request review')}</h2><button className="btn-light" disabled={busy} type="button" onClick={onClose}>{ar ? 'إغلاق' : 'Close'}</button></div>
     {loading ? <p role="status">{ar ? 'جارٍ التحميل...' : 'Loading...'}</p> : null}

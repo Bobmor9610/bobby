@@ -240,8 +240,8 @@ function AppChrome() {
             <Route path="/accountant/bank" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="bank" /></ProtectedRoute>} />
             <Route path="/accountant/contractors" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="contractors" /></ProtectedRoute>} />
             <Route path="/accountant/reports" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="reports" /></ProtectedRoute>} />
-            <Route path="/admin/accounting" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace /></FinanceAdminGate></ProtectedRoute>} />
-            <Route path="/admin/accounting/additional-works" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace view="additional-works" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace readOnly /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/additional-works" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace view="additional-works" readOnly /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/requests" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="requests" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/requests/:requestId" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="request" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/customers" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="customers" /></FinanceAdminGate></ProtectedRoute>} />
