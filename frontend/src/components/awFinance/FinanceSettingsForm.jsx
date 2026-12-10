@@ -10,7 +10,7 @@ const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not e
 const KEYS = ['payoutOwnerThreshold', 'lateCollectionMinutes'];
 
 // Accounting settings: payout owner threshold (money text) and late-recording minutes (integer), saved against the stored version.
-export default function FinanceSettingsForm({ lang, canWrite, guard }) {
+export default function FinanceSettingsForm({ lang, canWrite }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
   const [form, setForm] = useState(null);
@@ -35,7 +35,12 @@ export default function FinanceSettingsForm({ lang, canWrite, guard }) {
 
   const uncertain = useUncertainEdit(load);
   const reload = useCallback(() => load().catch((e) => setError(awV2Message(e, lang))), [load, lang]);
-  const cmd = useAwCommand({ lang, guard, onMessage: setError, onReload: reload, onCurrent: reload,
+  // Owner-page wording for a version conflict or any other reload-kind failure (the AW request text talks about a request).
+  const conflict = useCallback(() => {
+    setError(lang === 'ar' ? 'تغيّرت البيانات من مستخدم آخر؛ أُعيد التحميل. راجع القيم ثم أعد المحاولة.' : 'The data was changed by another user; reloaded. Review and retry.');
+    reload();
+  }, [reload, lang]);
+  const cmd = useAwCommand({ lang, onMessage: setError, onReload: conflict, onCurrent: conflict,
     onApplied: (saved) => {
       uncertain.clear(); touchedRef.current = {}; setTouched({}); setShowErrors(false);
       setForm((f) => ({ ...f, version: saved?.version ?? f.version, payoutOwnerThreshold: normalizeMoneyInput(f.payoutOwnerThreshold) }));
@@ -77,6 +82,8 @@ export default function FinanceSettingsForm({ lang, canWrite, guard }) {
     <h2>{t('إعدادات المحاسبة', 'Accounting settings')}</h2>
     <p>{t('الإصدار الحالي', 'Current version')}: {form.version}</p>
     {field('payoutOwnerThreshold', 'حد تأكيد المالك لدفعات الصرف (ر.س)', 'Owner confirmation threshold (SAR)', 'decimal')}
+    <p className="aw2-hint">{t('ينطبق الحد حين يكون في النظام محاسب واحد نشط فقط: دفعة الصرف التي يتجاوز مبلغها الحد يؤكدها مالك النظام. القيمة 0.00 تعني أن كل دفعة تحتاج تأكيد المالك إلى أن يرفع الحد.',
+      'The limit applies only while one accountant is active: a payout batch above it is confirmed by the system owner. 0.00 means every batch needs the owner until the limit is raised.')}</p>
     {field('lateCollectionMinutes', 'دقائق علامة التسجيل المتأخر (من 1 إلى 1440)', 'Late recording minutes (1 to 1440)', 'numeric')}
     {uncertain.recheck === 'pending' ? <p className="aw2-badge aw2-state-warn" role="status" data-hint="settings-uncertain">{t(
       'قد يكون الحفظ السابق تم؛ جارٍ التحقق من الإعدادات الحالية...', 'The previous save may have gone through; checking the current settings...')}</p> : null}

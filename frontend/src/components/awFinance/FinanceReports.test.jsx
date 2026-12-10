@@ -107,3 +107,23 @@ test('a failed download shows the mapped message and frees the button', async ()
   expect(container.querySelector('[role="alert"]').textContent).toContain('5000');
   expect(container.querySelector('button[data-download="awaiting-external-invoice"]').disabled).toBe(false);
 });
+
+test('only a request number links to the request; an id column is plain text', async () => {
+  await render();
+  const payables = container.querySelector('details[data-section-key="payablesReady"]');
+  expect(payables.querySelector('a')).toBeNull();
+  expect(payables.textContent).toContain('4');
+  const link = container.querySelector('details[data-section-key="unverifiedReceipts"] a');
+  expect(link.textContent).toBe('AWR-2026-000007');
+  expect(link.getAttribute('href')).toBe('/accountant/requests/7');
+});
+
+test('refresh reloads the reconciliation, the checks and the awaiting list', async () => {
+  await render();
+  const reports = finance.report.mock.calls.length;
+  const lists = repository.listAccounting.mock.calls.length;
+  await click('button[data-action="reports-refresh"]');
+  expect(finance.report.mock.calls.length).toBe(reports + 2);
+  expect(repository.listAccounting.mock.calls.length).toBe(lists + 1);
+  expect(repository.listAccounting).toHaveBeenLastCalledWith('awaiting_external_invoice', null);
+});

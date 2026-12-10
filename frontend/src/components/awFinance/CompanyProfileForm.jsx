@@ -8,7 +8,7 @@ import useUncertainEdit from './useUncertainEdit';
 const OFF_TEXT = ['الحفظ غير مفعّل حاليًا.', 'Saving is not enabled right now.'];
 
 // Company (seller) identity, saved as a new immutable version each time. The form starts empty when nothing is stored: no value is seeded.
-export default function CompanyProfileForm({ lang, canWrite, guard }) {
+export default function CompanyProfileForm({ lang, canWrite }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
   const [current, setCurrent] = useState(null);
@@ -37,7 +37,12 @@ export default function CompanyProfileForm({ lang, canWrite, guard }) {
   // The re-read after an uncertain failure only refreshes the stored version shown to the person; the typed values stay.
   const uncertain = useUncertainEdit(useCallback(() => finance.supplierProfile().then(setCurrent), []));
   const reload = useCallback(() => load().catch((e) => setError(awV2Message(e, lang))), [load, lang]);
-  const cmd = useAwCommand({ lang, guard, onMessage: setError, onReload: reload, onCurrent: reload,
+  // Owner-page wording for a version conflict or any other reload-kind failure (the AW request text talks about a request).
+  const conflict = useCallback(() => {
+    setError(lang === 'ar' ? 'تغيّرت البيانات من مستخدم آخر؛ أُعيد التحميل. راجع القيم ثم أعد المحاولة.' : 'The data was changed by another user; reloaded. Review and retry.');
+    reload();
+  }, [reload, lang]);
+  const cmd = useAwCommand({ lang, onMessage: setError, onReload: conflict, onCurrent: conflict,
     onApplied: (saved) => {
       uncertain.clear(); setConfirming(false); touchedRef.current = {}; setTouched({}); setShowErrors(false);
       setNotice(t(`حُفظ الإصدار ${saved?.version}.`, `Saved version ${saved?.version}.`));

@@ -186,3 +186,57 @@ test('settings: an unedited retry after an uncertain failure resends the same ke
   expect(container.querySelector('button[data-action="settings-save"]').disabled).toBe(false);
   expect(container.querySelector('input[name="lateCollectionMinutes"]').value).toBe('50');
 });
+
+test('a settings conflict uses the owner-page wording, not the request wording', async () => {
+  finance.saveSettings.mockRejectedValueOnce(failure(409, 'AW_VERSION_CONFLICT'));
+  await render();
+  setValue('lateCollectionMinutes', '45');
+  await submit('settings');
+  expect(container.textContent).toContain('تغيّرت البيانات من مستخدم آخر');
+  expect(container.textContent).not.toContain('تغيّر الطلب');
+});
+
+test('a profile conflict rebuilds the form from the stored version and keeps only the touched fields', async () => {
+  finance.supplierProfile.mockResolvedValue({ configured: true, version: 1, ...BODY });
+  finance.saveSupplierProfile.mockRejectedValueOnce(failure(409, 'AW_VERSION_CONFLICT'));
+  await render();
+  setValue('city', 'الدمام');
+  await submit('supplier');
+  finance.supplierProfile.mockResolvedValue({ configured: true, version: 2, ...BODY, legalNameEn: 'Changed By Another Owner', city: 'الخبر' });
+  await click('button[data-action="profile-confirm"]');
+  expect(container.textContent).toContain('تغيّرت البيانات من مستخدم آخر');
+  await click('button[data-action="profile-back"]');
+  expect(container.querySelector('input[name="legalNameEn"]').value).toBe('Changed By Another Owner');
+  expect(container.querySelector('input[name="city"]').value).toBe('الدمام');
+  expect(container.textContent).toContain('2');
+});
+
+test('the page shows a loading state while the status loads and reads nothing', async () => {
+  useAwStatus.mockReturnValue({ ...OWNER, loading: true });
+  await render();
+  expect(container.querySelector('[role="status"]').textContent).toContain('جارٍ التحميل');
+  expect(container.querySelector('form')).toBeNull();
+  expect(finance.supplierProfile).not.toHaveBeenCalled();
+});
+
+test('each form has its own in-flight guard: a profile save in flight does not block the settings save', async () => {
+  let release;
+  finance.saveSupplierProfile.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  finance.saveSettings.mockResolvedValue({ version: 2 });
+  await render();
+  fillProfile();
+  await submit('supplier');
+  await click('button[data-action="profile-confirm"]');
+  expect(container.querySelector('button[data-action="profile-confirm"]').disabled).toBe(true);
+  expect(container.querySelector('button[data-action="settings-save"]').disabled).toBe(false);
+  setValue('lateCollectionMinutes', '45');
+  await submit('settings');
+  expect(finance.saveSettings).toHaveBeenCalledTimes(1);
+  await act(async () => { release({ id: 1, version: 1 }); await flush(); });
+  expect(container.textContent).toContain('حُفظ الإصدار 1');
+});
+
+test('the threshold has an owner help line that says what 0.00 means', async () => {
+  await render();
+  expect(container.querySelector('form[data-form="settings"]').textContent).toContain('0.00 تعني أن كل دفعة تحتاج تأكيد المالك');
+});

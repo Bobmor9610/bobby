@@ -56,7 +56,7 @@ function Section({ spec, data, lang, basePath }) {
     <summary>{ar ? arLabel : enLabel}: <span className="finance-count">{count}</span>{data?.total ? <> · <span className="aw2-amount">{formatSar(data.total, lang)}</span></> : null}</summary>
     {items.length ? <table className="aw2-table"><thead><tr>{columns.map(([field, a, e]) => <th key={field} scope="col">{ar ? a : e}</th>)}</tr></thead>
       <tbody>{items.map((item, index) => <tr key={`${key}-${index}`}>{columns.map(([field, , , kind], position) => <td key={field}>
-        {position === 0 && item.requestId && basePath ? <Link to={`${basePath}/requests/${item.requestId}`}>{cell(item[field], kind, lang)}</Link> : cell(item[field], kind, lang)}</td>)}</tr>)}</tbody></table> : null}
+        {field === 'requestNumber' && item.requestId && basePath ? <Link to={`${basePath}/requests/${item.requestId}`}>{cell(item[field], kind, lang)}</Link> : cell(item[field], kind, lang)}</td>)}</tr>)}</tbody></table> : null}
     {count > items.length ? <p className="aw2-hint">{ar ? `يُعرض أول ${items.length} من ${count}. نزّل ملف Excel للقائمة الكاملة.` : `Showing the first ${items.length} of ${count}. Download the Excel file for the full list.`}</p> : null}
   </details>;
 }
@@ -126,7 +126,7 @@ export default function FinanceReports({ lang, basePath }) {
       {recon.status === 'failed' ? <p role="alert" className="form-error">{recon.error}</p> : null}
       {recon.data ? SECTIONS.map((spec) => <Section key={spec[0]} spec={spec} data={recon.data[spec[0]]} lang={lang} basePath={basePath} />) : null}
       <div className="aw2-actions">
-        <button type="button" className="btn-light" data-action="reports-refresh" onClick={loadReports}>{t('تحديث', 'Refresh')}</button>
+        <button type="button" className="btn-light" data-action="reports-refresh" onClick={() => { loadReports(); loadList(null); }}>{t('تحديث', 'Refresh')}</button>
         {downloadButton('reconciliation', t('تنزيل المطابقة (Excel)', 'Download reconciliation (Excel)'))}
       </div></article>
     <article className="panel"><h2>{t('فحوص السلامة', 'Integrity checks')}</h2>

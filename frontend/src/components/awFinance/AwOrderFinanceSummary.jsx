@@ -12,9 +12,11 @@ const PAYMENT = {
   refunded: ['رُدّ المبلغ', 'Refunded', 'info'], canceled: ['أُلغي قبل الدفع', 'Canceled before payment', 'bad'], closed: ['مغلق ماليًا', 'Financially closed', 'ok'],
 };
 const COMPANY_APPROVED = ['معتمد من الشركة', 'Approved by the company', 'ok'];
+const COMPANY_AWAITING = ['بانتظار اعتماد الشركة', 'Awaiting company approval', 'warn'];
 const UNKNOWN = ['حالة الدفع غير معروفة', 'Payment state unknown', 'info'];
 const paymentWords = (item) => {
   if (item.paymentState === 'paid' && item.buyerKind === 'company') return COMPANY_APPROVED;
+  if (item.paymentState === 'awaiting' && item.buyerKind === 'company') return COMPANY_AWAITING;
   return PAYMENT[item.paymentState] || UNKNOWN;
 };
 

@@ -72,3 +72,11 @@ test('no bank data is rendered', async () => {
   await render();
   expect(container.textContent).not.toMatch(/SA0000|BR-1/);
 });
+
+test('a company request whose price is not locked yet awaits the company, not payment', async () => {
+  useAwStatus.mockReturnValue(ON);
+  repository.orderSummary.mockResolvedValue({ items: [item({ buyerKind: 'company', paymentState: 'awaiting', status: 'awaiting_company_approval' })] });
+  await render();
+  expect(container.textContent).toContain('بانتظار اعتماد الشركة');
+  expect(container.textContent).not.toContain('بانتظار الدفع');
+});
