@@ -2,7 +2,8 @@ import React, { useCallback, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { formatSar } from '../../utils/awMoneyText';
 import { EvidenceLink } from './AwRequestPanels';
-import { OFF_TEXT, PAYER, REFUND_STATUS, SCOPE, riyadhDate, sameMoney, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { riyadhDate } from '../../utils/riyadhDate';
+import { OFF_TEXT, PAYER, REFUND_STATUS, SCOPE, sameMoney, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
 
 const FILTERS = [['approved', 'بانتظار التنفيذ', 'Awaiting execution'], ['executed_pending_verification', 'بانتظار التحقق', 'Awaiting verification']];
 

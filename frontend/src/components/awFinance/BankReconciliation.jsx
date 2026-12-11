@@ -3,11 +3,12 @@ import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 import { formatSar } from '../../utils/awMoneyText';
 import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
+import { riyadhToday } from '../../utils/riyadhDate';
 import useAwCommand from '../awV2/useAwCommand';
 import BankLineDetail from './BankLinePanels';
 import useUncertainEdit from './useUncertainEdit';
 import { ContractorPicker, CustomerPicker, contractorName, useContractors } from './BankPickers';
-import { DIRECTIONS, FORCED_DIRECTION, PURPOSES, bankLineErrors, bankLinePayload, lineStatus, needsContractor, riyadhToday, takesCustomer, word } from './bankLineRules';
+import { DIRECTIONS, FORCED_DIRECTION, PURPOSES, bankLineErrors, bankLinePayload, lineStatus, needsContractor, takesCustomer, word } from './bankLineRules';
 
 const blankForm = () => ({ direction: 'in', valueDate: riyadhToday(), amount: '', bankReference: '', counterparty: '', purpose: 'customer_receipt', customer: null, contractor: null });
 

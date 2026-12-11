@@ -1,4 +1,5 @@
 import { isMoneyText, normalizeMoneyInput, toHalalas } from '../../utils/awMoneyText';
+import { riyadhToday } from '../../utils/riyadhDate';
 
 // Labels and client-side mirrors of the checks in fin_record_bank_transaction and the Worker normalizer. The server answers most of them
 // with one generic text (FIN_PAYLOAD_INVALID), so each is checked here and reported on its own field.
@@ -31,7 +32,6 @@ export const MAX_PROOF_BYTES = 10 * 1024 * 1024;
 export const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
 export const word = (map, key, ar) => (map[key] ? map[key][ar ? 0 : 1] : key || '—');
-export const riyadhToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 
 export function isCalendarDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;

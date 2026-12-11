@@ -6,7 +6,8 @@ import { formatSar } from '../../utils/awMoneyText';
 import { awV2Message, awV2Status } from '../../utils/awV2';
 import { statusTone } from '../awV2/AwRequestDetail';
 import { PURPOSES } from './bankLineRules';
-import { PAYER, REFUND_STATUS, riyadhDate, word } from './settlementShared';
+import { riyadhDate } from '../../utils/riyadhDate';
+import { PAYER, REFUND_STATUS, word } from './settlementShared';
 
 // Reconciliation sections (fin_read_reconciliation): each is { count, total?, items[<=100] }.
 const MONEY = 'money';

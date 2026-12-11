@@ -29,10 +29,6 @@ export const MAX_BATCH_OFFSETS = 20;
 
 // Same text on both sides (server strings are already two-decimal), compared in halalas so "0100.00" style drift can never pass.
 export const sameMoney = (a, b) => isMoneyText(a) && isMoneyText(b) && toHalalas(a) === toHalalas(b);
-export const riyadhDate = (instant) => {
-  const at = new Date(instant);
-  return Number.isFinite(at.getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(at) : '';
-};
 
 // A typed amount: more than two decimals, symbols or an empty value are refused with a field message (never rounded).
 // Returns { value, error }: value is the normalized two-decimal text sent on the wire.
