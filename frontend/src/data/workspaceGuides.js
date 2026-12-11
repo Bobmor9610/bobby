@@ -954,6 +954,126 @@ export const PAGE_GUIDES = {
       mobile: ['Scroll the tabs sideways if they do not all fit.'],
     },
   },
+  'finance-requests': {
+    ar: {
+      title: 'طلبات الأعمال الإضافية (المحاسبة)',
+      purpose: 'عند تفعيل هذه الشاشة: طوابير قرارات المحاسب لطلبات الأعمال الإضافية، من التسعير حتى الإغلاق.',
+      steps: ['اختر الطابور من التبويبات (التسعير، المشتري، موافقة الشركة، مراجعة التنفيذ، الإلغاءات).', 'افتح الطلب وراجع البنود والخصم المطلوب.', 'سجّل مرجع الفاتورة الخارجية قبل الإغلاق.'],
+      warnings: ['إن ظهرت عبارة "هذه الشاشة غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك؛ لا إجراء مطلوب.', 'السعر والخصم يُقفلان عند تسجيل الدفعة.'],
+      tips: ['الخصم يُقبل أو يُرفض فقط، ولا يُعدَّل.', 'الدفع كامل ويطابق المبلغ المستحق بالهللة.'],
+      navigation: ['من هذه الصفحة تصل إلى العملاء والبنك والمقاولين والتقارير عبر أقسام المحاسبة.'],
+      mobile: ['مرّر التبويبات أفقيًا إذا لم تظهر كلها.'],
+    },
+    en: {
+      title: 'Additional works requests (accounting)',
+      purpose: 'When this screen is enabled: the accountant decision queues for additional-works requests, from pricing to closure.',
+      steps: ['Pick a queue from the tabs (pricing, buyer, company approval, execution review, cancellations).', 'Open a request and review its lines and the requested discount.', 'Record the external invoice reference before closing.'],
+      warnings: ['If you see "This screen is not enabled yet", the feature is not on for your account; nothing is required.', 'Price and discount are locked once the payment is recorded.'],
+      tips: ['A discount is approved or rejected only, never edited.', 'Payment is one full payment equal to the amount due, to the halala.'],
+      navigation: ['From here you reach customers, bank, contractors and reports through the accounting sections.'],
+      mobile: ['Scroll the tabs sideways if they do not all fit.'],
+    },
+  },
+  'finance-customers': {
+    ar: {
+      title: 'حسابات العملاء',
+      purpose: 'عند تفعيل هذه الشاشة: حسابات العملاء وفروعهم وكشف الحساب الموحّد أو لكل فرع.',
+      steps: ['ابحث عن الحساب أو أنشئ حسابًا جديدًا.', 'أضف الفروع وراجع كشف الحساب.', 'عالج الحسابات المعلّمة "تحتاج مراجعة".'],
+      warnings: ['كل كيان قانوني حساب مستقل، حتى لو كانت الشركات ضمن مجموعة ضريبية واحدة.', 'إن ظهرت عبارة "غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك.'],
+      tips: ['مستلم الفاتورة الافتراضي للشركة يمكن تغييره لكل فاتورة.'],
+      navigation: ['حدّد الفرع لعرض كشفه، أو اتركه للكشف الموحّد.'],
+      mobile: ['الجداول قابلة للتمرير أفقيًا.'],
+    },
+    en: {
+      title: 'Customer accounts',
+      purpose: 'When this screen is enabled: customer accounts, their branches and the consolidated or per-branch statement.',
+      steps: ['Search for the account or create a new one.', 'Add branches and review the statement.', 'Resolve accounts flagged "needs review".'],
+      warnings: ['Each legal entity is a separate account, even inside one VAT group.', 'If you see "not enabled yet", the feature is not on for your account.'],
+      tips: ['The default invoice recipient of a company can be changed per invoice.'],
+      navigation: ['Select a branch to see its statement, or leave it for the consolidated one.'],
+      mobile: ['Tables scroll sideways.'],
+    },
+  },
+  'finance-bank': {
+    ar: {
+      title: 'حركات البنك',
+      purpose: 'عند تفعيل هذه الشاشة: تسجيل حركات البنك ومطابقتها مع التحويلات المستلمة وتوزيعها على الفواتير.',
+      steps: ['سجّل حركة البنك بمرجعها الفريد.', 'طابقها مع تحويل المقاول أو العميل.', 'وزّع التحويل الواحد على عدة فواتير عند الحاجة.'],
+      warnings: ['المرجع فريد؛ لا تسجّل الحركة مرتين.', 'إن ظهرت عبارة "غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك.'],
+      tips: ['حركة بلا مطابقة واضحة تنتظر ولا تُعلَّم تلقائيًا.'],
+      navigation: ['من حركة البنك تصل إلى الطلب المرتبط بها.'],
+      mobile: ['استخدم الجوال للعرض؛ التسجيل أسهل من الشاشات الكبيرة.'],
+    },
+    en: {
+      title: 'Bank lines',
+      purpose: 'When this screen is enabled: record bank lines, match them to received transfers and allocate them to invoices.',
+      steps: ['Record the bank line with its unique reference.', 'Match it to the contractor or customer transfer.', 'Allocate one transfer across several invoices when needed.'],
+      warnings: ['The reference is unique; do not record a line twice.', 'If you see "not enabled yet", the feature is not on for your account.'],
+      tips: ['A line with no clear match waits and is never marked automatically.'],
+      navigation: ['From a bank line you can reach the linked request.'],
+      mobile: ['Use mobile for viewing; recording is easier on larger screens.'],
+    },
+  },
+  'finance-contractors': {
+    ar: {
+      title: 'تسوية المقاولين',
+      purpose: 'عند تفعيل هذه الشاشة: مستحقات المقاولين الجاهزة، ودفعات الصرف، والذمم المستردة، والاستردادات.',
+      steps: ['راجع المستحقات الجاهزة.', 'أنشئ دفعة صرف؛ مبلغ التحويل = مجموع المستحقات الجاهزة صافيًا من الضريبة.', 'أكّد التحويل وارفع الإثبات.'],
+      warnings: ['التحويل يحتاج تأكيدًا ثانيًا أو موافقة المالك عند تجاوز الحد.', 'إن ظهرت عبارة "غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك.'],
+      tips: ['المستحقات المدفوعة تُستبعد من الدفعات التالية.'],
+      navigation: ['التبويبات: الجاهز، الدفعات، الذمم، الاستردادات.'],
+      mobile: ['مرّر التبويبات أفقيًا إذا لم تظهر كلها.'],
+    },
+    en: {
+      title: 'Contractor settlement',
+      purpose: 'When this screen is enabled: ready contractor payables, payout batches, receivables and refunds.',
+      steps: ['Review the ready payables.', 'Create a payout batch; the transfer amount equals the sum of ready payables net of VAT.', 'Confirm the transfer and upload the proof.'],
+      warnings: ['A transfer needs a second confirmation or the owner above the threshold.', 'If you see "not enabled yet", the feature is not on for your account.'],
+      tips: ['Paid payables are excluded from later batches.'],
+      navigation: ['Tabs: ready, batches, receivables, refunds.'],
+      mobile: ['Scroll the tabs sideways if they do not all fit.'],
+    },
+  },
+  'finance-reports': {
+    ar: {
+      title: 'تقارير المحاسبة',
+      purpose: 'عند تفعيل هذه الشاشة: تقارير الأعمال الإضافية المالية وتصديرها إلى Excel.',
+      steps: ['اختر التقرير والفترة.', 'راجع الأرقام ثم صدّرها عند الحاجة.'],
+      warnings: ['الأرقام نصوص مالية بدقة الهللة؛ لا تُجمع يدويًا من لقطات الشاشة.', 'إن ظهرت عبارة "غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك.'],
+      tips: ['التقارير للعرض ولا تغيّر أي سجل.'],
+      navigation: ['الفترات تحدد بتوقيت الرياض.'],
+      mobile: ['التصدير يعمل من الجوال، والعرض أوضح على الشاشات الكبيرة.'],
+    },
+    en: {
+      title: 'Accounting reports',
+      purpose: 'When this screen is enabled: additional-works finance reports and their Excel export.',
+      steps: ['Pick the report and the period.', 'Review the figures, then export when needed.'],
+      warnings: ['Amounts are exact-to-the-halala text; do not add them up from screenshots.', 'If you see "not enabled yet", the feature is not on for your account.'],
+      tips: ['Reports are read-only and change no record.'],
+      navigation: ['Periods follow Asia/Riyadh time.'],
+      mobile: ['Export works on mobile; viewing is clearer on larger screens.'],
+    },
+  },
+  'finance-settings': {
+    ar: {
+      title: 'بيانات المنشأة المالية',
+      purpose: 'عند تفعيل هذه الشاشة: يُدخل مالك النظام بيانات المنشأة المالية وإعدادات المحاسبة.',
+      steps: ['أدخل بيانات المنشأة (الاسم والرقم الضريبي والعنوان) واحفظ نسخة جديدة.', 'راجع إعدادات المحاسبة (الحدود) واحفظها.'],
+      warnings: ['الحفظ لمالك النظام وحده.', 'إيصالات الدفع لا تصدر قبل إدخال بيانات المنشأة.', 'إن ظهرت عبارة "غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك.'],
+      tips: ['كل حفظ ينشئ نسخة جديدة ولا يستبدل القديمة.'],
+      navigation: ['الصفحة في قسم الإدارة، وتظهر في القائمة عند التفعيل فقط.'],
+      mobile: ['النماذج بعمود واحد على الجوال.'],
+    },
+    en: {
+      title: 'Company finance settings',
+      purpose: 'When this screen is enabled: the system owner enters the company finance profile and the accounting settings.',
+      steps: ['Enter the company profile (name, tax number, address) and save a new version.', 'Review the accounting settings (thresholds) and save them.'],
+      warnings: ['Only the system owner can save.', 'Payment receipts cannot be issued until the company profile is entered.', 'If you see "not enabled yet", the feature is not on for your account.'],
+      tips: ['Every save creates a new version and does not overwrite the old one.'],
+      navigation: ['The page sits under Admin and appears in the menu only when enabled.'],
+      mobile: ['Forms use one column on mobile.'],
+    },
+  },
   'tech-additional-works': {
     ar: {
       title: 'الأعمال الإضافية',
@@ -1074,6 +1194,7 @@ const ADMIN_VIEWS = {
   settings: 'admin-system',
   'audit-logs': 'admin-system',
   'app-control': 'admin-system',
+  'finance-settings': 'finance-settings',
   'tarkib-pro-control': 'admin-system',
   homepage: 'admin-system',
 };
@@ -1094,6 +1215,11 @@ export function resolveWorkspaceGuideKey(pathname) {
   if (path === '/excel-uploader') return 'excel-sync';
   if (path === '/accountant') return 'accounting-home';
   if (path === '/accountant/additional-works') return 'accounting-additional-works';
+  if (/^\/accountant\/requests(\/[^/]+)?$/.test(path)) return 'finance-requests';
+  if (path === '/accountant/customers') return 'finance-customers';
+  if (path === '/accountant/bank') return 'finance-bank';
+  if (path === '/accountant/contractors') return 'finance-contractors';
+  if (path === '/accountant/reports') return 'finance-reports';
 
   if (path.startsWith('/technician')) {
     if (/^\/technician\/orders\/[^/]+$/.test(path)) return 'tech-order';
