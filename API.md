@@ -703,7 +703,7 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 | POST | `/api/accounting/aw-requests/:id/external-invoices` | accountant | Records a reference from the external billing system. Body `{ kind: invoice|credit_note, number, issueDate, grossAmount, originalInvoiceId?, refundId?, correctionId?, deliveredTo? }`; no `expectedVersion` (idempotent by key). |
 | POST | `/api/accounting/aw-requests/:id/close` | accountant | Body `{ expectedVersion }`. |
 | POST | `/api/accounting/aw-requests/:id/direct-transfer` | accountant | Verifies a direct bank transfer. Body `{ expectedVersion, bankTransactionId, receivedAt }`. |
-| GET | `/api/operations/orders/:orderId/aw-summary` | operations_manager, admin, accountant | Per-order summary `{ items: [{ requestNumber, status, buyerKind, grossTotal, paymentState }] }`. The SQL read is actor-less and unscoped, so only that contract leaves the Worker. |
+| GET | `/api/operations/orders/:orderId/aw-summary` | operations_manager, admin, accountant | Per-order summary `{ items: [{ requestNumber, status, buyerKind, grossTotal, paymentState }] }`; `paymentState` is `company_approved` for a company request with a locked price and `paid` for an individual request that was collected. The SQL read is actor-less and unscoped, so only that contract leaves the Worker. |
 
 #### Finance routes (flag FIN, accountant writes; reads accountant and admin)
 
@@ -713,7 +713,7 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 | POST | `/api/accounting/customer-accounts` | accountant | Body `{ payload }`; `201` on create. |
 | PUT | `/api/accounting/customer-accounts/:id` | accountant | Body `{ expectedVersion, payload }`. Payload keys: `kind`, `legalName`, `legalNameEn`, `vatStatus`, `vatNumber`, `crNumber`, `taxGroupVatNumber`, `address` (object), `phone`, `invoiceChannel`, `invoiceRecipient`, `paymentTermsDays` (integer 0-365), `status`. Duplicate: `409 FIN_CUSTOMER_ACCOUNT_EXISTS`. |
 | POST | `/api/accounting/customer-accounts/:id/branches` | accountant | Company accounts only (`409 FIN_BRANCH_COMPANY_ONLY`). Body `{ branchId?, name, address?, status?: active|inactive }`; an omitted `address` keeps the stored one. |
-| GET | `/api/accounting/customer-accounts/:id/statement` | accountant, admin | Optional `branchId`. `413 AW_QUERY_TOO_LARGE` above 5000 rows. |
+| GET | `/api/accounting/customer-accounts/:id/statement` | accountant, admin | Optional `branchId`. `413 AW_QUERY_TOO_LARGE` above 5000 rows. Each credit carries `purpose` (the bank purpose, or `credit_note`). `totals.unallocated` counts only usable sources (credit notes and `customer_receipt` bank lines); `totals.unclassified` counts the available balance of every other listed line (listed but not usable as a customer source). |
 | GET | `/api/accounting/customer-accounts/:id/open-invoices` | accountant, admin | Open external invoices of the account. |
 | GET | `/api/accounting/bank-transactions` | accountant, admin | `purpose` (`customer_receipt`, `contractor_remittance`, `contractor_payout`, `customer_refund`, `unknown`), `open=1`, `cursor`, `limit`. |
 | POST | `/api/accounting/bank-transactions` | accountant | Body `{ direction: in|out, valueDate, amount, bankReference, counterparty?, purpose, customerAccountId?, contractorTechnicianId?, evidenceFileId? }`; `bankReference` is at most 200 characters raw and 2-120 after normalization (upper case, letters and digits only; `400 FIN_PAYLOAD_INVALID` otherwise). `201` on create. |
@@ -729,17 +729,21 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 | POST | `/api/accounting/payout-batches` | accountant | Body `{ contractorTechnicianId, payableIds (1-100, unique), offsets?: [{ receivableId, amount }] (up to 20) }`; `201` on create. |
 | POST | `/api/accounting/payout-batches/:id/transfer` | accountant, admin | Confirms the transfer. Body `{ expectedVersion, bankTransactionId }`. An admin must be the system owner (`403 FIN_OWNER_REQUIRED`); the database enforces the owner and second-confirmation rules (`409 FIN_OWNER_CONFIRMATION_REQUIRED`, `FIN_SECOND_CONFIRMATION_REQUIRED`). |
 | POST | `/api/accounting/payout-batches/:id/cancel` | accountant | Body `{ expectedVersion, reason }`. |
-| GET | `/api/accounting/contractor-receivables` | accountant, admin | `contractorId`, `open=1`; not paged. |
+| GET | `/api/accounting/contractor-receivables` | accountant, admin | `contractorId`, `open=1`, `cursor` (an id from `nextCursor`), `limit` (1-100, default 50). Returns `{ items, nextCursor }`; `nextCursor` is `null` on the last page. Each item has `requestId` and `requestNumber`. |
 | POST | `/api/accounting/contractor-receivables/:id/offsets` | accountant | Body `{ amount, externalReference, evidenceFileId? }`. |
 | GET | `/api/accounting/contractors/:id/statement` | accountant, admin | Contractor statement (custody, payables, receivables). |
 | GET | `/api/accounting/aw-reports/:report.xlsx` | accountant, admin | Same data as the JSON report as a workbook (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment`, `Cache-Control: private, no-store`). Rate limit `excel`. Text cells are strings and one starting with a formula character is prefixed with a quote; integer counts are numeric cells. |
 | GET | `/api/accounting/aw-reports/:report` | accountant, admin | `:report` is `reconciliation`, `invariants`, `customer-statement` (query `accountId`, optional `branchId`), `contractor-statement` (query `contractorId`) or `awaiting-external-invoice` (queue export, refused with `413 AW_EXPORT_LIMIT` above 5000 rows). An unknown name or a missing id is `400 AW_QUERY_INVALID`. |
 | POST | `/api/accounting/finance-files` | accountant | Query `purpose` is `company_approval`, `bank_proof` or `offset_proof` (else `400 FIN_FILE_INVALID`). `multipart/form-data` with `file`; `Idempotency-Key`. Rate limit `customerUpload`. `201` with `{ id }` for use as `evidenceFileId`. |
 | GET | `/api/accounting/finance-files/:id` | accountant, admin | Streams the stored file with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`; the database row and object key are never returned. `404 FIN_FILE_NOT_FOUND`. |
-| GET | `/api/admin/finance/supplier-profile` | accountant, admin | `{ configured: false }` until saved. |
+| GET | `/api/admin/finance/supplier-profile` | accountant, admin | `{ configured: false }` until saved. The read is open to accountant and admin; only the save is owner only. |
 | POST | `/api/admin/finance/supplier-profile` | admin (system owner) | Body keys `legalNameAr`, `legalNameEn`, `addressLine`, `city` (at least 2 characters), `vatNumber` (15 digits, starts and ends with 3) and `crNumber` (10 digits) are required; `brandNameAr`, `postalCode` (empty or 5 digits), `phone` and `email` are optional. |
-| GET | `/api/admin/finance/settings` | accountant, admin | Payout owner threshold and late-collection minutes. |
+| GET | `/api/admin/finance/settings` | accountant, admin | Payout owner threshold and late-collection minutes. Open to accountant and admin; only the save is owner only. |
 | POST | `/api/admin/finance/settings` | admin (system owner) | Body `{ expectedVersion, payoutOwnerThreshold (money string), lateCollectionMinutes (integer 1-1440) }`. |
+
+Payout batch reads (`GET /api/accounting/payout-batches`, and the batch returned by create, transfer and cancel): each offset carries `requestId` and `requestNumber`. A canceled batch keeps every item and offset with its stored totals; items are flagged `removedByCancel: true` and offsets `releasedByCancel: true`.
+
+Accountant notifications use the existing notification endpoints (the notification list and read routes); no route was added. The alert rows have `kind = 'aw_finance'`, and clicking one in the notification menu opens `/accountant/requests`. They are produced by the monitoring-alert cron (ARCHITECTURE.md, "Scheduled accounting work"), only while `AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED` and `FINANCE_HTTP_ENABLED` are all on.
 
 #### Payment receipt
 
