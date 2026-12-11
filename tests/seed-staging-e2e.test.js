@@ -1310,7 +1310,7 @@ const awIds = { adminUserId: '1', accountantUserId: '2', technicianManagerId: '5
 const awExisting = (extra = {}) => ({ id: 77, status: 'scheduled', technician_id: 5, ...extra });
 
 test('AW fixtures reuse an existing order without insert or delete and keep it eligible', async () => {
-  const { client, calls } = awFakeClient({ orders: { 'E2E-AW-INDIVIDUAL': awExisting() }, catalogItems: [{ code: 'e2e_aw_item' }], companies: [{ id: 1 }] });
+  const { client, calls } = awFakeClient({ orders: { 'E2E-AW-INDIVIDUAL': awExisting() }, catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
   const result = await stagingSeed.seedStagingAwFixtures(client, awIds);
   assert.equal(result.orders.individual, 77);
   assert.equal(calls.inserts.filter((r) => r.request_number === 'E2E-AW-INDIVIDUAL').length, 0);
@@ -1319,7 +1319,7 @@ test('AW fixtures reuse an existing order without insert or delete and keep it e
 });
 
 test('AW fixtures insert new orders as scheduled and assign them to the manager', async () => {
-  const { client, calls } = awFakeClient({ catalogItems: [{ code: 'e2e_aw_item' }], companies: [{ id: 1 }] });
+  const { client, calls } = awFakeClient({ catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
   await stagingSeed.seedStagingAwFixtures(client, awIds);
   assert.equal(calls.inserts.length, 4);
   assert.ok(calls.inserts.every((r) => r.status === 'scheduled'));
@@ -1330,7 +1330,7 @@ test('AW fixtures insert new orders as scheduled and assign them to the manager'
 });
 
 test('AW fixtures reset a drifted order status to scheduled on reuse', async () => {
-  const { client, calls } = awFakeClient({ orders: { 'E2E-AW-CANCEL': awExisting({ id: 78, status: 'pending' }) }, catalogItems: [{ code: 'e2e_aw_item' }], companies: [{ id: 1 }] });
+  const { client, calls } = awFakeClient({ orders: { 'E2E-AW-CANCEL': awExisting({ id: 78, status: 'pending' }) }, catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
   await stagingSeed.seedStagingAwFixtures(client, awIds);
   assert.deepEqual(calls.updates.map(({ __id, ...row }) => row), [{ status: 'scheduled' }]);
   assert.deepEqual(calls.updateIds, [78]);
@@ -1345,7 +1345,7 @@ test('AW catalog item and company account are created only when absent', async (
   assert.equal(save.args.p_items[0].code, 'e2e_aw_item');
   assert.equal(save.args.p_expected_catalog_version, 3);
   assert.ok(absent.calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
-  const present = awFakeClient({ catalogItems: [{ code: 'e2e_aw_item' }], companies: [{ id: 1 }] });
+  const present = awFakeClient({ catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
   await stagingSeed.seedStagingAwFixtures(present.client, awIds);
   assert.ok(!present.calls.rpc.some((c) => c.name === 'save_additional_work_catalog'));
   assert.ok(!present.calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
