@@ -33,11 +33,12 @@ export default function SettlementBatches({ ctx }) {
 }
 
 // «خصم ذمة» with its request number, linked to the request file when this screen has a request route (basePath). Replays from before
-// PR 6 have no request number: they fall back to the receivable id.
-function OffsetLabel({ offset, basePath, ar }) {
+// PR 6 have no request number: they fall back to the receivable id. While a command is waiting for its retry (`locked`) the number is
+// plain text: nothing on the screen may navigate away and lose the frozen key.
+function OffsetLabel({ offset, basePath, ar, locked }) {
   const prefix = ar ? 'خصم ذمة' : 'Receivable offset';
   if (!offset.requestNumber) return <>{prefix} #{offset.receivableId}</>;
-  return <>{prefix} · {basePath && offset.requestId ? <Link to={`${basePath}/requests/${offset.requestId}`}>{offset.requestNumber}</Link> : offset.requestNumber}</>;
+  return <>{prefix} · {basePath && offset.requestId && !locked ? <Link to={`${basePath}/requests/${offset.requestId}`}>{offset.requestNumber}</Link> : offset.requestNumber}</>;
 }
 
 function BatchCard({ batch, lines, ctx }) {
@@ -100,7 +101,7 @@ function BatchCard({ batch, lines, ctx }) {
       <thead><tr><th scope="col">{t('الطلب', 'Request')}</th><th scope="col">{t('المبلغ', 'Amount')}</th></tr></thead>
       <tbody>{shownItems.map((i) => <tr key={i.payableId}><td>{i.requestNumber}{canceled && i.removedByCancel ? <> <span className="aw2-badge aw2-state-bad">{t('أُزيلت بالإلغاء', 'Removed by the cancellation')}</span></> : null}</td>
         <td>{formatSar(i.amount, lang)}</td></tr>)}
-        {(batch.offsets || []).map((o) => <tr key={`o-${o.receivableId}`}><td><OffsetLabel offset={o} basePath={ctx.basePath} ar={ar} />
+        {(batch.offsets || []).map((o) => <tr key={`o-${o.receivableId}`}><td><OffsetLabel offset={o} basePath={ctx.basePath} ar={ar} locked={ctx.retryPending} />
           {canceled && o.releasedByCancel ? <> <span className="aw2-badge aw2-state-info">{t('أُفرج عنها', 'Released')}</span></> : null}</td><td>− {formatSar(o.amount, lang)}</td></tr>)}</tbody></table>
     <dl className="finance-totals">
       <dt>{t('المستحقات', 'Payables')}</dt><dd>{formatSar(batch.itemsTotal, lang)}</dd>

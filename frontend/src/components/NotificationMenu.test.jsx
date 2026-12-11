@@ -96,10 +96,7 @@ test.each([
   } finally { act(() => root.unmount()); }
 });
 
-test.each([
-  ['accountant', '/accountant/requests'],
-  ['admin', null],
-])('an aw_finance alert opens the requests queue for the accountant only (%s)', async (role, expected) => {
+const openFinanceAlert = async (role) => {
   mockRole = role;
   mockNavigate.mockClear();
   notificationsService.list.mockResolvedValue({ data: { unreadCount: 1, notifications: [{ id: 61, title: 'Finance alert', kind: 'aw_finance', relatedOrderId: null, isRead: false }] } });
@@ -111,7 +108,15 @@ test.each([
     await act(async () => host.querySelector('.notification-button').click());
     const item = [...host.querySelectorAll('.notification-item')].find(node => node.textContent.includes('Finance alert'));
     await act(async () => item.click());
-    if (expected) expect(mockNavigate).toHaveBeenCalledWith(expected);
-    else expect(mockNavigate).not.toHaveBeenCalled();
   } finally { act(() => root.unmount()); }
+};
+
+test('an aw_finance alert opens the requests queue for the accountant', async () => {
+  await openFinanceAlert('accountant');
+  expect(mockNavigate).toHaveBeenCalledWith('/accountant/requests');
+});
+
+test('an aw_finance alert navigates nowhere for the admin', async () => {
+  await openFinanceAlert('admin');
+  expect(mockNavigate).not.toHaveBeenCalled();
 });

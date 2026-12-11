@@ -173,7 +173,7 @@ export default function BankLineDetail({ line, ctx, onClose }) {
     {receipt && line.customerAccountId ? <>
       <AllocationPanel line={line} ctx={ctx} />
       {!readOnly ? <section data-panel="credit-refund"><h4>{t('رد الرصيد الدائن للعميل', 'Refund the credit balance')}</h4>
-        <CreditRefundForm credit={{ kind: 'bank_transaction', id: line.id, reference: line.bankReference, available: line.available }} lang={lang} canWrite={canWrite}
+        <CreditRefundForm credit={{ kind: 'bank_transaction', purpose: 'customer_receipt', id: line.id, reference: line.bankReference, available: line.available }} lang={lang} canWrite={canWrite}
           guard={ctx.guard} setMessage={ctx.setMessage} onDone={ctx.reloadDetail} onRecheck={() => ctx.recheckLine(line.id)} onRetryPending={(pending) => ctx.setLock('refund', pending)} /></section> : null}
     </> : null}
     {receipt && !line.customerAccountId ? <p className="aw2-hint" data-hint="no-account">{t('هذه الحركة غير مرتبطة بحساب عميل، فلا يمكن تخصيصها أو ردّها.', 'This line is not linked to a customer account, so it cannot be allocated or refunded.')}</p> : null}

@@ -3,6 +3,7 @@ import finance from '../../repositories/financeRepository';
 import { formatSar, isMoneyText, normalizeMoneyInput, positiveMoney, toHalalas } from '../../utils/awMoneyText';
 import { awV2ErrorKind } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
+import { isUsableCreditSource } from './bankLineRules';
 
 // One refund action per credit with an available balance: typed amount, reason, then an explicit confirm step.
 // onRecheck (required by both parents): re-reads this credit and resolves once the fresh balance is applied (rejects on failure).
@@ -57,6 +58,8 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
     cmd.touch(); setRetryPending(false); apply(e.target.value);
     if (uncertainFailure.current) { uncertainFailure.current = false; setUncertain(true); runRecheck(); }
   };
+  // Only a credit note or a customer receipt can be refunded (SQL answers FIN_SOURCE_NOT_FOUND for any other source); other callers get nothing.
+  if (!isUsableCreditSource(credit)) return null;
   if (!open) {
     return <button type="button" className="btn-light" data-action="credit-refund" data-credit={`${credit.kind}-${credit.id}`} disabled={!canWrite}
       onClick={() => { setMessage(''); setOpen(true); }}>{ar ? 'رد الرصيد' : 'Refund balance'}</button>;
