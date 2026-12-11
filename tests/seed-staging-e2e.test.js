@@ -1280,15 +1280,18 @@ function awFakeClient({ orders = {}, catalogItems = [], companies = [] } = {}) {
     supabaseUrl: STAGING_SUPABASE_URL,
     from() {
       let requestNumber = null;
+      let eqId = null;
+      let isUpdate = false;
       const q = {
         select() { return q; },
-        eq(_c, v) { requestNumber = v; return q; },
-        maybeSingle: async () => ({ data: orders[requestNumber] || null, error: null }),
+        eq(column, v) { if (column === 'id') eqId = v; else requestNumber = v; return q; },
+        order() { return q; },
+        limit: async () => ({ data: orders[requestNumber] ? [orders[requestNumber]] : [], error: null }),
         insert(row) { calls.inserts.push(row); return q; },
-        update(row) { calls.updates.push(row); return q; },
+        update(row) { isUpdate = true; calls.updates.push({ ...row, __id: undefined }); calls.updateIds = [...(calls.updateIds || []), null]; return q; },
         delete() { calls.deletes += 1; return q; },
         single: async () => ({ data: { id: nextId++ }, error: null }),
-        then(resolve) { resolve({ data: null, error: null }); },
+        then(resolve) { if (isUpdate) calls.updateIds[calls.updateIds.length - 1] = eqId; resolve({ data: null, error: null }); },
       };
       return q;
     },
@@ -1329,7 +1332,8 @@ test('AW fixtures insert new orders as scheduled and assign them to the manager'
 test('AW fixtures reset a drifted order status to scheduled on reuse', async () => {
   const { client, calls } = awFakeClient({ orders: { 'E2E-AW-CANCEL': awExisting({ id: 78, status: 'pending' }) }, catalogItems: [{ code: 'e2e_aw_item' }], companies: [{ id: 1 }] });
   await stagingSeed.seedStagingAwFixtures(client, awIds);
-  assert.deepEqual(calls.updates, [{ status: 'scheduled' }]);
+  assert.deepEqual(calls.updates.map(({ __id, ...row }) => row), [{ status: 'scheduled' }]);
+  assert.deepEqual(calls.updateIds, [78]);
   assert.equal(calls.deletes, 0);
 });
 
@@ -1353,4 +1357,37 @@ test('AW fixtures refuse a non-Staging target and never create finance settings'
   await assert.rejects(() => stagingSeed.seedStagingAwFixtures(client, awIds), /safety gate rejected/);
   const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /finance_settings|supplier_profile/);
+});
+
+test('AW fixtures reassign a drifted order passing the current technician as expected', async () => {
+  const base = { catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] };
+  const { client, calls } = awFakeClient({ ...base, orders: { 'E2E-AW-DISCOUNT': awExisting({ id: 79, technician_id: 9 }), 'E2E-AW-COMPANY': awExisting({ id: 80, technician_id: null }) } });
+  await stagingSeed.seedStagingAwFixtures(client, awIds);
+  const assigns = calls.rpc.filter((c) => c.name === 'apply_manual_order_assignment').map((c) => c.args);
+  const byOrder = Object.fromEntries(assigns.map((a) => [a.p_order_id, a]));
+  assert.equal(byOrder[79].p_expected_technician_id, 9);
+  assert.equal(byOrder[79].p_technician_id, 5);
+  assert.equal(byOrder[80].p_expected_technician_id, null);
+  assert.deepEqual(byOrder[79].p_actor, { id: 1, role: 'admin' });
+  // The two fresh orders (individual, cancel) are inserted and assigned with a null expected technician.
+  const fresh = assigns.filter((a) => a.p_order_id >= 900);
+  assert.equal(fresh.length, 2);
+  assert.ok(fresh.every((a) => a.p_expected_technician_id === null && a.p_technician_id === 5));
+});
+
+test('AW fixtures fail clearly on an archived reused order', async () => {
+  const { client } = awFakeClient({ orders: { 'E2E-AW-INDIVIDUAL': awExisting({ archived_at: '2030-01-01T00:00:00Z' }) } });
+  await assert.rejects(() => stagingSeed.seedStagingAwFixtures(client, awIds), /archived and read-only/);
+});
+
+test('AW catalog item is re-saved by id when inactive, company is skipped when found by VAT', async () => {
+  const { client, calls } = awFakeClient({ catalogItems: [{ id: 41, code: 'e2e_aw_item', status: 'inactive' }] });
+  const origRpc = client.rpc;
+  client.rpc = async (name, args) => (name === 'fin_read_customer_accounts' && args.p_query === stagingSeed.STAGING_AW_COMPANY_VAT
+    ? (calls.rpc.push({ name, args }), { data: { items: [{ id: 3 }] }, error: null }) : origRpc(name, args));
+  await stagingSeed.seedStagingAwFixtures(client, awIds);
+  const save = calls.rpc.find((c) => c.name === 'save_additional_work_catalog');
+  assert.equal(save.args.p_items[0].id, 41);
+  assert.equal(save.args.p_items[0].status, 'active');
+  assert.ok(!calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
 });

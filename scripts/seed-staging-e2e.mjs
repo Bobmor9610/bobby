@@ -525,6 +525,7 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
 // AW requests reference orders with on delete restrict, so an existing order is reused and never deleted.
 export const STAGING_AW_ORDER_PHONES = Object.freeze({ individual: '0500990001', discount: '0500990002', company: '0500990003', cancel: '0500990004' });
 export const STAGING_AW_CATALOG_CODE = 'e2e_aw_item';
+export const STAGING_AW_COMPANY_VAT = '300000000000003';
 export const STAGING_AW_COMPANY_NAME = '[E2E] شركة اختبار';
 
 export function stagingAwFixturesSummary() {
@@ -546,10 +547,13 @@ async function assignStagingAwOrder(client, actorId, orderId, expectedTechnician
 
 async function ensureStagingAwOrder(client, actorId, technicianManagerId, family) {
   const requestNumber = `E2E-AW-${family.toUpperCase()}`;
-  const { data: existing, error: readError } = await client.from('service_orders').select('id, status, technician_id').eq('request_number', requestNumber).maybeSingle();
+  // request_number is not unique (plain index): take the oldest row instead of failing on duplicates.
+  const { data: found, error: readError } = await client.from('service_orders').select('id, status, technician_id, archived_at').eq('request_number', requestNumber).order('id').limit(1);
   failOn(readError, `read ${requestNumber}`);
+  const existing = Array.isArray(found) ? found[0] : found;
   if (existing?.id) {
     const orderId = Number(existing.id);
+    if (existing.archived_at) throw new Error(`${requestNumber} (order ${orderId}) is archived and read-only; restore or rename it before seeding AW fixtures.`);
     // Keep the reused order eligible for aw_submit_request: status 'scheduled', assigned to the E2E manager.
     if (existing.status !== 'scheduled') {
       const { error } = await client.from('service_orders').update({ status: 'scheduled' }).eq('id', orderId);
@@ -584,10 +588,12 @@ export async function seedStagingAwFixtures(client, { adminUserId, accountantUse
   const { data: catalog, error: catalogError } = await client.rpc('read_additional_work_catalog', { p_include_inactive: true });
   failOn(catalogError, 'read AW catalog');
   let catalogCreated = false;
-  if (!(catalog?.items || []).some((item) => item.code === STAGING_AW_CATALOG_CODE)) {
+  const existingItem = (catalog?.items || []).find((item) => item.code === STAGING_AW_CATALOG_CODE);
+  if (!existingItem || existingItem.status !== 'active') {
+    // An inactive fixture item is re-saved by id so specs find it active.
     const { error } = await client.rpc('save_additional_work_catalog', {
       p_expected_catalog_version: catalog?.catalogVersion, p_actor_user_id: accountantId, p_actor_role: 'accountant', p_worker_request_id: 'seed-staging-e2e',
-      p_items: [{ code: STAGING_AW_CATALOG_CODE, labelAr: '[E2E] بند اختبار', labelEn: '[E2E] Test item', unitAr: 'متر', unitEn: 'm', referenceUnitPrice: 100,
+      p_items: [{ ...(existingItem ? { id: Number(existingItem.id) } : {}), code: STAGING_AW_CATALOG_CODE, labelAr: '[E2E] بند اختبار', labelEn: '[E2E] Test item', unitAr: 'متر', unitEn: 'm', referenceUnitPrice: 100,
         quantityKind: 'decimal', maxQuantity: 50, requiresPhoto: false, status: 'active', sortOrder: 9999, reason: 'Staging E2E fixture' }] });
     failOn(error, 'create [E2E] AW catalog item');
     catalogCreated = true;
@@ -596,10 +602,12 @@ export async function seedStagingAwFixtures(client, { adminUserId, accountantUse
   for (const family of Object.keys(STAGING_AW_ORDER_PHONES)) orders[family] = await ensureStagingAwOrder(client, actorId, managerId, family);
   const { data: accounts, error: accountsError } = await client.rpc('fin_read_customer_accounts', { p_query: STAGING_AW_COMPANY_NAME, p_cursor_id: null, p_limit: 5 });
   failOn(accountsError, 'read [E2E] company account');
+  const { data: byVat, error: byVatError } = await client.rpc('fin_read_customer_accounts', { p_query: STAGING_AW_COMPANY_VAT, p_cursor_id: null, p_limit: 5 });
+  failOn(byVatError, 'read [E2E] company account by VAT');
   let companyCreated = false;
-  if (!(accounts?.items || []).length) {
+  if (!(accounts?.items || []).length && !(byVat?.items || []).length) {
     const { error } = await client.rpc('fin_save_customer_account', { p_account_id: null, p_expected_version: null,
-      p_payload: { kind: 'company', legalName: STAGING_AW_COMPANY_NAME, vatStatus: 'registered', vatNumber: '300000000000003', crNumber: '1010101010',
+      p_payload: { kind: 'company', legalName: STAGING_AW_COMPANY_NAME, vatStatus: 'registered', vatNumber: STAGING_AW_COMPANY_VAT, crNumber: '1010101010',
         address: { city: 'Riyadh', line: '[E2E]' } },
       p_idempotency_key: randomUUID(), p_fingerprint: '0'.repeat(64), p_actor_user_id: accountantId, p_worker_request_id: 'seed-staging-e2e' });
     failOn(error, 'create [E2E] company account');
@@ -2439,12 +2447,13 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   const managerProfileId = await linkTechnicianToManager(client, managerAccount, technicianAccount);
   const adminAccount = seeded.find((account) => account.key === 'admin');
   const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id, managerProfileId);
+  const assignmentPolicy = await seedStagingAssignmentPolicy(client, adminAccount?.id, managerProfileId);
+  // After the area policy: the status reset of a reused order is checked by the assignment write guard.
   const awFixtures = await seedStagingAwFixtures(client, {
     adminUserId: adminAccount?.id,
     accountantUserId: seeded.find((account) => account.key === 'accountant')?.id,
     technicianManagerId: managerProfileId,
   });
-  const assignmentPolicy = await seedStagingAssignmentPolicy(client, adminAccount?.id, managerProfileId);
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   const projectDomain = await seedStagingProjectDomain(client, seeded);
