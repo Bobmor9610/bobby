@@ -194,3 +194,20 @@ test("accountant alerts claim per episode, oldest first, with the credit-note ki
   assert.match(sql, /limit least\(greatest\(coalesce\(p_limit, 50\), 1\), 200\)/);
   assert.match(sql, /unaudited system action/);
 });
+
+test("follow-up reads: paged receivables next to the unchanged 2-arg read, bounded known keys, no new codes", async () => {
+  const sql = await migration("20261209111000_fin_phase1_followup_reads.sql");
+  assert.match(sql, /^set lock_timeout = '5s';$/m);
+  assert.doesNotMatch(sql, /function public\.fin_read_receivables\(/, "the 2-arg read used by the contractor statement stays as it is");
+  assert.match(sql, /order by v\.id desc limit least\(greatest\(coalesce\(p_limit, 50\), 1\), 100\)/);
+  assert.match(sql, /when r\.price_locked_at is not null and r\.buyer_kind = 'company' then 'company_approved'\s+when r\.price_locked_at is not null then 'paid'/);
+  assert.match(sql, /'unallocated', [^\n]*where purpose in \('credit_note', 'customer_receipt'\)/);
+  assert.match(sql, /'unclassified', [^\n]*where purpose not in \('credit_note', 'customer_receipt'\)/);
+  assert.match(sql, /'requestNumber', q\.request_number, 'amount', to_char\(o\.amount, 'FM9999999990\.00'\), 'releasedByCancel'/);
+  assert.match(sql, /cardinality\(p_keys\) > 1000 then\s+raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001'/);
+  assert.doesNotMatch(sql, /^\s*(insert|update|delete)\b/im, "read side only");
+  const codes = [...sql.matchAll(/raise exception '([A-Z0-9_]+)' using errcode = '([A-Z0-9]+)'/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual([...new Set(codes)].sort(), ["AW_QUERY_TOO_LARGE:P0001", "FIN_PAYLOAD_INVALID:P0001"]);
+  const reads = await migration("20261209101500_aw_finance_reads.sql");
+  assert.equal(reads.split("create or replace function public.fin_read_receivables(").length, 2);
+});
