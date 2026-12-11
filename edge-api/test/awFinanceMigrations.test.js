@@ -169,8 +169,26 @@ test("the race runner works in a throwaway database and proves the local databas
   assert.match(script, /drop database if exists \$scratch with \(force\)/);
   assert.match(script, /LOCAL DATABASE CHANGED/);
   assert.match(script, /refusing non-local RentIT database container/);
-  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation"]) {
+  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation", "alert_claims"]) {
     assert.ok(script.includes(`echo "race ${race}: ok"`), race);
   }
   assert.doesNotMatch(script, /20261119120000_/);
+});
+
+test("accountant alerts change only the role list of create_operational_notification", async () => {
+  const sql = await migration("20261209110000_aw_accountant_alerts.sql");
+  assert.match(sql, /'excel_uploader'', ''accountant''\) then'/);
+  assert.match(sql, /does not hold the reviewed role list exactly once/);
+  assert.match(sql, /unique \(kind, subject_id\)/);
+  assert.doesNotMatch(sql, /create or replace function public\.create_operational_notification/);
+});
+
+test("accountant alerts claim per episode, oldest first, with the credit-note kinds", async () => {
+  const sql = await migration("20261209110000_aw_accountant_alerts.sql");
+  for (const kind of ["awaiting_credit_note_refund", "awaiting_credit_note_correction"]) assert.ok(sql.includes(`'${kind}'`), kind);
+  assert.match(sql, /x\.from_status is distinct from x\.to_status/);
+  assert.match(sql, /order by p\.entered_at, p\.subject_id, p\.kind/);
+  assert.doesNotMatch(sql, /order by kind, subject_id/);
+  assert.match(sql, /limit least\(greatest\(coalesce\(p_limit, 50\), 1\), 200\)/);
+  assert.match(sql, /unaudited system action/);
 });
