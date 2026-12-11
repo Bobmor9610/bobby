@@ -64,3 +64,42 @@ test("returns an empty bounded context when no customer matches", async () => {
   assert.deepEqual(result.orders, []);
   assert.deepEqual(result.complaints, []);
 });
+
+test("a phone search opens that phone's file even when another customer's reference contains the digits", async () => {
+  const phoneCalls = [];
+  const result = await buildCustomerFile({
+    query: "0500562123",
+    findOrdersByQuery: async () => [
+      // Newer order of another customer whose reference contains the searched digits.
+      { id: 9, requestNumber: "CS-E2E-OTHER-17970005621230", customerName: "Other customer", phone: "0566666666", updatedAt: "2026-12-11T14:49:23Z" },
+      { id: 8, requestNumber: "17970005621230", customerName: "Searched customer", phone: "0500562123", updatedAt: "2026-12-11T14:49:22Z" },
+    ],
+    findOrdersByPhone: async (phone) => {
+      phoneCalls.push(phone);
+      return phone === "0500562123"
+        ? [{ id: 8, requestNumber: "17970005621230", customerName: "Searched customer", phone: "0500562123" }]
+        : [{ id: 9, requestNumber: "CS-E2E-OTHER-17970005621230", customerName: "Other customer", phone: "0566666666" }];
+    },
+    findComplaintsByPhone: async () => [],
+  });
+
+  assert.deepEqual(phoneCalls, ["0500562123"]);
+  assert.equal(result.phone, "0500562123");
+  assert.deepEqual(result.orders.map((order) => order.id), [8]);
+  assert.equal(result.profile.customerName, "Searched customer");
+});
+
+test("a phone search with no orders still returns that phone's complaints", async () => {
+  const result = await buildCustomerFile({
+    query: "+966 50 123 4567",
+    findOrdersByQuery: async () => [
+      { id: 4, requestNumber: "REF-0501234567-X", customerName: "Unrelated", phone: "0599999999", updatedAt: "2026-12-11T10:00:00Z" },
+    ],
+    findOrdersByPhone: async (phone) => (phone === "0501234567" ? [] : [{ id: 4, phone }]),
+    findComplaintsByPhone: async (phone) => [{ id: `CMP-${phone}`, complaintStatus: "open", complaintStage: "customer_service" }],
+  });
+
+  assert.equal(result.phone, "0501234567");
+  assert.deepEqual(result.orders, []);
+  assert.deepEqual(result.complaints.map((complaint) => complaint.id), ["CMP-0501234567"]);
+});

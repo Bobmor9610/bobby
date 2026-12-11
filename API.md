@@ -436,6 +436,8 @@ are never treated as external storage URLs.
 - Customer file: `GET /api/customer-service/customer-file`. Phone searches return only that phone's bounded order and
   complaint context. Name or order-reference searches resolve one matching customer first, then reload that
   customer's orders and complaints by normalized phone; the browser does not load global lists and filter them.
+  An exact order-reference match wins. Otherwise a Saudi mobile search always opens that number's file, even when
+  another customer's reference or name contains the same digits.
 - Manual order intake: `POST /api/operations/orders`. A customer-service session cannot submit `technicianId`;
   successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
   and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
