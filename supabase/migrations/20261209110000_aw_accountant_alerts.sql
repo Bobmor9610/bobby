@@ -58,6 +58,10 @@ declare c record; claimed integer := 0; notified integer := 0; recipient bigint;
 begin
   -- Same rule as every accounting command: an active user whose primary or workspace role is accountant.
   recipients := array(select u.id from public.users u where public.additional_work_actor_has_role(u.id, 'accountant') order by u.id);
+  -- No active accountant: claim nothing, so every pending item alerts once an accountant exists. The Worker logs a warning.
+  if cardinality(recipients) = 0 then
+    return jsonb_build_object('claimed', 0, 'notified', 0, 'recipients', 0);
+  end if;
   -- The batch is chosen oldest first; its claims are inserted in (kind, subject_id) order, so two concurrent sweeps
   -- take the unique-index locks in the same order and wait on each other instead of deadlocking.
   for c in
@@ -127,7 +131,7 @@ begin
       notified := notified + 1;
     end loop;
   end loop;
-  return jsonb_build_object('claimed', claimed, 'notified', notified);
+  return jsonb_build_object('claimed', claimed, 'notified', notified, 'recipients', cardinality(recipients));
 end;
 $$;
 

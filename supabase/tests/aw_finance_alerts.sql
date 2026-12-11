@@ -159,6 +159,24 @@ begin
 end;
 $$;
 
+-- No active accountant (finding 1 of the PR 6 final review): the sweep claims nothing and notifies nobody, so the
+-- pending items still alert once an accountant exists. Every active accountant is deactivated, then restored.
+do $$
+declare res jsonb; parked bigint[];
+begin
+  parked := array(select u.id from public.users u where public.additional_work_actor_has_role(u.id, 'accountant'));
+  if cardinality(parked) < 2 then raise exception 'fixture accountants missing'; end if;
+  update public.users set status = 'inactive' where id = any(parked);
+  res := pg_temp.sweep(50);
+  if (res->>'claimed')::int <> 0 or (res->>'notified')::int <> 0 or (res->>'recipients')::int <> 0 then
+    raise exception 'no-accountant sweep must claim nothing %', res; end if;
+  if exists (select 1 from public.finance_alert_claims) then raise exception 'no-accountant sweep wrote claims %', pg_temp.claims(); end if;
+  if exists (select 1 from public.notifications where kind = 'aw_finance') then raise exception 'no-accountant sweep wrote notifications'; end if;
+  update public.users set status = 'active' where id = any(parked);
+  raise notice 'aw_finance_alerts no accountant: ok';
+end;
+$$;
+
 -- First sweeps: the clamp floor (p_limit 0 claims one), oldest first across kinds, then the default limit, then nothing.
 do $$
 declare acc bigint := pg_temp.fx('acc'); accw bigint := pg_temp.fx('accw'); res jsonb; expected text[]; recipients int;
@@ -170,7 +188,8 @@ begin
   if pg_temp.notes(acc) <> 0 then raise exception 'no aw_finance notification before the first sweep'; end if;
 
   res := pg_temp.sweep(0);
-  if (res->>'claimed')::int <> 1 or (res->>'notified')::int <> recipients then raise exception 'p_limit 0 must clamp to 1 %', res; end if;
+  if (res->>'claimed')::int <> 1 or (res->>'notified')::int <> recipients or (res->>'recipients')::int <> recipients then
+    raise exception 'p_limit 0 must clamp to 1 %', res; end if;
   -- The custody item is the oldest, though its kind sorts last by name.
   if pg_temp.claims() <> array['unremitted_custody_24h:' || pg_temp.fx('r7_receipt')] then raise exception 'oldest first %', pg_temp.claims(); end if;
   select * into n from public.notifications where user_id = acc and kind = 'aw_finance';

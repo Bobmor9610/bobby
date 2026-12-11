@@ -42,6 +42,8 @@ export async function runAwFinanceAlerts(env, { getDatabase, scheduledTime = Dat
     const claim = await finance.claimAlerts({ limit: AW_FINANCE_ALERT_LIMIT });
     result.claimed = Number(claim?.claimed) || 0;
     result.notified = Number(claim?.notified) || 0;
+    // The SQL claims nothing while no active accountant exists, so the items alert once one does. Counts only.
+    if (claim?.recipients === 0) logger.warn("AW finance alerts: no active accountant", { claimed: 0, recipients: 0 });
   } catch (error) {
     const code = String(error?.code || "");
     if (SKIPPED_SQLSTATES.has(code)) {
@@ -74,6 +76,8 @@ export async function runAwFinanceAlerts(env, { getDatabase, scheduledTime = Dat
       }
     }
   }
+  // Counts and status words only (no ids, names or messages).
+  if (result.claimed || result.invariants !== "not_due") logger.info("AW finance alerts", result);
   return result;
 }
 

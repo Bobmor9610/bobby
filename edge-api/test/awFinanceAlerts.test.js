@@ -109,13 +109,14 @@ test("on the alert cron the invariant window opens exactly once per Riyadh day, 
   assert.deepEqual(yearEnd, ["2026-12-31T00:02:00.000Z", "2027-01-01T00:02:00.000Z"]);
 });
 
-test("the 03:02 run also reads the invariants; a passing check logs nothing", async () => {
+test("the 03:02 run also reads the invariants; a passing check logs only the run summary", async () => {
   const { calls, getDatabase } = fakeFinance();
   const logger = recordingLogger();
   const result = await runAwFinanceAlerts({}, { getDatabase, scheduledTime: NIGHT, logger });
   assert.deepEqual(calls, [["claim", { limit: 50 }], ["invariants", {}]]);
   assert.equal(result.invariants, "ok");
-  assert.deepEqual(logger.lines, []);
+  // Finding 5 of the PR 6 final review: one summary line with counts and status words only.
+  assert.deepEqual(logger.lines, [["info", "AW finance alerts", { claimed: 2, notified: 4, skipped: "", invariants: "ok", files: "disabled" }]]);
 });
 
 test("a failing invariant check is logged with the check ids only", async () => {
@@ -124,7 +125,8 @@ test("a failing invariant check is logged with the check ids only", async () => 
   const logger = recordingLogger();
   const result = await runAwFinanceAlerts({}, { getDatabase, scheduledTime: NIGHT, logger });
   assert.equal(result.invariants, "failed");
-  assert.equal(logger.lines.length, 1);
+  assert.equal(logger.lines.length, 2);
+  assert.deepEqual(logger.lines[1], ["info", "AW finance alerts", { claimed: 2, notified: 4, skipped: "", invariants: "failed", files: "disabled" }]);
   const [level, message, detail] = logger.lines[0];
   assert.equal(level, "error");
   assert.equal(message, "AW finance invariants failed");
@@ -147,7 +149,8 @@ for (const code of ["55P03", "40P01"]) {
     assert.deepEqual(result, { claimed: 0, notified: 0, skipped: code, invariants: "ok", files: "disabled" });
     // The invariants still run in the 03:02 window.
     assert.deepEqual(calls.map(([name]) => name), ["claim", "invariants"]);
-    assert.deepEqual(logger.lines, [["warn", "AW finance alert claim skipped", { code }]]);
+    assert.deepEqual(logger.lines, [["warn", "AW finance alert claim skipped", { code }],
+      ["info", "AW finance alerts", { claimed: 0, notified: 0, skipped: code, invariants: "ok", files: "disabled" }]]);
     assert.doesNotMatch(JSON.stringify(logger.lines), /secret-ish|read failed/);
   });
 }
@@ -159,7 +162,8 @@ test("any other claim error is logged by SQLSTATE without its message, and never
   assert.equal(result.claimed, 0);
   assert.equal(result.invariants, "ok");
   assert.deepEqual(calls.map(([name]) => name), ["claim", "invariants"]);
-  assert.deepEqual(logger.lines, [["error", "AW finance alert claim failed", { code: "22P02", status: 500, error: "" }]]);
+  assert.deepEqual(logger.lines, [["error", "AW finance alert claim failed", { code: "22P02", status: 500, error: "" }],
+    ["info", "AW finance alerts", { claimed: 0, notified: 0, skipped: "", invariants: "ok", files: "disabled" }]]);
 });
 
 test("a non-database claim error keeps its message so it can be diagnosed", async () => {
@@ -174,7 +178,8 @@ test("an invariants read error is logged and swallowed", async () => {
   const logger = recordingLogger();
   const result = await runAwFinanceAlerts({}, { getDatabase, scheduledTime: NIGHT, logger });
   assert.equal(result.invariants, "error");
-  assert.deepEqual(logger.lines, [["error", "AW finance invariants read failed", { code: "57014", status: 500, error: "" }]]);
+  assert.deepEqual(logger.lines, [["error", "AW finance invariants read failed", { code: "57014", status: 500, error: "" }],
+    ["info", "AW finance alerts", { claimed: 2, notified: 4, skipped: "", invariants: "error", files: "disabled" }]]);
 });
 
 test("a failure before the claim (no database) is caught by the scheduler, so waitUntil never rejects", async () => {
@@ -229,7 +234,8 @@ test("the 03:02 run cleans orphan finance files after the invariants; other runs
   assert.deepEqual(calls, [["claim", { limit: 50 }], ["invariants", {}], ["knownFileKeys", { keys: [ORPHAN] }]]);
   assert.deepEqual(night.calls.map(([op]) => op), ["list", "head", "delete"]);
   assert.equal(result.files, "done");
-  assert.deepEqual(logger.lines, [["info", "AW finance file cleanup", { status: "done", listed: 1, candidates: 1, known: 0, deleted: 1, skipped: 0, truncated: false, capped: false, brake: false }]]);
+  assert.deepEqual(logger.lines, [["info", "AW finance file cleanup", { status: "done", listed: 1, candidates: 1, known: 0, deleted: 1, skipped: 0, truncated: false, capped: false, brake: false }],
+    ["info", "AW finance alerts", { claimed: 2, notified: 4, skipped: "", invariants: "ok", files: "done" }]]);
 });
 
 test("a known-keys error or an R2 error in the cleanup is logged, deletes nothing and never rejects", async () => {
@@ -250,7 +256,8 @@ test("an unexpected throw inside the cleanup is caught and reported as an error"
   const logger = recordingLogger();
   const result = await runAwFinanceAlerts({ ...CLEANUP, get FILES_BUCKET() { throw new Error("binding access failed"); } }, { getDatabase, scheduledTime: NIGHT, logger });
   assert.equal(result.files, "error");
-  assert.deepEqual(logger.lines, [["error", "AW finance file cleanup failed", { code: "", status: 0, error: "binding access failed" }]]);
+  assert.deepEqual(logger.lines, [["error", "AW finance file cleanup failed", { code: "", status: 0, error: "binding access failed" }],
+    ["info", "AW finance alerts", { claimed: 2, notified: 4, skipped: "", invariants: "ok", files: "error" }]]);
 });
 
 test("without FINANCE_FILE_CLEANUP_ENABLED exactly \"true\" the 03:02 run never touches R2", async () => {
@@ -266,4 +273,22 @@ test("without FINANCE_FILE_CLEANUP_ENABLED exactly \"true\" the 03:02 run never 
     assert.deepEqual(touched, [], String(value));
     assert.deepEqual(calls.map(([name]) => name), ["claim", "invariants"]);
   }
+});
+
+// Finding 1 of the PR 6 final review: with no active accountant the SQL claims nothing and reports recipients 0.
+test("no active accountant: one warning with counts only, and no summary line when nothing was claimed", async () => {
+  const { getDatabase } = fakeFinance({ claim: async () => ({ claimed: 0, notified: 0, recipients: 0 }) });
+  const logger = recordingLogger();
+  const result = await runAwFinanceAlerts({}, { getDatabase, scheduledTime: NOON, logger });
+  assert.deepEqual(result, { claimed: 0, notified: 0, skipped: "", invariants: "not_due", files: "not_due" });
+  assert.deepEqual(logger.lines, [["warn", "AW finance alerts: no active accountant", { claimed: 0, recipients: 0 }]]);
+});
+
+test("a daytime run that claims logs one summary; a daytime run with nothing to claim logs nothing", async () => {
+  const busy = recordingLogger();
+  await runAwFinanceAlerts({}, { getDatabase: fakeFinance({ claim: async () => ({ claimed: 3, notified: 6, recipients: 2 }) }).getDatabase, scheduledTime: NOON, logger: busy });
+  assert.deepEqual(busy.lines, [["info", "AW finance alerts", { claimed: 3, notified: 6, skipped: "", invariants: "not_due", files: "not_due" }]]);
+  const quiet = recordingLogger();
+  await runAwFinanceAlerts({}, { getDatabase: fakeFinance({ claim: async () => ({ claimed: 0, notified: 0, recipients: 2 }) }).getDatabase, scheduledTime: NOON, logger: quiet });
+  assert.deepEqual(quiet.lines, []);
 });
