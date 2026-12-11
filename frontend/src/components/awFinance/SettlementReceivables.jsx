@@ -3,7 +3,8 @@ import finance from '../../repositories/financeRepository';
 import { formatSar, isMoneyText, normalizeMoneyInput, positiveMoney, toHalalas } from '../../utils/awMoneyText';
 import { awV2Message } from '../../utils/awV2';
 import { ContractorPicker } from './BankPickers';
-import { OFF_TEXT, REASON_KIND, RECEIVABLE_STATUS, moneyField, proofError, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { OFF_TEXT, REASON_KIND, RECEIVABLE_STATUS, moneyField, proofError, tone, usePagedList, word } from './settlementShared';
+import useFinanceCommand from './useFinanceCommand';
 
 const MAX_RECHECK_PAGES = 50;
 const blank = { receivableId: null, amount: '', reference: '', file: null, touched: {} };
@@ -32,7 +33,7 @@ export default function SettlementReceivables({ ctx }) {
   const [recheck, setRecheck] = useState('');
   const recheckSeq = useRef(0);
 
-  const cmd = useSettlementCommand(ctx, 'offset', {
+  const cmd = useFinanceCommand(ctx, 'offset', {
     onApplied: (result) => {
       ctx.setNotice(t(`سُجّل الخصم. المتبقي على المقاول ${formatSar(result?.remaining, lang)}.`, `Offset recorded. Remaining ${formatSar(result?.remaining, lang)}.`));
       setForm(blank); setShownForm(false); setSubmitted(false); setUncertain(false); setRecheck(''); setFileKey((n) => n + 1); bump();

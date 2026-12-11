@@ -2,7 +2,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { formatSar, fromHalalas, positiveMoney, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
-import { MAX_BATCH_OFFSETS, MAX_BATCH_PAYABLES, OFF_TEXT, REASON_KIND, RULES, moneyField, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { MAX_BATCH_OFFSETS, MAX_BATCH_PAYABLES, OFF_TEXT, REASON_KIND, RULES, moneyField, usePagedList, word } from './settlementShared';
+import useFinanceCommand from './useFinanceCommand';
 
 // «جاهز للصرف»: ready payables grouped by contractor. Ticking a payable fixes the contractor; only that contractor's open receivables
 // (receivables?contractorId=&open=1) can be offset. The transfer is Σ payables − Σ offsets, in halalas, and must stay above zero
@@ -27,7 +28,7 @@ export default function SettlementReady({ ctx }) {
   const receivables = usePagedList(contractorId ? fetchReceivables : null, lang, tick);
   const open = receivables.items.filter((r) => positiveMoney(r.remaining));
 
-  const cmd = useSettlementCommand(ctx, 'create-batch', {
+  const cmd = useFinanceCommand(ctx, 'create-batch', {
     onApplied: (batch) => {
       ctx.setNotice(t(`أُنشئت دفعة الصرف #${batch?.id ?? ''} بمبلغ تحويل ${formatSar(batch?.transferAmount, lang)}. أكّد التحويل من «دفعات الصرف».`,
         `Payout batch #${batch?.id ?? ''} created for ${formatSar(batch?.transferAmount, lang)}. Confirm the transfer under Batches.`));

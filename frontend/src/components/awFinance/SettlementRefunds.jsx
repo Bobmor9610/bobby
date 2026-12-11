@@ -3,7 +3,8 @@ import finance from '../../repositories/financeRepository';
 import { formatSar } from '../../utils/awMoneyText';
 import { EvidenceLink } from './AwRequestPanels';
 import { riyadhDate } from '../../utils/riyadhDate';
-import { OFF_TEXT, PAYER, REFUND_STATUS, SCOPE, sameMoney, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { OFF_TEXT, PAYER, REFUND_STATUS, SCOPE, sameMoney, tone, usePagedList, word } from './settlementShared';
+import useFinanceCommand from './useFinanceCommand';
 
 const FILTERS = [['approved', 'بانتظار التنفيذ', 'Awaiting execution'], ['executed_pending_verification', 'بانتظار التحقق', 'Awaiting verification']];
 
@@ -41,11 +42,11 @@ function RefundCard({ refund: f, lines, ctx }) {
   const root = useRef(null);
   const [lineId, setLineId] = useState('');
   const [lineError, setLineError] = useState('');
-  const executeCmd = useSettlementCommand(ctx, `execute-${f.id}`, {
+  const executeCmd = useFinanceCommand(ctx, `execute-${f.id}`, {
     onApplied: () => { ctx.setNotice(t(`نُفّذ الرد ${formatSar(f.amount, lang)}.`, `Refund of ${formatSar(f.amount, lang)} executed.`)); setLineId(''); bump(); },
     onConflict: bump,
   });
-  const verifyCmd = useSettlementCommand(ctx, `verify-${f.id}`, {
+  const verifyCmd = useFinanceCommand(ctx, `verify-${f.id}`, {
     onApplied: () => { ctx.setNotice(t('تم التحقق من رد المقاول.', 'Contractor refund verified.')); bump(); },
     onConflict: bump,
   });

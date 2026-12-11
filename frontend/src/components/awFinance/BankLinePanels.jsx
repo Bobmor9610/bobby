@@ -2,27 +2,14 @@
 import React, { useEffect, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { findExactSubsets, formatSar, fromHalalas, isMoneyText, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
-import useAwCommand from '../awV2/useAwCommand';
+import { awV2Message } from '../../utils/awV2';
 import { creditTypeWords, isUsableCreditSource } from './bankLineRules';
 import { positiveMoney } from '../../utils/awMoneyText';
 import CreditRefundForm from './CreditRefundForm';
+import useFinanceCommand from './useFinanceCommand';
 
 const MAX_SOURCES = 10;
 const MAX_INVOICES = 20;
-
-// One command per user intent. A retry-kind failure keeps the frozen {key, body} and sets this command's own lock (ctx.setLock(owner)),
-// so the panel that owns the frozen pair cannot be closed or replaced. Only this command's own input change (touch) or success clears it.
-function useBankCommand(ctx, owner, onApplied) {
-  const { lang, guard, setMessage, setLock, reloadDetail } = ctx;
-  const cmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: reloadDetail, onCurrent: reloadDetail,
-    onApplied: (result) => { setLock(owner, false); onApplied(result); } });
-  const touch = () => { cmd.touch(); setLock(owner, false); };
-  const run = (build, send) => cmd.run(build, async (body, key) => {
-    try { return await send(body, key); } catch (e) { setLock(owner, awV2ErrorKind(e) === 'retry'); throw e; }
-  });
-  return { busy: cmd.busy, touch, run };
-}
 
 export function RemittancePanel({ line, ctx }) {
   const { lang, canWrite, readOnly, tick } = ctx;
@@ -30,7 +17,7 @@ export function RemittancePanel({ line, ctx }) {
   const [data, setData] = useState(null);
   const [pick, setPick] = useState('');
   const [loadError, setLoadError] = useState('');
-  const cmd = useBankCommand(ctx, 'match', () => { ctx.setNotice(ar ? 'تمت المطابقة.' : 'Matched.'); ctx.afterApplied(); });
+  const cmd = useFinanceCommand(ctx, 'match', { onApplied: () => { ctx.setNotice(ar ? 'تمت المطابقة.' : 'Matched.'); ctx.afterApplied(); } });
 
   useEffect(() => {
     let live = true;
@@ -78,7 +65,7 @@ export function AllocationPanel({ line, ctx }) {
   const [useCredits, setUseCredits] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [creditsError, setCreditsError] = useState('');
-  const cmd = useBankCommand(ctx, 'allocate', () => { ctx.setNotice(t('تم التخصيص.', 'Allocated.')); setChosen([]); setUseCredits([]); ctx.afterApplied(); });
+  const cmd = useFinanceCommand(ctx, 'allocate', { onApplied: () => { ctx.setNotice(t('تم التخصيص.', 'Allocated.')); setChosen([]); setUseCredits([]); ctx.afterApplied(); } });
 
   useEffect(() => {
     let live = true;

@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import finance from '../../repositories/financeRepository';
 import { formatSar, fromHalalas, isMoneyText, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
 import { contractorName } from './BankPickers';
-import { BATCH_STATUS, OFF_TEXT, sameMoney, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { BATCH_STATUS, OFF_TEXT, sameMoney, tone, usePagedList, word } from './settlementShared';
+import useFinanceCommand from './useFinanceCommand';
 
 const FILTERS = [['draft', 'المسودات', 'Drafts'], ['transferred', 'المحوّلة', 'Transferred'], ['canceled', 'الملغاة', 'Canceled'], ['', 'الكل', 'All']];
 
@@ -51,11 +52,11 @@ function BatchCard({ batch, lines, ctx }) {
   const [canceling, setCanceling] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
-  const transferCmd = useSettlementCommand(ctx, `transfer-${batch.id}`, {
+  const transferCmd = useFinanceCommand(ctx, `transfer-${batch.id}`, {
     onApplied: () => { ctx.setNotice(t(`أُكّد تحويل الدفعة #${batch.id}.`, `Batch #${batch.id} transfer confirmed.`)); setLineId(''); bump(); },
     onConflict: bump,
   });
-  const cancelCmd = useSettlementCommand(ctx, `cancel-${batch.id}`, {
+  const cancelCmd = useFinanceCommand(ctx, `cancel-${batch.id}`, {
     onApplied: () => { ctx.setNotice(t(`أُلغيت الدفعة #${batch.id} وعادت مستحقاتها جاهزة للصرف.`, `Batch #${batch.id} canceled; its payables are ready again.`));
       setCanceling(false); setReason(''); bump(); },
     onConflict: bump,

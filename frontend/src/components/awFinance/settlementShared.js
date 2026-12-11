@@ -1,8 +1,7 @@
 /* global BigInt */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isMoneyText, normalizeMoneyInput, toHalalas } from '../../utils/awMoneyText';
-import { AW_PAYABLE_STATUS, AW_REFUND_PAYER, AW_REFUND_SCOPE, AW_REFUND_STATUS, AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
-import useAwCommand from '../awV2/useAwCommand';
+import { AW_PAYABLE_STATUS, AW_REFUND_PAYER, AW_REFUND_SCOPE, AW_REFUND_STATUS, AW_WRITES_OFF_TEXT, awV2Message } from '../../utils/awV2';
 import { MAX_PROOF_BYTES, PROOF_TYPES } from './bankLineRules';
 
 // Arabic-first words for the values the settlement reads return (SQL enums), with the English fallback.
@@ -86,19 +85,4 @@ export function usePagedList(fetchPage, lang, tick) {
   // reload and nextPage resolve with the page just read ({ items, nextCursor }) and reject on failure or supersession, so a caller can
   // walk the pages to confirm a row (see SettlementReceivables) instead of trusting page 1 alone.
   return { ...state, more, reload: () => load(null, true), nextPage: (cursor) => load(cursor, true) };
-}
-
-// One command per user intent, with its own lock owner. A retry-kind failure keeps the frozen {key, body} and holds the lock, so the
-// screen keeps this command's panel and tab in place; only this command's own input change (touch) or its success releases it.
-// A 409 or other reload-kind failure drops the key (useAwCommand) and calls onConflict to rebuild from fresh data.
-export function useSettlementCommand(ctx, owner, { onApplied, onConflict, onUncertainEdit }) {
-  const { lang, guard, setMessage, setLock, locks } = ctx;
-  const cmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: onConflict, onCurrent: onConflict,
-    onApplied: (result) => { setLock(owner, false); onApplied?.(result); } });
-  // An edit after an uncertain failure starts a new key, so the caller re-reads the record first (onUncertainEdit).
-  const touch = () => { const wasLocked = locks.has(owner); cmd.touch(); setLock(owner, false); if (wasLocked) onUncertainEdit?.(); };
-  const run = (build, send) => cmd.run(build, async (body, key) => {
-    try { return await send(body, key); } catch (e) { setLock(owner, awV2ErrorKind(e) === 'retry'); throw e; }
-  });
-  return { busy: cmd.busy, touch, run, locked: locks.has(owner), blocked: locks.size > 0 && !locks.has(owner) };
 }
