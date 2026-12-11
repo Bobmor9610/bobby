@@ -56,10 +56,12 @@ declare c record; claimed integer := 0; notified integer := 0; recipient bigint;
     "awaiting_credit_note_correction":"تصحيح كمية بانتظار مرجع الإشعار الدائن الخارجي",
     "unremitted_custody_24h":"مبلغ لدى المقاول لم يُورَّد خلال 24 ساعة"}';
 begin
-  recipients := array(select u.id from public.users u where u.status = 'active'
-    and (u.role = 'accountant' or exists (select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = 'accountant'))
-    order by u.id);
+  -- Same rule as every accounting command: an active user whose primary or workspace role is accountant.
+  recipients := array(select u.id from public.users u where public.additional_work_actor_has_role(u.id, 'accountant') order by u.id);
+  -- The batch is chosen oldest first; its claims are inserted in (kind, subject_id) order, so two concurrent sweeps
+  -- take the unique-index locks in the same order and wait on each other instead of deadlocking.
   for c in
+    select b.kind, b.subject_id, b.label from (
     select p.kind, p.subject_id, p.label from (
       select 'pricing_pending' as kind, e.id as subject_id, r.request_number as label, e.created_at as entered_at
         from public.aw_requests r
@@ -112,6 +114,8 @@ begin
     where not exists (select 1 from public.finance_alert_claims a where a.kind = p.kind and a.subject_id = p.subject_id)
     order by p.entered_at, p.subject_id, p.kind
     limit least(greatest(coalesce(p_limit, 50), 1), 200)
+    ) b
+    order by b.kind, b.subject_id
   loop
     -- A concurrent sweep that inserted the same claim first wins; this one waits for it, then skips the item.
     insert into public.finance_alert_claims (kind, subject_id) values (c.kind, c.subject_id)

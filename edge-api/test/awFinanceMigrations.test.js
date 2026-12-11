@@ -188,6 +188,8 @@ test("accountant alerts claim per episode, oldest first, with the credit-note ki
   for (const kind of ["awaiting_credit_note_refund", "awaiting_credit_note_correction"]) assert.ok(sql.includes(`'${kind}'`), kind);
   assert.match(sql, /x\.from_status is distinct from x\.to_status/);
   assert.match(sql, /order by p\.entered_at, p\.subject_id, p\.kind/);
+  assert.match(sql, /\) b\s+order by b\.kind, b\.subject_id\s+loop/, "claims are inserted in a deterministic lock order");
+  assert.match(sql, /public\.additional_work_actor_has_role\(u\.id, 'accountant'\)/);
   assert.doesNotMatch(sql, /order by kind, subject_id/);
   assert.match(sql, /limit least\(greatest\(coalesce\(p_limit, 50\), 1\), 200\)/);
   assert.match(sql, /unaudited system action/);

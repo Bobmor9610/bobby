@@ -16,6 +16,19 @@ $f$;
 create function pg_temp.claims() returns text[] language sql as $f$
   select coalesce(array_agg(kind || ':' || subject_id order by kind, subject_id), '{}') from public.finance_alert_claims
 $f$;
+-- The sweep runs as service_role, the Worker's role (pattern of additional_works_commands.sql). Hosted Supabase gives
+-- service_role SELECT on the identity tables; some local stacks lack that default, so it is mirrored inside the
+-- rolled-back transaction. SET LOCAL ROLE inside the helper ends with the transaction or the reset below.
+grant select on public.users, public.user_workspace_roles to service_role;
+create function pg_temp.sweep(p_limit integer) returns jsonb language plpgsql as $f$
+declare res jsonb;
+begin
+  set local role service_role;
+  res := public.fin_claim_accountant_alerts(p_limit);
+  reset role;
+  return res;
+end;
+$f$;
 create function pg_temp.notes(p_user bigint) returns bigint language sql as $f$
   select count(*) from public.notifications where user_id = p_user and kind = 'aw_finance'
 $f$;
@@ -23,7 +36,7 @@ $f$;
 -- Fixtures: two active accountants (primary role and workspace role), an inactive accountant, an operations
 -- manager, a plain admin, and the contractor (top-level team manager) who submits and collects.
 do $$
-declare acc bigint; accw bigint; acc_off bigint; om bigint; adm bigint; tmu bigint; tm bigint; pipe bigint;
+declare acc bigint; accw bigint; acc_off bigint; ws_off bigint; ws_other bigint; om bigint; adm bigint; tmu bigint; tm bigint; pipe bigint;
 begin
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'al.acc@local.test', 'x', 'accountant', 'active') returning id into acc;
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] accw', 'al.accw@local.test', 'x', 'admin', 'active') returning id into accw;
@@ -35,6 +48,12 @@ begin
   insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] tm', tmu, 'manager', '0500000000', 'E2E') returning id into tm;
   insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price, quantity_kind, max_quantity, created_by_user_id, updated_by_user_id)
     values ('al_pipe', 'بند', 'Item', 'متر', 'm', 100.00, 'decimal', 50, acc, acc) returning id into pipe;
+  -- An inactive user with the accountant workspace role, and an active user with another workspace role: no alerts.
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] ws off', 'al.wsoff@local.test', 'x', 'admin', 'inactive') returning id into ws_off;
+  insert into public.user_workspace_roles (user_id, role) values (ws_off, 'accountant');
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] ws other', 'al.wsother@local.test', 'x', 'admin', 'active') returning id into ws_other;
+  insert into public.user_workspace_roles (user_id, role) values (ws_other, 'customer_service');
+  insert into fx values ('ws_off', ws_off), ('ws_other', ws_other);
   insert into fx values ('acc', acc), ('accw', accw), ('acc_off', acc_off), ('om', om), ('adm', adm), ('tmu', tmu), ('tm', tm), ('pipe', pipe);
 end;
 $$;
@@ -58,6 +77,12 @@ begin
      or has_function_privilege('authenticated', 'public.fin_claim_accountant_alerts(integer)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.fin_claim_accountant_alerts(integer)', 'EXECUTE') then
     raise exception 'fin_claim_accountant_alerts must be service_role only'; end if;
+  begin
+    set local role authenticated;
+    perform public.fin_claim_accountant_alerts(1);
+    raise exception 'authenticated ran the alert sweep';
+  exception when insufficient_privilege then null; end;
+  reset role;
   if not exists (select 1 from pg_proc where oid = 'public.fin_claim_accountant_alerts(integer)'::regprocedure and not prosecdef
       and 'search_path=""' = any(proconfig)) then raise exception 'claim function must be security invoker with an empty search_path'; end if;
   if not (select relrowsecurity from pg_class where oid = 'public.finance_alert_claims'::regclass) then raise exception 'claims RLS off'; end if;
@@ -144,7 +169,7 @@ begin
   if recipients < 2 then raise exception 'fixture accountants missing'; end if;
   if pg_temp.notes(acc) <> 0 then raise exception 'no aw_finance notification before the first sweep'; end if;
 
-  res := public.fin_claim_accountant_alerts(0);
+  res := pg_temp.sweep(0);
   if (res->>'claimed')::int <> 1 or (res->>'notified')::int <> recipients then raise exception 'p_limit 0 must clamp to 1 %', res; end if;
   -- The custody item is the oldest, though its kind sorts last by name.
   if pg_temp.claims() <> array['unremitted_custody_24h:' || pg_temp.fx('r7_receipt')] then raise exception 'oldest first %', pg_temp.claims(); end if;
@@ -153,7 +178,7 @@ begin
      or n.target_role <> 'accountant' or n.related_order_id is not null or n.is_read then raise exception 'custody notification %', row_to_json(n); end if;
   if not exists (select 1 from public.assignment_push_outbox o where o.notification_id = n.id) then raise exception 'notification has no delivery intent'; end if;
 
-  res := public.fin_claim_accountant_alerts(null);
+  res := pg_temp.sweep(null);
   if (res->>'claimed')::int <> 11 or (res->>'notified')::int <> 11 * recipients then raise exception 'default sweep %', res; end if;
   select id into ev_r1 from public.aw_request_events where request_id = pg_temp.fx('r1') and to_status = 'pricing_pending' order by id desc limit 1;
   select id into ev_r2 from public.aw_request_events where request_id = pg_temp.fx('r2') and to_status = 'execution_reported' order by id desc limit 1;
@@ -172,16 +197,17 @@ begin
   -- One notification per active accountant per claim: primary and workspace role; never inactive, OM, admin or technician.
   if pg_temp.notes(acc) <> 12 or pg_temp.notes(accw) <> 12 then raise exception 'accountants notified % %', pg_temp.notes(acc), pg_temp.notes(accw); end if;
   if pg_temp.notes(pg_temp.fx('acc_off')) <> 0 or pg_temp.notes(pg_temp.fx('om')) <> 0 or pg_temp.notes(pg_temp.fx('adm')) <> 0
-     or pg_temp.notes(pg_temp.fx('tmu')) <> 0 then raise exception 'a non-recipient was notified'; end if;
+     or pg_temp.notes(pg_temp.fx('tmu')) <> 0 or pg_temp.notes(pg_temp.fx('ws_off')) <> 0 or pg_temp.notes(pg_temp.fx('ws_other')) <> 0 then
+    raise exception 'a non-recipient was notified'; end if;
   if exists (select 1 from public.notifications where kind = 'aw_finance' and user_id in (acc, accw)
       and (target_role <> 'accountant' or related_order_id is not null or body !~ '^AWR-')) then raise exception 'notification shape'; end if;
   if (select count(distinct title) from public.notifications where user_id = acc and kind = 'aw_finance') <> 9 then raise exception 'one title per kind'; end if;
 
-  res := public.fin_claim_accountant_alerts(50);
+  res := pg_temp.sweep(50);
   if (res->>'claimed')::int <> 0 or (res->>'notified')::int <> 0 then raise exception 'alerts must be claimed once %', res; end if;
   -- An event that does not enter the state (same from/to status) is not a new episode.
   perform public.aw_append_event(pg_temp.fx('r1'), 'check_noop', 'pricing_pending', 'pricing_pending', acc, 'accountant', '', '', '{}');
-  res := public.fin_claim_accountant_alerts(50);
+  res := pg_temp.sweep(50);
   if (res->>'claimed')::int <> 0 then raise exception 'same-state event re-alerted %', res; end if;
   -- Claims are append-only.
   begin update public.finance_alert_claims set claimed_at = now() where true; raise exception 'claim updated';
@@ -204,10 +230,10 @@ begin
   select id into ev_r2 from public.aw_request_events where request_id = r2 and to_status = 'execution_reported' order by id desc limit 1;
   select id into ev_r3 from public.aw_request_events where request_id = r3 and action = 'cancellation_requested' order by id desc limit 1;
   if ('execution_review:' || ev_r2) = any(before) or ('cancellation_requested:' || ev_r3) = any(before) then raise exception 'episode ids reused'; end if;
-  res := public.fin_claim_accountant_alerts(50);
+  res := pg_temp.sweep(50);
   if (res->>'claimed')::int <> 2 then raise exception 'second episodes %', res; end if;
   if not (pg_temp.claims() @> (before || array['execution_review:' || ev_r2, 'cancellation_requested:' || ev_r3])) then raise exception 'episode claims %', pg_temp.claims(); end if;
-  if (public.fin_claim_accountant_alerts(50)->>'claimed')::int <> 0 then raise exception 'episodes claimed twice'; end if;
+  if (pg_temp.sweep(50)->>'claimed')::int <> 0 then raise exception 'episodes claimed twice'; end if;
   raise notice 'aw_finance_alerts episodes: ok';
 end;
 $$;
@@ -224,11 +250,11 @@ begin
       from generate_series(1, 201) g returning id)
   insert into public.finance_customer_receipts (request_id, method, amount, received_at, recorded_at, late_recording, received_by_technician_id, recorded_by_user_id, status)
     select id, 'contractor_collected', 115.00, now() - interval '2 hours', now(), true, tm, tmu, 'recorded' from req;
-  res := public.fin_claim_accountant_alerts(-5);
+  res := pg_temp.sweep(-5);
   if (res->>'claimed')::int <> 1 then raise exception 'negative p_limit must clamp to 1 %', res; end if;
-  res := public.fin_claim_accountant_alerts(1000);
+  res := pg_temp.sweep(1000);
   if (res->>'claimed')::int <> 200 then raise exception 'p_limit must clamp to 200 %', res; end if;
-  res := public.fin_claim_accountant_alerts(1000);
+  res := pg_temp.sweep(1000);
   if (res->>'claimed')::int <> 0 then raise exception 'backlog not drained %', res; end if;
   if pg_temp.notes(acc) <> 12 + 2 + 201 then raise exception 'accountant notifications %', pg_temp.notes(acc); end if;
   raise notice 'aw_finance_alerts clamp: ok';
