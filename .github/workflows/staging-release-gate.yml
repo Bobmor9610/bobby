@@ -258,7 +258,9 @@ jobs:
       - name: Wait for stable enabled Staging
         run: |
           set -o pipefail
-          npm run staging:wait:enabled | tee -a staging-release-gate.log
+          # Ten consecutive healthy checks (about 20 s): in one gate run a request
+          # still reached the locked version 18 s after five checks had passed.
+          npm run staging:wait:enabled -- --consecutive=10 --attempts=30 | tee -a staging-release-gate.log
 
       - name: Run authenticated and smoke E2E
         id: authenticated_e2e
