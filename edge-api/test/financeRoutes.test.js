@@ -209,3 +209,35 @@ test("finance file upload uses the customerUpload rate limit policy", async () =
   assert.deepEqual(await enforceSecurityRateLimit(request, env), { allowed: true });
   assert.equal(hits.upload, 1);
 });
+
+test("receivablesList passes cursor and limit, keeps contractorId and open, and returns nextCursor", async () => {
+  const calls = [];
+  const page = { items: [{ id: 41 }], nextCursor: 41 };
+  const store = new Proxy({}, { get: (_t, method) => async (args) => (calls.push([method, args]), page) });
+  const service = createAwV2Service({ getDatabase: () => ({ awV2: store, finance: store }), json,
+    systemAuthority: { isSystemOwner: async () => false },
+    requireRoles: async (_r, _e, roles) => (roles.includes("accountant") ? { sub: "22", role: "accountant" } : null) });
+  const res = await service.finance.receivablesList(get("/x?contractorId=7&open=1&cursor=90&limit=25"), {}, ON);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), page);
+  assert.deepEqual(calls.at(-1), ["listReceivables", { contractorTechnicianId: 7, openOnly: true, cursorId: 90, limit: 25 }]);
+  await service.finance.receivablesList(get(), {}, ON);
+  assert.deepEqual(calls.at(-1)[1], { contractorTechnicianId: null, openOnly: false, cursorId: null, limit: calls.at(-1)[1].limit });
+});
+
+test("receivablesList roles are unchanged: accountant and admin read, technician is refused", async () => {
+  for (const role of ["accountant", "admin"]) assert.equal((await setup(role).service.finance.receivablesList(get("/x?cursor=5&limit=10"), {}, ON)).status, 200, role);
+  const t = setup("technician");
+  assert.equal((await t.service.finance.receivablesList(get("/x?cursor=5"), {}, ON)).status, 403);
+  assert.equal(t.calls.length, 0);
+});
+
+test("the contractor statement keeps the unpaged read and the receivables list uses the paged function", async () => {
+  const { FINANCE_RPC, AW_V2_RPC } = await import("../src/db/awFinanceRpc.js");
+  assert.equal(FINANCE_RPC.listReceivables.fn, "fin_read_receivables_page");
+  assert.deepEqual(FINANCE_RPC.listReceivables.params, ["contractorTechnicianId", "openOnly", "cursorId", "limit"]);
+  assert.equal(AW_V2_RPC.contractorStatement.fn, "fin_read_contractor_statement");
+  const { service, calls } = setup("accountant");
+  await service.finance.contractorStatement(get(), { id: "3" }, ON);
+  assert.equal(calls.at(-1)[0], "contractorStatement");
+});

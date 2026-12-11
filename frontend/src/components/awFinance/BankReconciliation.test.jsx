@@ -477,3 +477,47 @@ test('record line: an edit after an uncertain failure refreshes the open lines a
   expect(finance.bankCreate.mock.calls[1][1]).not.toBe(finance.bankCreate.mock.calls[0][1]);
   expect(q('[data-hint="record-uncertain"]')).toBeNull();
 });
+
+// ---- Task 39d: allocation sources are credit notes and customer receipts only ----
+
+test('allocation extra sources: a contractor remittance or an unclassified bank credit is not offered; a customer receipt and a credit note are', async () => {
+  finance.statement.mockResolvedValue({ credits: [
+    { kind: 'credit_note', id: 40, reference: 'CN-40', date: '2026-12-01', amount: '100.00', available: '100.00', purpose: 'credit_note' },
+    { kind: 'bank_transaction', id: 41, reference: 'CR-41', date: '2026-12-02', amount: '100.00', available: '100.00', purpose: 'customer_receipt' },
+    { kind: 'bank_transaction', id: 42, reference: 'RMT-42', date: '2026-12-02', amount: '100.00', available: '100.00', purpose: 'contractor_remittance' },
+    { kind: 'bank_transaction', id: 43, reference: 'NOP-43', date: '2026-12-02', amount: '100.00', available: '100.00' }], invoices: [], totals: {} });
+  await render();
+  await click('button[data-bank="3"]');
+  const text = q('fieldset').textContent;
+  expect(text).toContain('CN-40');
+  expect(text).toContain('CR-41');
+  expect(text).toContain('تحويل من عميل');
+  expect(text).not.toContain('RMT-42');
+  expect(text).not.toContain('NOP-43');
+  expect(q('fieldset').querySelectorAll('input[type="checkbox"]').length).toBe(2);
+});
+
+// ---- Task 39d: N-1, the record-line re-read can fail ----
+
+test('record line: a failed re-read after an uncertain failure keeps «تسجيل» disabled and offers «إعادة التحقق»; a good retry re-enables it', async () => {
+  finance.bankCreate.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 9 });
+  await render();
+  setValue(q('input[name="amount"]'), '100');
+  setValue(q('input[name="bankReference"]'), 'REF 1');
+  setValue(q('input[name="valueDate"]'), '2026-12-09');
+  setValue(q('select[name="customerAccount"]'), '7');
+  await submit();
+  finance.bankList.mockRejectedValue(unavailable());
+  await act(async () => { setValue(q('input[name="amount"]'), '110'); await flush(); });
+  await act(async () => { await flush(); });
+  expect(q('button[data-action="record-line"]').disabled).toBe(true);
+  expect(q('[data-hint="record-recheck-failed"]').textContent).toContain('تعذّر التحقق من قائمة الحركات');
+  await submit();
+  expect(finance.bankCreate).toHaveBeenCalledTimes(1); // the blocked submit sends nothing
+  finance.bankList.mockResolvedValue({ items: [receipt], nextCursor: null });
+  await click('button[data-action="record-recheck"]');
+  expect(q('[data-hint="record-recheck-failed"]')).toBeNull();
+  expect(q('button[data-action="record-line"]').disabled).toBe(false);
+  await submit();
+  expect(finance.bankCreate).toHaveBeenCalledTimes(2);
+});

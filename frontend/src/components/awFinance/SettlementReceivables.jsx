@@ -3,11 +3,14 @@ import finance from '../../repositories/financeRepository';
 import { formatSar, isMoneyText, normalizeMoneyInput, positiveMoney, toHalalas } from '../../utils/awMoneyText';
 import { awV2Message } from '../../utils/awV2';
 import { ContractorPicker } from './BankPickers';
-import { OFF_TEXT, REASON_KIND, RECEIVABLE_STATUS, moneyField, proofError, tone, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { OFF_TEXT, REASON_KIND, RECEIVABLE_STATUS, moneyField, proofError, tone, usePagedList, word } from './settlementShared';
+import useFinanceCommand from './useFinanceCommand';
+import useUncertainEdit from './useUncertainEdit';
 
+const MAX_RECHECK_PAGES = 50;
 const blank = { receivableId: null, amount: '', reference: '', file: null, touched: {} };
 
-// «الذمم»: open receivables of one chosen contractor (receivables?contractorId=&open=1; the route is not paged, so a contractor is always
+// «الذمم»: open receivables of one chosen contractor (receivables?contractorId=&open=1&cursor=, paged by id desc, so a contractor is always
 // required), and the manual installation offset: amount ≤ remaining, external payout reference 2-200 characters, optional proof.
 // The form keeps its values on any failure and is reset only by a success.
 export default function SettlementReceivables({ ctx }) {
@@ -17,35 +20,40 @@ export default function SettlementReceivables({ ctx }) {
   const root = useRef(null);
   const [contractor, setContractor] = useState(null);
   const contractorId = contractor?.id ?? null;
-  const fetchOpen = useCallback(() => finance.receivables({ contractorId, open: '1' }), [contractorId]);
+  const fetchOpen = useCallback((cursor) => finance.receivables({ contractorId, open: '1', ...(cursor ? { cursor } : {}) }), [contractorId]);
   const list = usePagedList(contractorId ? fetchOpen : null, lang, tick);
   const [custody, setCustody] = useState(null);
   const [form, setForm] = useState(blank);
   const [shownForm, setShownForm] = useState(false);
   const [fileKey, setFileKey] = useState(0);
   const [submitted, setSubmitted] = useState(false);
+  // The re-read walks the pages from page 1 until the receivable is found (the list is by id desc, so it can be on a later page). It
+  // fails closed when a page cannot be read, when a newer read overtakes it, or when the walk exceeds MAX_RECHECK_PAGES. A receivable
+  // not found after the last page is no longer open (settled elsewhere); the form then closes through the rebuild effect below.
+  const targetIdRef = useRef(null);
+  targetIdRef.current = form.receivableId;
+  const walk = async () => {
+    const id = targetIdRef.current;
+    let page = await list.reload();
+    for (let i = 1; id !== null && !(page?.items || []).some((r) => r.id === id) && page?.nextCursor; i += 1) {
+      if (i >= MAX_RECHECK_PAGES) throw new Error('AW_RECHECK_TOO_DEEP');
+      page = await list.nextPage(page.nextCursor); // eslint-disable-line no-await-in-loop
+    }
+  };
   // Set when the user edits after an uncertain failure (the first offset may have landed): the receivable is re-read, the amount is
-  // capped to the fresh remaining, and a warning stays until a success or another receivable.
-  const [uncertain, setUncertain] = useState(false);
-  // The re-read after such an edit: '' (succeeded) | 'pending' | 'failed'. «تسجيل الخصم» stays disabled until it has succeeded.
-  const [recheck, setRecheck] = useState('');
-  const recheckSeq = useRef(0);
+  // capped to the fresh remaining, and a warning stays until a success or another receivable. `recheck` is '' (succeeded) | 'pending' |
+  // 'failed'; «تسجيل الخصم» stays disabled until it has succeeded.
+  const unc = useUncertainEdit(walk);
+  const { recheck, warned: uncertain } = unc;
 
-  const cmd = useSettlementCommand(ctx, 'offset', {
+  const cmd = useFinanceCommand(ctx, 'offset', {
     onApplied: (result) => {
       ctx.setNotice(t(`سُجّل الخصم. المتبقي على المقاول ${formatSar(result?.remaining, lang)}.`, `Offset recorded. Remaining ${formatSar(result?.remaining, lang)}.`));
-      setForm(blank); setShownForm(false); setSubmitted(false); setUncertain(false); setRecheck(''); setFileKey((n) => n + 1); bump();
+      setForm(blank); setShownForm(false); setSubmitted(false); unc.clear(); setFileKey((n) => n + 1); bump();
     },
     onConflict: bump,
-    onUncertainEdit: () => { setUncertain(true); runRecheck(); },
+    onUncertainEdit: unc.recheckNow,
   });
-
-  function runRecheck() {
-    recheckSeq.current += 1;
-    const n = recheckSeq.current;
-    setRecheck('pending');
-    list.reload().then(() => { if (n === recheckSeq.current) setRecheck(''); }, () => { if (n === recheckSeq.current) setRecheck('failed'); });
-  }
 
   // Custody balance of the contractor, from the contractor statement (context for the offset).
   useEffect(() => {
@@ -57,12 +65,17 @@ export default function SettlementReceivables({ ctx }) {
     return () => { live = false; };
   }, [contractorId, lang, tick]);
 
-  const target = list.items.find((r) => r.id === form.receivableId) || null;
+  // While the re-read is walking the pages (or has failed) the list holds fewer rows than before, so the row last seen keeps the form
+  // on screen; the submit stays blocked by `recheck` until a fresh page has confirmed it.
+  const lastTarget = useRef(null);
+  const found = list.items.find((r) => r.id === form.receivableId) || null;
+  if (found) lastTarget.current = found; else if (form.receivableId === null) lastTarget.current = null;
+  const target = found || (recheck ? lastTarget.current : null);
   // Rebuild after a fresh read: an untouched amount follows the fresh remaining balance; typed values stay.
   useEffect(() => {
     if (!list.loaded || cmd.locked || form.receivableId === null) return;
     const fresh = list.items.find((r) => r.id === form.receivableId);
-    if (!fresh) { setShownForm(false); return; }
+    if (!fresh) { if (!recheck) setShownForm(false); return; }
     if (!form.touched.amount) { if (form.amount !== fresh.remaining) setForm((f) => ({ ...f, amount: fresh.remaining })); return; }
     const typed = normalizeMoneyInput(form.amount);
     if (uncertain && !recheck && isMoneyText(typed) && isMoneyText(fresh.remaining) && toHalalas(typed) > toHalalas(fresh.remaining)) {
@@ -70,9 +83,9 @@ export default function SettlementReceivables({ ctx }) {
     }
   }, [list.items, list.loaded, cmd.locked, form.receivableId, form.touched.amount, form.amount, uncertain, recheck]);
 
-  const chooseContractor = (c) => { cmd.touch(); setUncertain(false); setRecheck(''); recheckSeq.current += 1; setForm(blank); setShownForm(false); setSubmitted(false); setContractor(c); };
+  const chooseContractor = (c) => { cmd.touch(); unc.clear(); setForm(blank); setShownForm(false); setSubmitted(false); setContractor(c); };
   const openForm = (r) => {
-    if (form.receivableId !== r.id) { cmd.touch(); setUncertain(false); setRecheck(''); recheckSeq.current += 1; setForm({ ...blank, receivableId: r.id, amount: r.remaining }); setSubmitted(false); setFileKey((n) => n + 1); }
+    if (form.receivableId !== r.id) { cmd.touch(); unc.clear(); setForm({ ...blank, receivableId: r.id, amount: r.remaining }); setSubmitted(false); setFileKey((n) => n + 1); }
     ctx.setNotice(''); setShownForm(true);
   };
   const set = (key, value) => { cmd.touch(); setForm((f) => ({ ...f, [key]: value, touched: { ...f.touched, [key]: true } })); };
@@ -117,6 +130,7 @@ export default function SettlementReceivables({ ctx }) {
         <td><span className={`aw2-badge ${tone(r.status)}`}>{word(RECEIVABLE_STATUS, r.status, ar)}</span></td>
         {!readOnly ? <td><button type="button" className="btn-light" data-receivable={r.id} disabled={!canWrite || !positiveMoney(r.remaining) || cmd.blocked || cmd.locked || cmd.busy}
           onClick={() => openForm(r)}>{t('خصم من مستحقات التركيب', 'Offset from installation pay')}</button></td> : null}</tr>)}</tbody></table> : null}
+    {list.cursor ? <button type="button" className="btn-light" data-action="more-receivables" disabled={list.loading} onClick={list.more}>{t('تحميل المزيد', 'Load more')}</button> : null}
     {contractor && list.loaded && !list.items.length ? <p className="aw2-hint">{t('لا توجد ذمم مفتوحة على هذا المقاول.', 'No open receivables for this contractor.')}</p> : null}
     {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{OFF_TEXT[ar ? 0 : 1]}</p> : null}
 
@@ -137,7 +151,7 @@ export default function SettlementReceivables({ ctx }) {
       {shown('file') ? <span id={idFor('file')} className="form-error">{shown('file')}</span> : null}
       {recheck === 'failed' ? <p role="alert" className="form-error" data-hint="offset-recheck-failed">{t('تعذّر التحقق من المتبقي بعد العملية غير المؤكدة؛ لا يمكن الإرسال قبل التحقق.',
         'The remaining balance could not be checked after the uncertain attempt; sending is blocked until it is.')}
-        <button type="button" className="btn-light" data-action="offset-recheck" onClick={runRecheck}>{t('إعادة التحقق', 'Check again')}</button></p> : null}
+        <button type="button" className="btn-light" data-action="offset-recheck" onClick={unc.recheckNow}>{t('إعادة التحقق', 'Check again')}</button></p> : null}
       {uncertain && recheck !== 'failed' ? <p className="aw2-badge aw2-state-warn" role="status" data-hint="offset-uncertain">{recheck === 'pending'
         ? t('قد يكون الخصم السابق سُجّل؛ جارٍ تحديث المتبقي...', 'The previous offset may have been recorded; refreshing the remaining balance...')
         : t(`قد يكون الخصم السابق سُجّل؛ راجع المتبقي المحدّث قبل الإرسال. المتبقي الآن ${formatSar(target.remaining, lang)}.`,

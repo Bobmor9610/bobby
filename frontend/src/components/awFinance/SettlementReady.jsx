@@ -2,7 +2,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { formatSar, fromHalalas, positiveMoney, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
-import { MAX_BATCH_OFFSETS, MAX_BATCH_PAYABLES, OFF_TEXT, REASON_KIND, RULES, moneyField, usePagedList, useSettlementCommand, word } from './settlementShared';
+import { MAX_BATCH_OFFSETS, MAX_BATCH_PAYABLES, OFF_TEXT, REASON_KIND, RULES, moneyField, usePagedList, word } from './settlementShared';
+import useFinanceCommand from './useFinanceCommand';
 
 // «جاهز للصرف»: ready payables grouped by contractor. Ticking a payable fixes the contractor; only that contractor's open receivables
 // (receivables?contractorId=&open=1) can be offset. The transfer is Σ payables − Σ offsets, in halalas, and must stay above zero
@@ -23,11 +24,11 @@ export default function SettlementReady({ ctx }) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const contractorId = contractor?.id ?? null;
-  const fetchReceivables = useCallback(() => finance.receivables({ contractorId, open: '1' }), [contractorId]);
+  const fetchReceivables = useCallback((cursor) => finance.receivables({ contractorId, open: '1', ...(cursor ? { cursor } : {}) }), [contractorId]);
   const receivables = usePagedList(contractorId ? fetchReceivables : null, lang, tick);
   const open = receivables.items.filter((r) => positiveMoney(r.remaining));
 
-  const cmd = useSettlementCommand(ctx, 'create-batch', {
+  const cmd = useFinanceCommand(ctx, 'create-batch', {
     onApplied: (batch) => {
       ctx.setNotice(t(`أُنشئت دفعة الصرف #${batch?.id ?? ''} بمبلغ تحويل ${formatSar(batch?.transferAmount, lang)}. أكّد التحويل من «دفعات الصرف».`,
         `Payout batch #${batch?.id ?? ''} created for ${formatSar(batch?.transferAmount, lang)}. Confirm the transfer under Batches.`));
@@ -150,6 +151,8 @@ export default function SettlementReady({ ctx }) {
           {err(`offset-${r.id}`)}
         </div>)}</fieldset>
         : (receivables.loaded ? <p className="aw2-hint" data-hint="no-receivables">{t('لا توجد ذمم مفتوحة على هذا المقاول.', 'This contractor has no open receivables.')}</p> : null)}
+      {receivables.cursor ? <button type="button" className="btn-light" data-action="more-ready-receivables" disabled={receivables.loading} onClick={receivables.more}>
+        {t('تحميل المزيد من الذمم', 'Load more receivables')}</button> : null}
       {err('offsets')}
       <dl className="finance-totals">
         <dt>{t('مجموع المستحقات المختارة', 'Selected payables')}</dt><dd className="aw2-amount" data-items-total>{formatSar(itemsTotal, lang)}</dd>

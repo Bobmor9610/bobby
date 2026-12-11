@@ -14,15 +14,26 @@ const t = (value) => { const text = blank(value) ? "" : String(value); return FO
 const m = (value) => (typeof value === "string" && MONEY_TEXT.test(value) ? value : t(value));
 const count = (value) => (Number.isSafeInteger(value) ? value : t(value));
 const sheetFrom = (rows) => XLSX.utils.aoa_to_sheet(rows);
+// Statement credit purposes, the same words as the screen (frontend bankLineRules.js PURPOSES and creditTypeWords): a known
+// purpose by name, «غير مصنّفة» only for a bank line whose purpose is missing, "unknown" or not in this list; credit notes have none.
+const CREDIT_PURPOSES = Object.freeze({
+  customer_receipt: "تحويل من عميل / Customer receipt",
+  contractor_remittance: "توريد من مقاول / Contractor remittance",
+  contractor_payout: "صرف لمقاول / Contractor payout",
+  customer_refund: "رد لعميل / Customer refund",
+});
+const creditPurpose = (credit) => (credit?.kind === "credit_note" ? ""
+  : Object.hasOwn(CREDIT_PURPOSES, String(credit?.purpose)) ? CREDIT_PURPOSES[credit.purpose] : "غير مصنّفة / Unclassified");
 
 const LAYOUTS = {
   "customer-statement": (d) => [
     [["الحساب / Account", t(d.account?.legalName)], [], ["رقم / Number", "النوع / Kind", "التاريخ / Date", "الطلب / Request", "الإجمالي / Gross", "المتبقي / Due"],
       ...(d.invoices || []).map((i) => [t(i.number), t(i.kind), t(i.issueDate), t(i.requestNumber), m(i.grossAmount), m(i.due)]),
-      [], ["أرصدة دائنة / Credits", "المرجع / Reference", "التاريخ / Date", "المبلغ / Amount", "المتاح / Available"],
-      ...(d.credits || []).map((c) => [t(c.kind), t(c.reference), t(c.date), m(c.amount), m(c.available)]),
+      [], ["أرصدة دائنة / Credits", "الغرض / Purpose", "المرجع / Reference", "التاريخ / Date", "المبلغ / Amount", "المتاح / Available"],
+      ...(d.credits || []).map((c) => [t(c.kind), creditPurpose(c), t(c.reference), t(c.date), m(c.amount), m(c.available)]),
       [], ["مفوتر / Invoiced", m(d.totals?.invoiced)], ["إشعارات دائنة / Credited", m(d.totals?.credited)],
-      ["مستحق / Outstanding", m(d.totals?.outstanding)], ["غير مخصص / Unallocated", m(d.totals?.unallocated)]], "كشف العميل"],
+      ["مستحق / Outstanding", m(d.totals?.outstanding)], ["غير مخصص / Unallocated", m(d.totals?.unallocated)],
+      ["غير قابلة للرد أو التخصيص / Unclassified", m(d.totals?.unclassified)]], "كشف العميل"],
   "contractor-statement": (d) => [
     [["العهدة / Custody", m(d.custodyTotal)], [], ["الطلب / Request", "العهدة / Balance"], ...(d.custody || []).map((c) => [t(c.requestNumber), m(c.balance)]),
       [], ["المستحق / Payable", "الحالة / Status", "المبلغ / Amount", "القاعدة / Rule"], ...(d.payables || []).map((p) => [t(p.requestNumber), t(p.status), m(p.amount), t(p.rule)]),

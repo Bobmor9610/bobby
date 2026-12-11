@@ -199,6 +199,7 @@ import { readMonitoringSummary } from "./monitoringService.js";
 import { createFieldGuideService } from "./fieldGuideService.js";
 import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
+import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
 import { createDayCloseNotifications, isDayCloseNotificationsEnabled } from "./dayCloseNotifications.js";
 import {
   buildAssignmentRequestContext,
@@ -377,8 +378,11 @@ export default {
       ctx.waitUntil(dayCloseNotifications.runScheduled(createRuntimeDatabaseEnv(env))
         .catch((error) => console.error("Day-close notifications failed", { error: String(error?.message || error || "") })));
     }
-    // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close check
-    // above), never the other scheduled jobs.
+    // Accountant alerts: only on the dedicated alert cron and only with AW HTTP, AW writes and finance HTTP on
+    // (claims every 10 minutes, invariants once at 03:02 Riyadh). Never throws into the jobs below.
+    scheduleAwFinanceAlerts(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
+    // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close and accountant-alert
+    // checks above), never the other scheduled jobs.
     if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
       return;
     }

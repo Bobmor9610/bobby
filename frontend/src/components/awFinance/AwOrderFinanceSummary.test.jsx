@@ -80,3 +80,16 @@ test('a company request whose price is not locked yet awaits the company, not pa
   expect(container.textContent).toContain('بانتظار اعتماد الشركة');
   expect(container.textContent).not.toContain('بانتظار الدفع');
 });
+
+test('paymentState company_approved reads «معتمد من الشركة» and an individual paid state reads «مدفوع»', async () => {
+  useAwStatus.mockReturnValue(ON);
+  repository.orderSummary.mockResolvedValue({ items: [item({ buyerKind: 'company', paymentState: 'company_approved' })] });
+  await render();
+  expect(container.textContent).toContain('معتمد من الشركة');
+  expect(container.textContent).not.toContain('حالة الدفع غير معروفة');
+  expect(container.textContent).not.toContain('مدفوع');
+  repository.orderSummary.mockResolvedValue({ items: [item({ buyerKind: 'individual', paymentState: 'paid' })] });
+  await render({ orderId: '42' });
+  expect(container.textContent).toContain('مدفوع');
+  expect(container.textContent).not.toContain('معتمد من الشركة');
+});

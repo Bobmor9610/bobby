@@ -2,28 +2,14 @@
 import React, { useEffect, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { findExactSubsets, formatSar, fromHalalas, isMoneyText, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
-import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
-import useAwCommand from '../awV2/useAwCommand';
-import { word } from './bankLineRules';
+import { awV2Message } from '../../utils/awV2';
+import { creditTypeWords, isUsableCreditSource } from './bankLineRules';
 import { positiveMoney } from '../../utils/awMoneyText';
 import CreditRefundForm from './CreditRefundForm';
+import useFinanceCommand from './useFinanceCommand';
 
 const MAX_SOURCES = 10;
 const MAX_INVOICES = 20;
-const CREDIT_KINDS = { bank_transaction: ['حوالة بنكية', 'Bank transfer'], credit_note: ['إشعار دائن', 'Credit note'] };
-
-// One command per user intent. A retry-kind failure keeps the frozen {key, body} and sets this command's own lock (ctx.setLock(owner)),
-// so the panel that owns the frozen pair cannot be closed or replaced. Only this command's own input change (touch) or success clears it.
-function useBankCommand(ctx, owner, onApplied) {
-  const { lang, guard, setMessage, setLock, reloadDetail } = ctx;
-  const cmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: reloadDetail, onCurrent: reloadDetail,
-    onApplied: (result) => { setLock(owner, false); onApplied(result); } });
-  const touch = () => { cmd.touch(); setLock(owner, false); };
-  const run = (build, send) => cmd.run(build, async (body, key) => {
-    try { return await send(body, key); } catch (e) { setLock(owner, awV2ErrorKind(e) === 'retry'); throw e; }
-  });
-  return { busy: cmd.busy, touch, run };
-}
 
 export function RemittancePanel({ line, ctx }) {
   const { lang, canWrite, readOnly, tick } = ctx;
@@ -31,7 +17,7 @@ export function RemittancePanel({ line, ctx }) {
   const [data, setData] = useState(null);
   const [pick, setPick] = useState('');
   const [loadError, setLoadError] = useState('');
-  const cmd = useBankCommand(ctx, 'match', () => { ctx.setNotice(ar ? 'تمت المطابقة.' : 'Matched.'); ctx.afterApplied(); });
+  const cmd = useFinanceCommand(ctx, 'match', { onApplied: () => { ctx.setNotice(ar ? 'تمت المطابقة.' : 'Matched.'); ctx.afterApplied(); } });
 
   useEffect(() => {
     let live = true;
@@ -79,7 +65,7 @@ export function AllocationPanel({ line, ctx }) {
   const [useCredits, setUseCredits] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [creditsError, setCreditsError] = useState('');
-  const cmd = useBankCommand(ctx, 'allocate', () => { ctx.setNotice(t('تم التخصيص.', 'Allocated.')); setChosen([]); setUseCredits([]); ctx.afterApplied(); });
+  const cmd = useFinanceCommand(ctx, 'allocate', { onApplied: () => { ctx.setNotice(t('تم التخصيص.', 'Allocated.')); setChosen([]); setUseCredits([]); ctx.afterApplied(); } });
 
   useEffect(() => {
     let live = true;
@@ -92,7 +78,7 @@ export function AllocationPanel({ line, ctx }) {
     }).catch((e) => { if (live) setLoadError(awV2Message(e, lang)); });
     Promise.resolve().then(() => finance.statement(accountId, null)).then((d) => {
       if (!live) return;
-      const items = (d?.credits || []).filter((c) => positiveMoney(c.available) && c.date <= line.valueDate
+      const items = (d?.credits || []).filter((c) => isUsableCreditSource(c) && positiveMoney(c.available) && c.date <= line.valueDate
         && !(c.kind === 'bank_transaction' && c.id === line.id));
       setCredits(items); setCreditsError('');
       setUseCredits((old) => old.filter((key) => items.some((c) => creditKey(c) === key)));
@@ -152,7 +138,7 @@ export function AllocationPanel({ line, ctx }) {
     {creditsError ? <p className="aw2-hint" role="status">{creditsError}</p> : null}
     {credits.length ? <fieldset><legend>{t('أرصدة دائنة سابقة للحساب نفسه بتاريخ قيمة حتى تاريخ هذه الحركة (مصدر إضافي)', 'Earlier credits of this account, value date up to this line (extra source)')}</legend>
       {credits.map((c) => <label key={creditKey(c)}><input type="checkbox" checked={useCredits.includes(creditKey(c))} disabled={readOnly || !canWrite || cmd.busy} onChange={() => toggleCredit(creditKey(c))} />
-        {c.reference} · {word(CREDIT_KINDS, c.kind, ar)} · {c.date} · {t('متاح', 'available')} {formatSar(c.available, lang)}</label>)}</fieldset> : null}
+        {c.reference} · {creditTypeWords(c, ar)} · {c.date} · {t('متاح', 'available')} {formatSar(c.available, lang)}</label>)}</fieldset> : null}
     <p data-total>{t('مجموع المختار', 'Selected total')}: <span className="aw2-amount">{formatSar(total, lang)}</span></p>
     {plan.unused.length ? <p className="aw2-hint" data-hint="credit-unused">{t('الرصيد المختار غير مستخدم لأن الحركة المفتوحة تكفي.', 'The chosen credit is not used: the opened line covers the selection.')}</p> : null}
     {problems.length ? <ul className="aw2-hint" data-hint="allocation-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
@@ -174,7 +160,7 @@ export default function BankLineDetail({ line, ctx, onClose }) {
     {receipt && line.customerAccountId ? <>
       <AllocationPanel line={line} ctx={ctx} />
       {!readOnly ? <section data-panel="credit-refund"><h4>{t('رد الرصيد الدائن للعميل', 'Refund the credit balance')}</h4>
-        <CreditRefundForm credit={{ kind: 'bank_transaction', id: line.id, reference: line.bankReference, available: line.available }} lang={lang} canWrite={canWrite}
+        <CreditRefundForm credit={{ kind: 'bank_transaction', purpose: 'customer_receipt', id: line.id, reference: line.bankReference, available: line.available }} lang={lang} canWrite={canWrite}
           guard={ctx.guard} setMessage={ctx.setMessage} onDone={ctx.reloadDetail} onRecheck={() => ctx.recheckLine(line.id)} onRetryPending={(pending) => ctx.setLock('refund', pending)} /></section> : null}
     </> : null}
     {receipt && !line.customerAccountId ? <p className="aw2-hint" data-hint="no-account">{t('هذه الحركة غير مرتبطة بحساب عميل، فلا يمكن تخصيصها أو ردّها.', 'This line is not linked to a customer account, so it cannot be allocated or refunded.')}</p> : null}

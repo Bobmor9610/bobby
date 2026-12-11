@@ -188,6 +188,11 @@ export function NotificationMenu() {
       if (path) navigate(path);
       return;
     }
+    // Additional-works finance alerts (monitoring cron) carry no order: the accountant lands on the requests queue.
+    if (item?.kind === 'aw_finance') {
+      if (user?.role === 'accountant') navigate('/accountant/requests');
+      return;
+    }
     if (item?.relatedOrderId) {
       navigate(resolveNotificationTargetPath(user?.role, item.relatedOrderId));
       window.dispatchEvent(new CustomEvent('operations-updated'));

@@ -1,9 +1,11 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import ContractorSettlement from './ContractorSettlement';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 
+jest.mock('react-router-dom', () => { const { TextDecoder, TextEncoder } = jest.requireActual('util'); Object.assign(global, { TextDecoder, TextEncoder }); return jest.requireActual('react-router'); });
 let mockKey = 0;
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => { mockKey += 1; return `k-${mockKey}`; }, default: {} }));
 jest.mock('../../repositories/financeRepository', () => ({ __esModule: true, default: { payables: jest.fn(), batches: jest.fn(), createBatch: jest.fn(),
@@ -17,7 +19,7 @@ const setValue = (el, value) => act(async () => { const proto = el.tagName === '
 let container; let root;
 const q = (selector) => container.querySelector(selector);
 const click = (selector) => act(async () => { q(selector).click(); await flush(); });
-const render = (props) => act(async () => { root.render(<ContractorSettlement lang="ar" readOnly={false} isSystemOwner={false} {...props} />); await flush(); });
+const render = (props) => act(async () => { root.render(<MemoryRouter><ContractorSettlement lang="ar" readOnly={false} isSystemOwner={false} {...props} /></MemoryRouter>); await flush(); });
 const unavailable = () => Object.assign(new Error('x'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
 const conflict = (code) => Object.assign(new Error('x'), { response: { status: 409, data: { code } } });
 const invalid = (code) => Object.assign(new Error('x'), { response: { status: 400, data: { code } } });
@@ -525,4 +527,209 @@ test('offset: a failed re-read keeps submit disabled, never shows the old balanc
   expect(q('[data-hint="offset-uncertain"]').textContent).toContain('المتبقي الآن 20.00 ر.س');
   await act(async () => { q('form[data-form="offset"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
   expect(finance.offsetReceivable.mock.calls[1]).toEqual([5, { amount: '20.00', externalReference: 'INST-12' }, 'k-2']);
+});
+
+// ---- Task 39d: receivables cursor ----
+
+const rec = (id, remaining = '100.00') => ({ ...receivable, id, requestNumber: `AWR-R${id}`, amount: '100.00', remaining });
+const openReceivables = async () => {
+  await render();
+  await click('button[data-tab="receivables"]');
+  await setValue(q('[data-panel="receivables"] select[name="contractor"]'), '9');
+};
+
+test('receivables: «تحميل المزيد» reads the next page with the cursor and appends it; the button disappears on the last page', async () => {
+  finance.receivables.mockImplementation((params) => Promise.resolve(params.cursor ? { items: [rec(4)], nextCursor: null } : { items: [rec(5)], nextCursor: 5 }));
+  await openReceivables();
+  expect(q('[data-panel="receivables"] button[data-action="more-receivables"]').textContent).toBe('تحميل المزيد');
+  expect(q('button[data-receivable="4"]')).toBeNull();
+  await click('button[data-action="more-receivables"]');
+  expect(finance.receivables).toHaveBeenCalledWith({ contractorId: 9, open: '1', cursor: 5 });
+  expect(q('button[data-receivable="5"]')).not.toBeNull();
+  expect(q('button[data-receivable="4"]')).not.toBeNull();
+  expect(q('button[data-action="more-receivables"]')).toBeNull();
+});
+
+const failOffsetOnPageTwo = async () => {
+  finance.receivables.mockImplementation((params) => Promise.resolve(params.cursor ? { items: [rec(4)], nextCursor: null } : { items: [rec(5)], nextCursor: 5 }));
+  finance.offsetReceivable.mockRejectedValueOnce(unavailable()).mockResolvedValue({ remaining: '0.00' });
+  await openReceivables();
+  await click('button[data-action="more-receivables"]');
+  await click('button[data-receivable="4"]');
+  await setValue(q('input[name="offsetAmount"]'), '80');
+  await setValue(q('input[name="offsetReference"]'), 'INST-1');
+  await act(async () => { q('form[data-form="offset"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); });
+};
+
+test('offset on a receivable from page 2: the re-read after an uncertain failure follows the cursor, finds it, and caps the amount', async () => {
+  await failOffsetOnPageTwo();
+  finance.receivables.mockImplementation((params) => Promise.resolve(params.cursor ? { items: [rec(4, '20.00')], nextCursor: null } : { items: [rec(5)], nextCursor: 5 }));
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  expect(q('form[data-form="offset"]')).not.toBeNull();
+  expect(q('[data-hint="offset-recheck-failed"]')).toBeNull();
+  expect(q('input[name="offsetAmount"]').value).toBe('20.00');
+  expect(q('button[data-action="record-offset"]').disabled).toBe(false);
+  expect(q('[data-hint="offset-uncertain"]').textContent).toContain('20.00 ر.س');
+});
+
+test('offset on a receivable from page 2: when the re-read cannot reach its page the form fails closed with «إعادة التحقق»', async () => {
+  await failOffsetOnPageTwo();
+  finance.receivables.mockImplementation((params) => (params.cursor ? Promise.reject(unavailable()) : Promise.resolve({ items: [rec(5)], nextCursor: 5 })));
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  await act(async () => { await flush(); });
+  expect(q('form[data-form="offset"]')).not.toBeNull();
+  expect(q('button[data-action="record-offset"]').disabled).toBe(true);
+  expect(q('[data-hint="offset-recheck-failed"]')).not.toBeNull();
+  expect(q('button[data-action="offset-recheck"]')).not.toBeNull();
+});
+
+// ---- Task 39d: batch offsets and canceled batches ----
+
+const renderRouted = (props) => act(async () => {
+  root.render(<MemoryRouter><ContractorSettlement lang="ar" readOnly={false} isSystemOwner={false} basePath="/accountant" {...props} /></MemoryRouter>); await flush();
+});
+
+test('batch offset: shows the request number as a link to the request file; an old replay without it falls back to «خصم ذمة #id»', async () => {
+  finance.batches.mockResolvedValue({ items: [{ ...draft, offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '60.00' }, { receivableId: 6, amount: '40.00' }] }], nextCursor: null });
+  await renderRouted();
+  await click('button[data-tab="batches"]');
+  const link = q('[data-batch="3"] a[href="/accountant/requests/77"]');
+  expect(link.textContent).toBe('AWR-77');
+  const rows = Array.from(container.querySelectorAll('[data-batch="3"] tbody tr')).map((tr) => tr.textContent);
+  expect(rows.some((r) => r.includes('خصم ذمة') && r.includes('AWR-77'))).toBe(true);
+  expect(rows.some((r) => r.includes('خصم ذمة #6'))).toBe(true);
+});
+
+test('batch offset without a basePath (no access to the request file) shows the request number as text', async () => {
+  finance.batches.mockResolvedValue({ items: [{ ...draft, offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '100.00' }] }], nextCursor: null });
+  await render();
+  await click('button[data-tab="batches"]');
+  expect(q('[data-batch="3"] a')).toBeNull();
+  expect(q('[data-batch="3"]').textContent).toContain('AWR-77');
+});
+
+test('canceled batch: lists every item marked «أُزيلت بالإلغاء» and offsets «أُفرج عنها», with the stored totals and no recomputation', async () => {
+  finance.batches.mockResolvedValue({ items: [{ id: 4, status: 'canceled', version: 3, contractorTechnicianId: 9, itemsTotal: '321.00', offsetsTotal: '12.00', transferAmount: '777.00',
+    cancelReason: 'خطأ في الدفعة',
+    items: [{ payableId: 1, requestNumber: 'AWR-1', amount: '200.00', active: false, removedByCancel: true }, { payableId: 2, requestNumber: 'AWR-2', amount: '100.00', active: false, removedByCancel: true }],
+    offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '100.00', releasedByCancel: true }] }], nextCursor: null });
+  await renderRouted();
+  await click('button[data-tab="batches"]');
+  const card = q('[data-batch="4"]');
+  const rows = Array.from(card.querySelectorAll('tbody tr')).map((tr) => tr.textContent);
+  expect(rows.length).toBe(3);
+  expect(rows.filter((r) => r.includes('أُزيلت بالإلغاء')).length).toBe(2);
+  expect(rows.filter((r) => r.includes('أُفرج عنها')).length).toBe(1);
+  // The stored totals are shown as they are, although the rows add up to 300 and 100 (transfer 200) and none of them is active.
+  const totals = Array.from(card.querySelectorAll('.finance-totals dd')).map((dd) => dd.textContent);
+  expect(totals).toEqual(['321.00 ر.س', '12.00 ر.س', '777.00 ر.س']);
+  expect(card.querySelector('[data-hint="total-mismatch"]')).toBeNull();
+  expect(card.textContent).toContain('خطأ في الدفعة');
+});
+
+test('a draft batch does not mark its rows as removed or released', async () => {
+  finance.batches.mockResolvedValue({ items: [draft], nextCursor: null });
+  await render();
+  await click('button[data-tab="batches"]');
+  expect(q('[data-batch="3"]').textContent).not.toContain('أُزيلت بالإلغاء');
+  expect(q('[data-batch="3"]').textContent).not.toContain('أُفرج عنها');
+});
+
+// ---- Task 39e: tests carried over from the 39d review ----
+
+test('batch offset: while a transfer retry is pending the request number is plain text, not a link; it is a link again after the retry', async () => {
+  finance.batches.mockResolvedValue({ items: [{ ...draft, offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '100.00' }] }], nextCursor: null });
+  finance.bankList.mockImplementation(({ purpose }) => Promise.resolve({ items: purpose === 'contractor_payout' ? [payoutLine] : [], nextCursor: null }));
+  finance.transferBatch.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 3, status: 'transferred' });
+  await renderRouted();
+  await click('button[data-tab="batches"]');
+  expect(q('[data-batch="3"] a[href="/accountant/requests/77"]')).not.toBeNull();
+  await setValue(q('select[name="payoutLine"]'), '70');
+  await click('button[data-action="confirm-transfer"]');
+  expect(q('[data-hint="retry"]')).not.toBeNull();
+  expect(q('[data-batch="3"] a')).toBeNull();
+  expect(q('[data-batch="3"]').textContent).toContain('AWR-77');
+  await click('button[data-action="confirm-transfer"]');
+  expect(q('[data-hint="retry"]')).toBeNull();
+  expect(q('[data-batch="3"] a[href="/accountant/requests/77"]')).not.toBeNull();
+});
+
+const pageOfReceivables = () => finance.receivables.mockImplementation((params) => Promise.resolve(params.cursor
+  ? { items: [rec(4)], nextCursor: null } : { items: [rec(5)], nextCursor: 5 }));
+
+test('ready: «تحميل المزيد من الذمم» reads the next page with the cursor and appends it; the button disappears on the last page', async () => {
+  pageOfReceivables();
+  await render();
+  await click('input[data-payable="1"]');
+  expect(q('button[data-action="more-ready-receivables"]').textContent).toBe('تحميل المزيد من الذمم');
+  expect(q('input[data-offset="4"]')).toBeNull();
+  await click('button[data-action="more-ready-receivables"]');
+  expect(finance.receivables).toHaveBeenLastCalledWith({ contractorId: 9, open: '1', cursor: 5 });
+  expect(q('input[data-offset="5"]')).not.toBeNull();
+  expect(q('input[data-offset="4"]')).not.toBeNull();
+  expect(q('button[data-action="more-ready-receivables"]')).toBeNull();
+});
+
+test('ready: an offset ticked on a later page is dropped when the receivables are reloaded (accepted); loading more shows it unticked', async () => {
+  pageOfReceivables();
+  finance.createBatch.mockRejectedValueOnce(conflict('FIN_OFFSET_EXCEEDS_RECEIVABLE'));
+  await render();
+  await click('input[data-payable="1"]');
+  await click('input[data-payable="2"]');
+  await click('button[data-action="more-ready-receivables"]');
+  await click('input[data-offset="4"]');
+  expect(q('input[data-offset="4"]').checked).toBe(true);
+  await click('button[data-action="create-batch"]');
+  expect(finance.createBatch).toHaveBeenCalledTimes(1);
+  expect(finance.createBatch.mock.calls[0][0].offsets).toEqual([{ receivableId: 4, amount: '100.00' }]);
+  expect(q('input[data-offset="4"]')).toBeNull(); // the reload read page 1 only
+  expect(q('input[data-payable="1"]').checked).toBe(true);
+  await click('button[data-action="more-ready-receivables"]');
+  expect(q('input[data-offset="4"]').checked).toBe(false);
+  expect(q('[data-batch-total]').textContent).toBe('300.00 ر.س');
+});
+
+const startRecheckOnPageTwo = async () => {
+  await failOffsetOnPageTwo();
+  finance.receivables.mockClear();
+};
+const hasOpenSubmit = () => { const b = q('button[data-action="record-offset"]'); return Boolean(b) && !b.disabled; };
+
+test('offset re-read walk: a manual «تحميل المزيد» that overtakes the walk makes it fail closed', async () => {
+  await startRecheckOnPageTwo();
+  const held = [];
+  finance.receivables.mockImplementation((params) => (params.cursor
+    ? new Promise((resolve) => { held.push(resolve); })
+    : Promise.resolve({ items: [rec(5)], nextCursor: 5 })));
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  expect(held.length).toBe(1); // the walk is waiting for page 2
+  await click('button[data-action="more-receivables"]'); // overtakes it
+  expect(held.length).toBe(2);
+  await act(async () => { held[1]({ items: [rec(4, '20.00')], nextCursor: null }); held[0]({ items: [rec(4, '20.00')], nextCursor: null }); await flush(); });
+  expect(q('[data-hint="offset-recheck-failed"]')).not.toBeNull();
+  expect(hasOpenSubmit()).toBe(false);
+  expect(finance.offsetReceivable).toHaveBeenCalledTimes(1);
+});
+
+test('offset re-read walk: a receivable missing after the last page closes the form and sends nothing', async () => {
+  await startRecheckOnPageTwo();
+  finance.receivables.mockImplementation((params) => Promise.resolve(params.cursor ? { items: [rec(6)], nextCursor: null } : { items: [rec(5)], nextCursor: 5 }));
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  expect(finance.receivables).toHaveBeenCalledTimes(2); // page 1, then page 2, then the end
+  expect(q('form[data-form="offset"]')).toBeNull();
+  expect(q('button[data-action="record-offset"]')).toBeNull();
+  expect(finance.offsetReceivable).toHaveBeenCalledTimes(1);
+});
+
+test('offset re-read walk: a receivable never found stops at 50 pages and fails closed', async () => {
+  await startRecheckOnPageTwo();
+  finance.receivables.mockImplementation((params) => Promise.resolve(params.cursor
+    ? { items: [rec(1000 + params.cursor)], nextCursor: params.cursor + 1 } : { items: [rec(5)], nextCursor: 5 }));
+  await setValue(q('input[name="offsetReference"]'), 'INST-12');
+  await act(async () => { await flush(); });
+  expect(finance.receivables).toHaveBeenCalledTimes(50);
+  expect(q('[data-hint="offset-recheck-failed"]')).not.toBeNull();
+  expect(q('form[data-form="offset"]')).not.toBeNull();
+  expect(hasOpenSubmit()).toBe(false);
+  expect(finance.offsetReceivable).toHaveBeenCalledTimes(1);
 });

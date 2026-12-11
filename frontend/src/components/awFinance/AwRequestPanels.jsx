@@ -5,9 +5,9 @@ import {
   formatSar, fromHalalas, isMoneyText, isQuantityText, normalizeDecimalInput, normalizeMoneyInput, sumMoneyText, toHalalas, toHundredths,
 } from '../../utils/awMoneyText';
 import { AW_WRITES_OFF_TEXT, awV2Message } from '../../utils/awV2';
+import { riyadhToday } from '../../utils/riyadhDate';
 import useAwCommand from '../awV2/useAwCommand';
 
-export const todayRiyadh = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 
 // One command hook per panel; they share the screen's in-flight guard, message and busy state (see AwRequestFile).
 function usePanel(ctx) {
@@ -179,7 +179,7 @@ export function ReviewPanel({ ctx }) {
   const { r, ar, canAw, busy } = ctx;
   const approveCmd = usePanel(ctx);
   const returnCmd = usePanel(ctx);
-  const [review, setReview] = useState({ supplyDate: todayRiyadh(), invoiceDueDate: '', note: '' });
+  const [review, setReview] = useState({ supplyDate: riyadhToday(), invoiceDueDate: '', note: '' });
   const set = (field) => (e) => { approveCmd.touch(); returnCmd.touch(); setReview((v) => ({ ...v, [field]: e.target.value })); };
   const company = r.buyerKind === 'company';
   const approve = () => approveCmd.run(() => ({ expectedVersion: r.version, action: 'approve', supplyDate: review.supplyDate,
@@ -188,7 +188,7 @@ export function ReviewPanel({ ctx }) {
   const giveBack = () => returnCmd.run(() => ({ expectedVersion: r.version, action: 'return', note: review.note }),
     (body, key) => repository.executionReview(r.id, body, key));
   return <Panel title={ar ? 'مراجعة التنفيذ' : 'Execution review'} ctx={ctx} writable={canAw}>
-    <label>{ar ? 'تاريخ التوريد' : 'Supply date'}<input type="date" max={todayRiyadh()} value={review.supplyDate} onChange={set('supplyDate')} /></label>
+    <label>{ar ? 'تاريخ التوريد' : 'Supply date'}<input type="date" max={riyadhToday()} value={review.supplyDate} onChange={set('supplyDate')} /></label>
     {company ? <label>{ar ? 'تاريخ استحقاق السداد' : 'Payment due date'}<input type="date" min={review.supplyDate} value={review.invoiceDueDate} onChange={set('invoiceDueDate')} /></label> : null}
     <label>{ar ? 'ملاحظة' : 'Note'}<textarea value={review.note} maxLength={1000} onChange={set('note')} /></label>
     <button type="button" className="btn-primary" data-action="review-approve"
@@ -217,14 +217,14 @@ export function InvoicePanel({ ctx }) {
   const { r, ar, canAw, busy } = ctx;
   const cmd = usePanel(ctx);
   const expected = expectedInvoiceAmount(r) || '';
-  const [invoice, setInvoice] = useState({ number: '', issueDate: todayRiyadh(), grossAmount: null });
+  const [invoice, setInvoice] = useState({ number: '', issueDate: riyadhToday(), grossAmount: null });
   const amount = normalizeMoneyInput(invoice.grossAmount ?? expected);
   const set = (field) => (e) => { cmd.touch(); setInvoice((v) => ({ ...v, [field]: e.target.value })); };
   const submit = () => cmd.run(() => ({ kind: 'invoice', number: invoice.number.trim(), issueDate: invoice.issueDate, grossAmount: amount }),
     (body, key) => repository.externalInvoice(r.id, body, key));
   return <Panel title={ar ? 'مرجع الفاتورة الخارجية' : 'External invoice reference'} ctx={ctx} writable={canAw}>
     <label>{ar ? 'رقم الفاتورة' : 'Number'}<input value={invoice.number} maxLength={60} onChange={set('number')} /></label>
-    <label>{ar ? 'تاريخها' : 'Date'}<input type="date" max={todayRiyadh()} value={invoice.issueDate} onChange={set('issueDate')} /></label>
+    <label>{ar ? 'تاريخها' : 'Date'}<input type="date" max={riyadhToday()} value={invoice.issueDate} onChange={set('issueDate')} /></label>
     <label>{ar ? 'المبلغ شامل الضريبة (ر.س)' : 'Gross incl. VAT (SAR)'}<input inputMode="decimal" value={invoice.grossAmount ?? expected} onChange={set('grossAmount')} /></label>
     <button type="button" className="btn-primary" data-action="invoice"
       disabled={busy || !canAw || !invoice.number.trim() || !invoice.issueDate || !isMoneyText(amount)} onClick={submit}>{ar ? 'تسجيل المرجع' : 'Record reference'}</button>
@@ -235,13 +235,13 @@ function CreditNoteRow({ ctx, item, invoiceId }) {
   const { r, ar, lang, canAw, busy } = ctx;
   const cmd = usePanel(ctx);
   const [number, setNumber] = useState('');
-  const [issueDate, setIssueDate] = useState(todayRiyadh());
+  const [issueDate, setIssueDate] = useState(riyadhToday());
   const submit = () => cmd.run(() => ({ kind: 'credit_note', number: number.trim(), issueDate, grossAmount: item.amount, originalInvoiceId: invoiceId,
     ...(item.refundId ? { refundId: item.refundId } : { correctionId: item.correctionId }) }), (body, key) => repository.externalInvoice(r.id, body, key));
   return <div>
     <label>{item.refundId ? (ar ? 'إشعار دائن لرد' : 'Credit note for refund') : (ar ? 'إشعار دائن لتصحيح كمية' : 'Credit note for correction')} <span className="aw2-amount">{formatSar(item.amount, lang)}</span>
       <input value={number} maxLength={60} onChange={(e) => { cmd.touch(); setNumber(e.target.value); }} /></label>
-    <label>{ar ? 'تاريخه' : 'Date'}<input type="date" max={todayRiyadh()} value={issueDate} onChange={(e) => { cmd.touch(); setIssueDate(e.target.value); }} /></label>
+    <label>{ar ? 'تاريخه' : 'Date'}<input type="date" max={riyadhToday()} value={issueDate} onChange={(e) => { cmd.touch(); setIssueDate(e.target.value); }} /></label>
     <button type="button" className="btn-light" data-action="credit-note" disabled={busy || !canAw || !number.trim() || !issueDate} onClick={submit}>{ar ? 'تسجيل' : 'Record'}</button>
   </div>;
 }

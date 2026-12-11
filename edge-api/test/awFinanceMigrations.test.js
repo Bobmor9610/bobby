@@ -169,8 +169,45 @@ test("the race runner works in a throwaway database and proves the local databas
   assert.match(script, /drop database if exists \$scratch with \(force\)/);
   assert.match(script, /LOCAL DATABASE CHANGED/);
   assert.match(script, /refusing non-local RentIT database container/);
-  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation"]) {
+  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation", "alert_claims"]) {
     assert.ok(script.includes(`echo "race ${race}: ok"`), race);
   }
   assert.doesNotMatch(script, /20261119120000_/);
+});
+
+test("accountant alerts change only the role list of create_operational_notification", async () => {
+  const sql = await migration("20261209110000_aw_accountant_alerts.sql");
+  assert.match(sql, /'excel_uploader'', ''accountant''\) then'/);
+  assert.match(sql, /does not hold the reviewed role list exactly once/);
+  assert.match(sql, /unique \(kind, subject_id\)/);
+  assert.doesNotMatch(sql, /create or replace function public\.create_operational_notification/);
+});
+
+test("accountant alerts claim per episode, oldest first, with the credit-note kinds", async () => {
+  const sql = await migration("20261209110000_aw_accountant_alerts.sql");
+  for (const kind of ["awaiting_credit_note_refund", "awaiting_credit_note_correction"]) assert.ok(sql.includes(`'${kind}'`), kind);
+  assert.match(sql, /x\.from_status is distinct from x\.to_status/);
+  assert.match(sql, /order by p\.entered_at, p\.subject_id, p\.kind/);
+  assert.match(sql, /\) b\s+order by b\.kind, b\.subject_id\s+loop/, "claims are inserted in a deterministic lock order");
+  assert.match(sql, /public\.additional_work_actor_has_role\(u\.id, 'accountant'\)/);
+  assert.doesNotMatch(sql, /order by kind, subject_id/);
+  assert.match(sql, /limit least\(greatest\(coalesce\(p_limit, 50\), 1\), 200\)/);
+  assert.match(sql, /unaudited system action/);
+});
+
+test("follow-up reads: paged receivables next to the unchanged 2-arg read, bounded known keys, no new codes", async () => {
+  const sql = await migration("20261209111000_fin_phase1_followup_reads.sql");
+  assert.match(sql, /^set lock_timeout = '5s';$/m);
+  assert.doesNotMatch(sql, /function public\.fin_read_receivables\(/, "the 2-arg read used by the contractor statement stays as it is");
+  assert.match(sql, /order by v\.id desc limit least\(greatest\(coalesce\(p_limit, 50\), 1\), 100\)/);
+  assert.match(sql, /when r\.price_locked_at is not null and r\.buyer_kind = 'company' then 'company_approved'\s+when r\.price_locked_at is not null then 'paid'/);
+  assert.match(sql, /'unallocated', [^\n]*where purpose in \('credit_note', 'customer_receipt'\)/);
+  assert.match(sql, /'unclassified', [^\n]*where purpose not in \('credit_note', 'customer_receipt'\)/);
+  assert.match(sql, /'requestNumber', q\.request_number, 'amount', to_char\(o\.amount, 'FM9999999990\.00'\), 'releasedByCancel'/);
+  assert.match(sql, /cardinality\(p_keys\) > 1000 then\s+raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001'/);
+  assert.doesNotMatch(sql, /^\s*(insert|update|delete)\b/im, "read side only");
+  const codes = [...sql.matchAll(/raise exception '([A-Z0-9_]+)' using errcode = '([A-Z0-9]+)'/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual([...new Set(codes)].sort(), ["AW_QUERY_TOO_LARGE:P0001", "FIN_PAYLOAD_INVALID:P0001"]);
+  const reads = await migration("20261209101500_aw_finance_reads.sql");
+  assert.equal(reads.split("create or replace function public.fin_read_receivables(").length, 2);
 });

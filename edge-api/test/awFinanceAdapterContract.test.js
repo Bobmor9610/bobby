@@ -8,20 +8,16 @@ const names = (await readdir(dir)).filter((n) => /^20261209\d{6}_(aw|fin)_/.test
 const sql = (await Promise.all(names.map((n) => readFile(new URL(n, dir), "utf8")))).join("\n");
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
-// Ordered p_* argument names of `create or replace function public.<fn>(...)`.
-function signature(fn) {
-  const header = `create or replace function public.${fn}(`;
-  const start = sql.indexOf(header);
-  assert.ok(start >= 0, `${fn} is not defined in the accounting migrations`);
-  assert.equal(sql.indexOf(header, start + 1), -1, `${fn} is defined more than once`);
-  const open = start + header.length - 1;
+// Ordered p_* argument names of `create or replace function public.<fn>(...)`. A later migration may redefine a
+// function (CREATE OR REPLACE), but only with the identical parameter list: every definition must agree.
+function parameterList(text, open) {
   let depth = 0;
   let end = open;
-  for (; end < sql.length; end += 1) {
-    if (sql[end] === "(") depth += 1;
-    if (sql[end] === ")" && --depth === 0) break;
+  for (; end < text.length; end += 1) {
+    if (text[end] === "(") depth += 1;
+    if (text[end] === ")" && --depth === 0) break;
   }
-  const inner = sql.slice(open + 1, end);
+  const inner = text.slice(open + 1, end);
   const parts = [];
   let level = 0;
   let current = "";
@@ -31,8 +27,29 @@ function signature(fn) {
     if (ch === "," && level === 0) { parts.push(current); current = ""; } else current += ch;
   }
   if (current.trim()) parts.push(current);
-  return parts.map((part) => part.trim().split(/\s+/)[0]);
+  return parts.map(normalizeParameter);
 }
+
+// "<name> <full type>", lower-cased, with any default dropped and the spacing of the type normalised, so that
+// "double precision", "numeric(12, 2)" and "timestamp with time zone" are compared whole.
+function normalizeParameter(part) {
+  const text = part.trim().toLowerCase().replace(/\s+(default\b|=).*$/s, "");
+  const [name, ...type] = text.split(/\s+/);
+  return [name, type.join(" ").replace(/\s*([(),])\s*/g, "$1").replace(/,/g, ", ")].join(" ");
+}
+
+export function signatureIn(text, fn) {
+  const header = `create or replace function public.${fn}(`;
+  const lists = [];
+  for (let start = text.indexOf(header); start >= 0; start = text.indexOf(header, start + 1)) {
+    lists.push(parameterList(text, start + header.length - 1));
+  }
+  assert.ok(lists.length > 0, `${fn} is not defined in the accounting migrations`);
+  for (const list of lists.slice(1)) assert.deepEqual(list, lists[0], `${fn} is redefined with another parameter list`);
+  return lists[0].map((param) => param.split(" ")[0]);
+}
+
+const signature = (fn) => signatureIn(sql, fn);
 
 const groups = [["awV2", AW_V2_RPC], ["finance", FINANCE_RPC]];
 
@@ -50,7 +67,46 @@ test("no two adapter methods share an RPC and the method sets are exact", () => 
   const fns = groups.flatMap(([, specs]) => Object.values(specs).map((spec) => spec.fn));
   assert.equal(new Set(fns).size, fns.length);
   assert.deepEqual(Object.keys(AW_V2_RPC).sort(), ["quoteContext", "submit", "confirmCustomerPrice", "decidePricing", "assignBuyer", "recordCompanyApproval", "requestCancellation", "declineCancellation", "cancel", "collect", "verifyDirectTransfer", "reportExecution", "reviewExecution", "recordExternalInvoice", "recordQuantityCorrection", "close", "recordRefundProof", "list", "counts", "get", "orderSummary", "contractorStatement"].sort());
-  assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants"].sort());
+  assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts", "knownFileKeys"].sort());
+});
+
+test("signature() accepts a redefinition only with the identical parameter list", () => {
+  const one = "create or replace function public.f(p_a bigint, p_b numeric(12,2))\nreturns jsonb";
+  assert.deepEqual(signatureIn(`${one}\n${one}`, "f"), ["p_a", "p_b"]);
+  assert.throws(() => signatureIn(`${one}\ncreate or replace function public.f(p_a bigint, p_c numeric(12,2))`, "f"), /another parameter list/);
+  assert.throws(() => signatureIn(`${one}\ncreate or replace function public.f(p_a bigint)`, "f"), /another parameter list/);
+  assert.throws(() => signatureIn(`${one}\ncreate or replace function public.f(p_a integer, p_b numeric(12,2))`, "f"), /another parameter list/);
+  assert.throws(() => signatureIn(one, "g"), /is not defined/);
+});
+
+test("signature() compares the full parameter type, multi-word and spaced types included", () => {
+  const wide = "create or replace function public.f(p_a double precision, p_b numeric(12, 2), p_c timestamp with time zone default now())";
+  assert.deepEqual(signatureIn(wide, "f"), ["p_a", "p_b", "p_c"]);
+  // Same types written with other spacing or case, and a different default, are the same parameter list.
+  assert.deepEqual(signatureIn(`${wide}\ncreate or replace function public.f(p_a  DOUBLE PRECISION, p_b numeric(12,2), p_c timestamp with time zone = null)`, "f"), ["p_a", "p_b", "p_c"]);
+  assert.throws(() => signatureIn(`${wide}\ncreate or replace function public.f(p_a double, p_b numeric(12, 2), p_c timestamp with time zone)`, "f"), /another parameter list/);
+  assert.throws(() => signatureIn(`${wide}\ncreate or replace function public.f(p_a double precision, p_b numeric(14, 2), p_c timestamp with time zone)`, "f"), /another parameter list/);
+  assert.throws(() => signatureIn(`${wide}\ncreate or replace function public.f(p_a double precision, p_b numeric(12, 2), p_c timestamp without time zone)`, "f"), /another parameter list/);
+});
+
+test("claimAlerts maps onto fin_claim_accountant_alerts(p_limit)", () => {
+  assert.equal(FINANCE_RPC.claimAlerts.fn, "fin_claim_accountant_alerts");
+  assert.deepEqual(signature("fin_claim_accountant_alerts"), ["p_limit"]);
+  assert.deepEqual(buildRpcBody(FINANCE_RPC.claimAlerts, { limit: 50 }), { p_limit: 50 });
+});
+
+test("knownFileKeys maps onto fin_read_known_file_keys(p_keys)", () => {
+  assert.equal(FINANCE_RPC.knownFileKeys.fn, "fin_read_known_file_keys");
+  assert.deepEqual(buildRpcBody(FINANCE_RPC.knownFileKeys, { keys: ["finance/a"] }), { p_keys: ["finance/a"] });
+});
+
+test("the follow-up reads redefine spec reads with their parameter lists and add the paged receivables read", () => {
+  assert.deepEqual(signature("fin_read_customer_statement"), ["p_account_id", "p_branch_id"]);
+  assert.deepEqual(signature("aw_read_order_summary"), ["p_service_order_id"]);
+  assert.deepEqual(signature("fin_batch_json"), ["p_batch_id"]);
+  assert.deepEqual(signature("fin_read_receivables"), ["p_contractor_technician_id", "p_open_only"]);
+  assert.deepEqual(signature("fin_read_receivables_page"), ["p_contractor_technician_id", "p_open_only", "p_cursor_id", "p_limit"]);
+  assert.deepEqual(signature("fin_read_known_file_keys"), ["p_keys"]);
 });
 
 test("declineCancellation matches aw_decline_cancellation", () => {

@@ -156,6 +156,23 @@ loser allocation 'PT409: FIN_ALLOCATION_EXCEEDS_SOURCE'
 [ "$(q -c "select count(*) from public.finance_allocations where source_id = $t_co")" = "1" ] || fail allocation "not exactly one allocation of the transfer"
 echo "race allocation: ok"
 
+# 6. Two alert sweeps at once: B waits on A's uncommitted claim rows, then skips them. Every pending item is claimed
+# once, each claim notifies every active accountant once, and a third sweep finds nothing.
+pending="$(q -c "select count(*) from public.finance_alert_claims")"
+[ "$pending" = "0" ] || fail alert_claims "claims exist before the race"
+race alert_claims "select public.fin_claim_accountant_alerts(200);" "select public.fin_claim_accountant_alerts(200);"
+claimed_of() { grep '^{' "$tmp/alert_claims.$1" | sed -n 's/.*"claimed": \([0-9]*\).*/\1/p'; }
+a_claimed="$(claimed_of a)"; b_claimed="$(claimed_of b)"
+[ -n "$a_claimed" ] && [ -n "$b_claimed" ] || fail alert_claims "a session returned no result"
+[ "$a_claimed" -gt 0 ] || fail alert_claims "nothing was pending"
+claims="$(q -c "select count(*) from public.finance_alert_claims")"
+[ "$claims" = "$((a_claimed + b_claimed))" ] || fail alert_claims "claims $claims differ from reported $a_claimed + $b_claimed"
+accountants="$(q -c "select count(*) from public.users u where u.status = 'active' and (u.role = 'accountant' or exists (select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = 'accountant'))")"
+[ "$accountants" -gt 0 ] || fail alert_claims "no active accountant in the fixtures"
+[ "$(q -c "select count(*) from public.notifications where kind = 'aw_finance'")" = "$((claims * accountants))" ] || fail alert_claims "notifications are not claims x accountants"
+[ "$(q -c "select public.fin_claim_accountant_alerts(200)->>'claimed'")" = "0" ] || fail alert_claims "a third sweep claimed more"
+echo "race alert_claims: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3
