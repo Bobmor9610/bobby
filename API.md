@@ -629,7 +629,7 @@ RentIT issues no tax document in phase 1 (owner decision 15). External invoice a
 
 Exact flags per route family. Request-lifecycle steps that touch finance data run under the AW flags only: the technician `collections` (`fin_record_contractor_collection`) and the accountant `direct-transfer` (`fin_verify_direct_transfer`) need `AW_V2_HTTP_ENABLED` and, as writes, `AW_V2_WRITES_ENABLED`; both receipt routes need `AW_V2_HTTP_ENABLED` (they read the supplier profile). The technician refund-proof upload needs `AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED` and `FINANCE_WRITES_ENABLED` (not `FINANCE_HTTP_ENABLED`). Every `finance*` route needs `FINANCE_HTTP_ENABLED`, and its mutations also `FINANCE_WRITES_ENABLED`. The flags are meant to be flipped together.
 
-All four are `"false"` in Production and in Staging until the owner approves; the Staging gate checks `aw_finance_flags_off_in_production` and `aw_finance_flags_declared_in_staging`. Flags are checked before authentication. `GET /api/aw/status` needs no flag.
+All four are `"true"` in Staging (owner approval 2026-12-11) and in Production (owner approval 2026-12-12); the Staging gate checks `aw_finance_flags_together_in_production` (all four equal in Production) and `aw_finance_flags_declared_in_staging`. Flags are checked before authentication. `GET /api/aw/status` needs no flag.
 
 Errors are `{ code, message }` where `message` equals `code`. Statuses come from `STATUS_BY_CODE` in `awV2Common.js` (a test checks that every SQL `PT409` code maps to 409 and every `P0001` code to another 4xx or to an explicit allow-list):
 

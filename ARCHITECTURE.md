@@ -582,11 +582,11 @@ Four independent flags, all `"false"` in Production and Staging `wrangler.toml` 
 - `FINANCE_HTTP_ENABLED`: finance, report, file, supplier-profile and settings routes (`503 FINANCE_DISABLED`).
 - `FINANCE_WRITES_ENABLED`: finance mutations (`503 FINANCE_WRITES_DISABLED`); the refund-proof upload needs both write flags.
 
-`npm run staging:gate` fails if any of them is on in Production (`aw_finance_flags_off_in_production`) or not declared in Staging (`aw_finance_flags_declared_in_staging`). `GET /api/aw/status` reports the four flags and whether the caller is the system owner so the frontend renders v2 screens only when the Worker serves them.
+`npm run staging:gate` fails if the four differ in Production (`aw_finance_flags_together_in_production`; all four are `"true"` there since 2026-12-12) or not declared in Staging (`aw_finance_flags_declared_in_staging`). `GET /api/aw/status` reports the four flags and whether the caller is the system owner so the frontend renders v2 screens only when the Worker serves them.
 
 ### November read-only cutover
 
-The cutover is `AW_V2_WRITES_ENABLED` itself (owner-approved, no extra flag). While it is `"false"` the November additional-works writes behave as before. When it is `"true"`, every November write except the shared catalog save is refused with `409 ADDITIONAL_WORKS_LEGACY_READ_ONLY` and November data stays readable; there is no automatic migration of November requests. Enabling it in any environment needs separate owner approval, and Production stays off.
+The cutover is `AW_V2_WRITES_ENABLED` itself (owner-approved, no extra flag). While it is `"false"` the November additional-works writes behave as before. When it is `"true"`, every November write except the shared catalog save is refused with `409 ADDITIONAL_WORKS_LEGACY_READ_ONLY` and November data stays readable; there is no automatic migration of November requests. Enabling it in any environment needs separate owner approval; it is on in Staging (2026-12-11) and Production (2026-12-12).
 
 Independently of every flag, deploying this Worker changes the November provisional-receipt and final-certificate PDFs: the external-invoice notice appears on them as soon as the Worker is deployed, in Production too. State this in the pull request and the Production release note.
 

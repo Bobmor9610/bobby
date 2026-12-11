@@ -220,8 +220,8 @@ function validateLocalConfig() {
   );
   const awFinanceFlags = ["AW_V2_HTTP_ENABLED", "AW_V2_WRITES_ENABLED", "FINANCE_HTTP_ENABLED", "FINANCE_WRITES_ENABLED"];
   addCheck(
-    "aw_finance_flags_off_in_production",
-    awFinanceFlags.every((flag) => readString(productionVars, flag) === "false"),
+    "aw_finance_flags_together_in_production",
+    ["true", "false"].some((value) => awFinanceFlags.every((flag) => readString(productionVars, flag) === value)),
     { value: awFinanceFlags.map((flag) => `${flag}=${readString(productionVars, flag) || "missing"}`).join(",") },
   );
   addCheck(

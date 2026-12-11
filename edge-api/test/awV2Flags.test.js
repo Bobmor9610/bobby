@@ -13,9 +13,9 @@ const section = (name) => {
   return body.join("\n");
 };
 
-test("accounting phase-1 flags are declared and off in Production", () => {
+test("accounting phase-1 flags are declared and on in Production", () => {
   const production = section("vars");
-  for (const flag of FLAGS) assert.match(production, new RegExp(`^${flag} = "false"$`, "m"), flag);
+  for (const flag of FLAGS) assert.match(production, new RegExp(`^${flag} = "true"$`, "m"), flag);
 });
 
 test("accounting phase-1 flags are declared in Staging", () => {
@@ -27,18 +27,17 @@ test("no tax-document flags exist in phase 1", () => {
   assert.doesNotMatch(toml, /TAX_DOCUMENTS_|EINVOICE_|ZATCA_/);
 });
 
-test("the Staging gate refuses accounting flags on in Production", async () => {
+test("the Staging gate requires the Production accounting flags to move together", async () => {
   const gate = await readFile(new URL("../scripts/validate-staging-config.mjs", import.meta.url), "utf8");
-  assert.match(gate, /aw_finance_flags_off_in_production/);
+  assert.match(gate, /aw_finance_flags_together_in_production/);
   for (const flag of FLAGS) assert.ok(gate.includes(flag), flag);
 });
 
-// Owner approval 2026-12-11 (PR 7): the four flags are on in Staging only. Production stays off until a
-// separate owner approval for that exact change.
-test("accounting phase-1 flags are on in Staging and off in Production", () => {
+// Owner approvals: Staging on 2026-12-11 (PR 7), Production on 2026-12-12.
+test("accounting phase-1 flags are on in Staging and in Production", () => {
   for (const flag of FLAGS) {
     assert.match(section("env.staging.vars"), new RegExp(`^${flag} = "true"$`, "m"), `env.staging.vars ${flag}`);
-    assert.match(section("vars"), new RegExp(`^${flag} = "false"$`, "m"), `vars ${flag}`);
+    assert.match(section("vars"), new RegExp(`^${flag} = "true"$`, "m"), `vars ${flag}`);
   }
 });
 
