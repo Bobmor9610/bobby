@@ -1,6 +1,6 @@
 # Additional works accounting phase 1: Staging enablement and Production cut-over
 
-Referenced from `ARCHITECTURE.md` ("Additional works accounting phase 1"). Every Production step below needs its own explicit owner approval; so does the Staging flag flip. Nothing here is automatic. All four flags (`AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED`, `FINANCE_HTTP_ENABLED`, `FINANCE_WRITES_ENABLED`) are `"false"` in `edge-api/wrangler.toml` until the owner approves.
+Referenced from `ARCHITECTURE.md` ("Additional works accounting phase 1"). Every Production step below needs its own explicit owner approval; so does the Staging flag flip. Nothing here is automatic. All four flags (`AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED`, `FINANCE_HTTP_ENABLED`, `FINANCE_WRITES_ENABLED`) are `"true"` in `[env.staging.vars]` since PR 7 (owner approval 2026-12-11) and `"false"` in Production `[vars]` until the owner approves the Production steps.
 
 ## 1. Staging enablement (owner approval for the flag flip and the gate dispatch)
 

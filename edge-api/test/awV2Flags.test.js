@@ -33,10 +33,12 @@ test("the Staging gate refuses accounting flags on in Production", async () => {
   for (const flag of FLAGS) assert.ok(gate.includes(flag), flag);
 });
 
-test("accounting phase-1 flags stay false in every environment until the owner approves", () => {
-  for (const name of ["vars", "env.staging.vars"]) {
-    const body = section(name);
-    for (const flag of FLAGS) assert.match(body, new RegExp(`^${flag} = "false"$`, "m"), `${name} ${flag}`);
+// Owner approval 2026-12-11 (PR 7): the four flags are on in Staging only. Production stays off until a
+// separate owner approval for that exact change.
+test("accounting phase-1 flags are on in Staging and off in Production", () => {
+  for (const flag of FLAGS) {
+    assert.match(section("env.staging.vars"), new RegExp(`^${flag} = "true"$`, "m"), `env.staging.vars ${flag}`);
+    assert.match(section("vars"), new RegExp(`^${flag} = "false"$`, "m"), `vars ${flag}`);
   }
 });
 
