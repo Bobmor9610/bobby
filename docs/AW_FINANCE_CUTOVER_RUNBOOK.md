@@ -18,8 +18,8 @@ Referenced from `ARCHITECTURE.md` ("Additional works accounting phase 1"). Every
 
 All of it is `[E2E]` data; nothing is deleted by the specs.
 
-- If the payout confirmation returns `FIN_SETTINGS_MISSING`, the cancel-after-payout spec stops there and cleans up. The SQL raises that code only when `select payout_owner_threshold from public.finance_settings` returns no value, that is, when the single `finance_settings` row is absent (`20261209101000_fin_payout_commands.sql`). The first migration inserts that row with a threshold of 0.00, so on a database built from these migrations the code appears only if the row was deleted. The supplier profile does not cause it; it only affects receipt PDFs. Each such run leaves: a canceled payout batch, a `canceled_refunded` request, a 115.00 refund, and an unused 100.00 `contractor_payout` bank line (the unmatched outgoing line from the transfer attempt).
-- Each successful cancel run leaves one 100.00 contractor receivable.
+- Normal outcome: Staging has two active `[E2E]` accountants, so a second accountant confirms the payout (Rule 7 in `fin_confirm_payout_transfer`) and the cancel-after-payout spec completes. Each successful cancel run leaves one open 100.00 contractor receivable.
+- Rare case: only if the single `finance_settings` row was deleted (the first migration inserts it with a payout owner threshold of 0.00), the confirmation returns `FIN_SETTINGS_MISSING`. The spec then annotates, stops and cleans up, leaving a canceled payout batch, a `canceled_refunded` request, a 115.00 refund and an unused 100.00 `contractor_payout` bank line. The supplier profile does not cause this code; it only affects receipt PDFs.
 - Ready payables pile up on the E2E contractor and are never paid out: 100.00 (individual), 100.00 (discount) and 700.00 (company) per successful run, each with its matched bank line. No invariant breaks, but the accountant alert cron (every 10 minutes) may notify the E2E accountants about them.
 - A request stuck at `execution_approved` (or a contractor-paid refund) is not cleaned by the specs and fails that family on purpose. An accountant must finish it on `/accountant/requests`, then re-run.
 
@@ -48,7 +48,7 @@ order by f.id;
 rollback;
 ```
 
-Run it only against the intended project (Staging ref `vujcasxqmzltfmstijwu`, Production ref `ebpdlfweiojtqwrragzc`, each with its own approval). Check each key in that environment's private finance R2 bucket (the bucket bound as the finance/upload bucket in the matching `wrangler.toml` section, Staging bucket for Staging, Production bucket for Production; never cross them). Rows shown as `unreferenced` are files that nothing points to yet (for example an upload not attached).
+Run it only against the intended project (Staging ref `vujcasxqmzltfmstijwu`, Production ref `ebpdlfweiojtqwrragzc`, each with its own approval). Check each key in that environment's private finance R2 bucket (`FILES_BUCKET`: Production `rentit-files`, Staging `rentit-files-staging`; never cross them). Rows shown as `unreferenced` are files that nothing points to yet (for example an upload not attached).
 
 Any key with no object in R2 is a missing file: report it to the owner; do not edit `finance_files` (it is append-only).
 
@@ -62,7 +62,7 @@ Any key with no object in R2 is a missing file: report it to the owner; do not e
 4. Read-only inventory of November requests since 2026-11-22 and their external invoice references (separate approval).
 5. Optional, API-only rehearsal: turn on only `AW_V2_HTTP_ENABLED` and `FINANCE_HTTP_ENABLED`. The screens stay hidden (they need `awWrites` too), so this shows nothing in the UI; use it only to read the API.
 6. Turn on all four flags together (`AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED`, `FINANCE_HTTP_ENABLED`, `FINANCE_WRITES_ENABLED`). The screens appear for accountants and admins. The November additional-works writes become read-only (catalog writes continue).
-7. Immediately after step 6: the system owner enters the company profile and the payout owner threshold on `/admin/finance-settings` (the page and its save routes need the flags, so this cannot come earlier), and the accountant enters the 15 catalog items. Never insert these rows directly in the database. Until the accounting settings exist, payout confirmation fails closed with `FIN_SETTINGS_MISSING` (see the Staging leftovers note for when the SQL raises it); until the profile exists, receipt PDFs cannot be issued.
+7. Immediately after step 6: the system owner enters the company profile and the payout owner threshold on `/admin/finance-settings` (the page and its save routes need the flags, so this cannot come earlier), and the accountant enters the 15 catalog items. Never insert these rows directly in the database. The settings row already exists with a payout owner threshold of 0.00. While there is only one active accountant and the threshold is 0.00, every payout batch fails closed with `FIN_OWNER_CONFIRMATION_REQUIRED` until the system owner confirms it or sets the threshold; with two or more active accountants a different accountant confirms. `FIN_SETTINGS_MISSING` appears only if the settings row was deleted. Until the company profile exists, receipt PDFs cannot be issued.
 
 ### Rollback
 
