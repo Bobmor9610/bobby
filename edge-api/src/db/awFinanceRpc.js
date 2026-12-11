@@ -53,7 +53,7 @@ export const FINANCE_RPC = Object.freeze({
   createBatch: spec("fin_create_payout_batch", ["contractorTechnicianId", "payableIds", "offsets", ...K]),
   confirmBatch: spec("fin_confirm_payout_transfer", ["batchId", "expectedVersion", "bankTransactionId", ...K]),
   cancelBatch: spec("fin_cancel_payout_batch", ["batchId", "expectedVersion", "reason", ...K]),
-  listReceivables: spec("fin_read_receivables", ["contractorTechnicianId", "openOnly"]),
+  listReceivables: spec("fin_read_receivables_page", ["contractorTechnicianId", "openOnly", "cursorId", "limit"]),
   recordInstallationOffset: spec("fin_record_installation_offset", ["receivableId", "amount", "externalReference", "evidenceFileId", ...K]),
   reconciliation: spec("fin_read_reconciliation", []),
   invariants: spec("fin_read_invariants", []),

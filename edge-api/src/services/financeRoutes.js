@@ -159,10 +159,11 @@ export function createFinanceRoutes({ runtime, createStorage }) {
         { batchId: id(p), expectedVersion: expectedVersion(b.expectedVersion), bankTransactionId: positiveId(b.bankTransactionId) }) }),
     batchCancel: c("cancelBatch", "fin_cancel_payout_batch", (b, p) => (onlyKeys(b, ["expectedVersion", "reason"]),
       { batchId: id(p), expectedVersion: expectedVersion(b.expectedVersion), reason: text(b.reason, 1000, { required: true }) })),
-    receivablesList: r((a, _p, url) => a.finance.listReceivables({ contractorTechnicianId: queryId(url, "contractorId"), openOnly: openOnly(url) })),
+    receivablesList: r((a, _p, url) => a.finance.listReceivables({ contractorTechnicianId: queryId(url, "contractorId"), openOnly: openOnly(url), cursorId: cursorFrom(url), limit: limitFrom(url) })),
     receivableOffset: c("recordInstallationOffset", "fin_record_installation_offset", (b, p) => (onlyKeys(b, ["amount", "externalReference", "evidenceFileId"]),
       { receivableId: id(p), amount: moneyText(b.amount), externalReference: text(b.externalReference, 200, { required: true }), evidenceFileId: optionalId(b.evidenceFileId) })),
-    // System owner only (Worker checks the grant before any SQL; SQL re-checks it).
+    // Reads (profile, settings) are open to accountant and admin; only the saves are restricted to the system owner
+    // (the Worker checks the grant before any SQL; SQL re-checks it).
     supplierProfileGet: r((a) => a.finance.readSupplierProfile({})),
     supplierProfileSave: command({ area: "finance", roles: ["admin"], store: "finance", method: "saveSupplierProfile", command: "fin_save_supplier_profile",
       ownerOnly: true, normalize: supplierProfilePayload }),
