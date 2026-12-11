@@ -18,7 +18,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   // parent to re-read the credit (onRecheck), a warning stays until a success, and the amount is capped to the fresh available balance.
   // `recheck` is '' | 'pending' | 'failed': Review and Confirm stay disabled until the re-read has succeeded.
   const unc = useUncertainEdit(() => (onRecheck ? onRecheck() : onDone()));
-  const { recheck, warned: uncertain } = unc;
+  const { recheck, warned: uncertain, clear: clearUncertain } = unc;
   // onRetryPending(true) while a frozen key waits for its retry; onUncertain(true) while the uncertain state lasts (optional: Customer
   // accounts locks its navigation on both, so neither the key nor the warning is dropped). Both report false on success and on unmount;
   // Cancel ends the uncertain state once the re-read has finished.
@@ -28,7 +28,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   useEffect(() => { holders.current.onRetryPending?.(retryPending); }, [retryPending]);
   useEffect(() => { holders.current.onUncertain?.(uncertain); }, [uncertain]);
   useEffect(() => () => { holders.current.onRetryPending?.(false); holders.current.onUncertain?.(false); }, []);
-  const done = useCallback(() => { unc.clear(); setRetryPending(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone, unc.clear]);
+  const done = useCallback(() => { clearUncertain(); setRetryPending(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone, clearUncertain]);
   const cmd = useAwCommand({ lang, onApplied: done, onCurrent: onDone, onReload: onDone, onMessage: setMessage, guard });
   useEffect(() => {
     if (!uncertain || recheck || !isMoneyText(credit.available)) return;
