@@ -51,13 +51,17 @@ export default function BankReconciliation({ lang, readOnly }) {
   const contractors = useContractors(lang);
 
   // The latest page request wins; a stale or post-unmount answer is dropped. The purpose filter is a server filter.
-  const loadLines = useCallback((next) => {
+  // strict: the promise rejects when the read fails or is superseded, so the uncertain-save re-read can tell it never saw fresh lines.
+  const loadLines = useCallback((next, strict = false) => {
     seq.current += 1;
     const n = seq.current;
     return finance.bankList({ open: '1', purpose: filterRef.current, ...(next ? { cursor: next } : {}) }).then((d) => {
-      if (n !== seq.current) return;
+      if (n !== seq.current) { if (strict) throw new Error('AW_READ_SUPERSEDED'); return; }
       setLines((old) => (next ? [...old, ...(d?.items || [])] : (d?.items || []))); setCursor(d?.nextCursor || null);
-    }).catch((e) => { if (n === seq.current) setMessage(awV2Message(e, lang)); });
+    }, (e) => {
+      if (n === seq.current) setMessage(awV2Message(e, lang));
+      if (strict) throw e;
+    });
   }, [lang]);
   useEffect(() => { loadLines(null); return () => { seq.current += 1; }; }, [loadLines]);
 
@@ -95,7 +99,7 @@ export default function BankReconciliation({ lang, readOnly }) {
   // After an uncertain failure (network, 503, 429) the first line may have been recorded; an edit starts a new key, so the edit
   // re-reads the open lines and a warning stays until the next save succeeds. The server's unique (reference, date, amount,
   // direction) guard stops an exact duplicate; this warning covers a corrected amount or reference.
-  const recordUncertain = useUncertainEdit(() => loadLines(null));
+  const recordUncertain = useUncertainEdit(() => loadLines(null, true));
   const createCmd = useAwCommand({ lang, guard, onMessage: setMessage, onReload: () => loadLines(null),
     onApplied: () => {
       recordUncertain.clear();
@@ -119,7 +123,7 @@ export default function BankReconciliation({ lang, readOnly }) {
   const shown = (key) => (submitted || touched[key] ? errors[key] : '');
   const record = (event) => {
     event.preventDefault();
-    if (!canWrite || recordUncertain.recheck === 'pending') return;
+    if (!canWrite || recordUncertain.recheck) return;
     if (Object.keys(errors).length) {
       setSubmitted(true);
       // Move focus to the first invalid field, in form order.
@@ -177,8 +181,11 @@ export default function BankReconciliation({ lang, readOnly }) {
       <FieldError id={idFor('file')} text={shown('file')} />
       {recordUncertain.warned ? <p className="aw2-badge aw2-state-warn" role="status" data-hint="record-uncertain">{t('قد تكون الحركة السابقة سُجّلت؛ راجع قائمة الحركات قبل الحفظ.',
         'The previous line may have been recorded; check the list of lines before saving.')}</p> : null}
+      {recordUncertain.recheck === 'failed' ? <p role="alert" className="form-error" data-hint="record-recheck-failed">{t('تعذّر التحقق من قائمة الحركات بعد العملية غير المؤكدة؛ لا يمكن التسجيل قبل التحقق.',
+        'The list of lines could not be checked after the uncertain attempt; recording is blocked until it is.')}
+        <button type="button" className="btn-light" data-action="record-recheck" onClick={recordUncertain.recheckNow}>{t('إعادة التحقق', 'Check again')}</button></p> : null}
       {!canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
-      <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy || recordUncertain.recheck === 'pending'}>{t('تسجيل', 'Record')}</button>
+      <button type="submit" className="btn-primary" data-action="record-line" disabled={!canWrite || createCmd.busy || Boolean(recordUncertain.recheck)}>{t('تسجيل', 'Record')}</button>
     </form> : null}
 
     <article className="panel">

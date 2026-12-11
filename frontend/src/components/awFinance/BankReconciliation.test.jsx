@@ -496,3 +496,28 @@ test('allocation extra sources: a contractor remittance or an unclassified bank 
   expect(text).not.toContain('NOP-43');
   expect(q('fieldset').querySelectorAll('input[type="checkbox"]').length).toBe(2);
 });
+
+// ---- Task 39d: N-1, the record-line re-read can fail ----
+
+test('record line: a failed re-read after an uncertain failure keeps «تسجيل» disabled and offers «إعادة التحقق»; a good retry re-enables it', async () => {
+  finance.bankCreate.mockRejectedValueOnce(unavailable()).mockResolvedValue({ id: 9 });
+  await render();
+  setValue(q('input[name="amount"]'), '100');
+  setValue(q('input[name="bankReference"]'), 'REF 1');
+  setValue(q('input[name="valueDate"]'), '2026-12-09');
+  setValue(q('select[name="customerAccount"]'), '7');
+  await submit();
+  finance.bankList.mockRejectedValue(unavailable());
+  await act(async () => { setValue(q('input[name="amount"]'), '110'); await flush(); });
+  await act(async () => { await flush(); });
+  expect(q('button[data-action="record-line"]').disabled).toBe(true);
+  expect(q('[data-hint="record-recheck-failed"]').textContent).toContain('تعذّر التحقق من قائمة الحركات');
+  await submit();
+  expect(finance.bankCreate).toHaveBeenCalledTimes(1); // the blocked submit sends nothing
+  finance.bankList.mockResolvedValue({ items: [receipt], nextCursor: null });
+  await click('button[data-action="record-recheck"]');
+  expect(q('[data-hint="record-recheck-failed"]')).toBeNull();
+  expect(q('button[data-action="record-line"]').disabled).toBe(false);
+  await submit();
+  expect(finance.bankCreate).toHaveBeenCalledTimes(2);
+});
