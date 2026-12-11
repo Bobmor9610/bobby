@@ -4,6 +4,7 @@ import { formatSar, isMoneyText, normalizeMoneyInput, positiveMoney, toHalalas }
 import { awV2ErrorKind } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import { isUsableCreditSource } from './bankLineRules';
+import useUncertainEdit from './useUncertainEdit';
 
 // One refund action per credit with an available balance: typed amount, reason, then an explicit confirm step.
 // onRecheck (required by both parents): re-reads this credit and resolves once the fresh balance is applied (rejects on failure).
@@ -14,14 +15,10 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   const [reason, setReason] = useState('');
   const [confirming, setConfirming] = useState(false);
   // An edit after an uncertain failure (network, 503, 429) starts a new key while the first refund may have landed. The edit asks the
-  // parent to re-read the credit (onDone), a warning stays until a success, and the amount is capped to the fresh available balance.
-  const uncertainFailure = useRef(false);
-  const [uncertain, setUncertain] = useState(false);
-  // '' | 'pending' | 'failed': Review and Confirm stay disabled until the re-read has succeeded.
-  const [recheck, setRecheck] = useState('');
-  const mounted = useRef(true);
-  const recheckSeq = useRef(0);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // parent to re-read the credit (onRecheck), a warning stays until a success, and the amount is capped to the fresh available balance.
+  // `recheck` is '' | 'pending' | 'failed': Review and Confirm stay disabled until the re-read has succeeded.
+  const unc = useUncertainEdit(() => (onRecheck ? onRecheck() : onDone()));
+  const { recheck, warned: uncertain } = unc;
   // onRetryPending(true) while a frozen key waits for its retry; onUncertain(true) while the uncertain state lasts (optional: Customer
   // accounts locks its navigation on both, so neither the key nor the warning is dropped). Both report false on success and on unmount;
   // Cancel ends the uncertain state once the re-read has finished.
@@ -31,15 +28,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   useEffect(() => { holders.current.onRetryPending?.(retryPending); }, [retryPending]);
   useEffect(() => { holders.current.onUncertain?.(uncertain); }, [uncertain]);
   useEffect(() => () => { holders.current.onRetryPending?.(false); holders.current.onUncertain?.(false); }, []);
-  const runRecheck = useCallback(() => {
-    recheckSeq.current += 1;
-    const n = recheckSeq.current;
-    setRecheck('pending');
-    Promise.resolve().then(() => (onRecheck ? onRecheck() : onDone()))
-      .then(() => { if (mounted.current && n === recheckSeq.current) setRecheck(''); })
-      .catch(() => { if (mounted.current && n === recheckSeq.current) setRecheck('failed'); });
-  }, [onRecheck, onDone]);
-  const done = useCallback(() => { uncertainFailure.current = false; setUncertain(false); setRecheck(''); setRetryPending(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone]);
+  const done = useCallback(() => { unc.clear(); setRetryPending(false); setOpen(false); setConfirming(false); setAmount(''); setReason(''); onDone(); }, [onDone, unc.clear]);
   const cmd = useAwCommand({ lang, onApplied: done, onCurrent: onDone, onReload: onDone, onMessage: setMessage, guard });
   useEffect(() => {
     if (!uncertain || recheck || !isMoneyText(credit.available)) return;
@@ -51,12 +40,12 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
   const send = () => cmd.run(() => ({ sourceKind: credit.kind, sourceId: credit.id, amount: normalized, reason: reason.trim() }),
     async (body, key) => {
       try { return await finance.creditRefund(body, key); } catch (e) {
-        uncertainFailure.current = awV2ErrorKind(e) === 'retry'; setRetryPending(uncertainFailure.current); throw e;
+        const retry = awV2ErrorKind(e) === 'retry'; unc.mark(retry); setRetryPending(retry); throw e;
       }
     });
   const edit = (apply) => (e) => {
     cmd.touch(); setRetryPending(false); apply(e.target.value);
-    if (uncertainFailure.current) { uncertainFailure.current = false; setUncertain(true); runRecheck(); }
+    unc.onEdit();
   };
   // Only a credit note or a customer receipt can be refunded (SQL answers FIN_SOURCE_NOT_FOUND for any other source); other callers get nothing.
   if (!isUsableCreditSource(credit)) return null;
@@ -78,7 +67,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
       : `The previous refund may have been recorded; check the refreshed balance before sending. Available now ${formatSar(credit.available, lang)}.`}</p> : null}
     {recheck === 'failed' ? <p role="alert" className="form-error" data-hint="refund-recheck-failed">{ar
       ? 'تعذّر التحقق من الرصيد بعد العملية غير المؤكدة؛ لا يمكن الإرسال قبل التحقق.' : 'The balance could not be checked after the uncertain attempt; sending is blocked until it is.'}
-      <button type="button" className="btn-light" data-action="credit-refund-recheck" onClick={runRecheck}>{ar ? 'إعادة التحقق' : 'Check again'}</button></p> : null}
+      <button type="button" className="btn-light" data-action="credit-refund-recheck" onClick={unc.recheckNow}>{ar ? 'إعادة التحقق' : 'Check again'}</button></p> : null}
     {confirming
       ? <>
         <p role="status">{ar ? 'تأكيد رد' : 'Confirm refund of'} <span className="aw2-amount">{formatSar(normalized, lang)}</span> ({credit.reference})</p>
@@ -88,7 +77,7 @@ export default function CreditRefundForm({ credit, lang, canWrite, guard, setMes
       : <>
         <button type="button" className="btn-primary" data-action="credit-refund-review" disabled={!canWrite || !valid || Boolean(recheck)} onClick={() => setConfirming(true)}>{ar ? 'مراجعة الرد' : 'Review refund'}</button>
         <button type="button" className="btn-light" data-action="credit-refund-cancel" disabled={retryPending || recheck === 'pending'}
-          onClick={() => { if (!recheck) setUncertain(false); setOpen(false); }}>{ar ? 'إلغاء' : 'Cancel'}</button>
+          onClick={() => { if (!recheck) unc.clear(); setOpen(false); }}>{ar ? 'إلغاء' : 'Cancel'}</button>
       </>}
   </div>;
 }
