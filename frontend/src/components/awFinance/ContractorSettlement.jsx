@@ -14,7 +14,7 @@ const PANELS = { ready: SettlementReady, batches: SettlementBatches, receivables
 // while any lock is held the tabs, filters, pickers and every other write are disabled, and all four panels stay mounted (hidden),
 // so nothing can unmount the frozen command or send another write before it is retried or edited.
 // readOnly (admin) hides writes; an admin who is the system owner still sees the payout confirm (Worker adminMustBeOwner).
-export default function ContractorSettlement({ lang, readOnly, isSystemOwner }) {
+export default function ContractorSettlement({ lang, readOnly, isSystemOwner, basePath }) {
   const ar = lang === 'ar';
   const t = (a, e) => (ar ? a : e);
   const { financeWrites } = useAwStatus();
@@ -52,7 +52,7 @@ export default function ContractorSettlement({ lang, readOnly, isSystemOwner }) 
     tabs.current[TABS[target][0]]?.focus();
   };
 
-  const ctx = { lang, readOnly, canWrite, canConfirm, writesOn, guard, setMessage, setNotice, setLock, locks, retryPending, tick, bump, contractors };
+  const ctx = { lang, readOnly, canWrite, canConfirm, writesOn, guard, setMessage, setNotice, setLock, locks, retryPending, tick, bump, contractors, basePath };
   return <article className="panel" data-component="contractor-settlement" dir={ar ? 'rtl' : 'ltr'}>
     <div className="finance-tabs" role="tablist" aria-label={t('تسويات المقاولين', 'Contractor settlement')}>
       {TABS.map(([key, a, e], index) => <button key={key} type="button" role="tab" id={`settle-tab-${key}`} data-tab={key} className="btn-light"

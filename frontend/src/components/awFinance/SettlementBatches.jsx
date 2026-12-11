@@ -1,4 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import finance from '../../repositories/financeRepository';
 import { formatSar, fromHalalas, isMoneyText, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
 import { contractorName } from './BankPickers';
@@ -31,6 +32,14 @@ export default function SettlementBatches({ ctx }) {
   </div>;
 }
 
+// «خصم ذمة» with its request number, linked to the request file when this screen has a request route (basePath). Replays from before
+// PR 6 have no request number: they fall back to the receivable id.
+function OffsetLabel({ offset, basePath, ar }) {
+  const prefix = ar ? 'خصم ذمة' : 'Receivable offset';
+  if (!offset.requestNumber) return <>{prefix} #{offset.receivableId}</>;
+  return <>{prefix} · {basePath && offset.requestId ? <Link to={`${basePath}/requests/${offset.requestId}`}>{offset.requestNumber}</Link> : offset.requestNumber}</>;
+}
+
 function BatchCard({ batch, lines, ctx }) {
   const { lang, canWrite, canConfirm, writesOn, contractors, bump } = ctx;
   const ar = lang === 'ar';
@@ -51,7 +60,10 @@ function BatchCard({ batch, lines, ctx }) {
     onConflict: bump,
   });
   const name = contractorName(contractors.list, batch.contractorTechnicianId, ar);
+  const canceled = batch.status === 'canceled';
+  // A canceled batch lists every item (each marked as removed by the cancel) and shows its stored totals; nothing is recomputed for it.
   const active = (batch.items || []).filter((i) => i.active !== false);
+  const shownItems = canceled ? (batch.items || []) : active;
   const moneyOk = isMoneyText(batch.transferAmount) && active.every((i) => isMoneyText(i.amount)) && (batch.offsets || []).every((o) => isMoneyText(o.amount));
   // The batch total recomputed from its rows; a draft whose rows do not add up to the transfer amount is never confirmed from here.
   const computed = moneyOk ? fromHalalas(toHalalas(sumMoneyText(active.map((i) => i.amount))) - toHalalas(sumMoneyText((batch.offsets || []).map((o) => o.amount)))) : '';
@@ -86,8 +98,10 @@ function BatchCard({ batch, lines, ctx }) {
     <h3 id={idFor('title')}>{t('دفعة', 'Batch')} #{batch.id} · {name} · <span className={`aw2-badge ${tone(batch.status)}`} data-status={batch.status}>{word(BATCH_STATUS, batch.status, ar)}</span></h3>
     <table className="aw2-table"><caption>{t('بنود الدفعة', 'Batch items')}</caption>
       <thead><tr><th scope="col">{t('الطلب', 'Request')}</th><th scope="col">{t('المبلغ', 'Amount')}</th></tr></thead>
-      <tbody>{active.map((i) => <tr key={i.payableId}><td>{i.requestNumber}</td><td>{formatSar(i.amount, lang)}</td></tr>)}
-        {(batch.offsets || []).map((o) => <tr key={`o-${o.receivableId}`}><td>{t('خصم ذمة', 'Receivable offset')} #{o.receivableId}</td><td>− {formatSar(o.amount, lang)}</td></tr>)}</tbody></table>
+      <tbody>{shownItems.map((i) => <tr key={i.payableId}><td>{i.requestNumber}{canceled && i.removedByCancel ? <> <span className="aw2-badge aw2-state-bad">{t('أُزيلت بالإلغاء', 'Removed by the cancellation')}</span></> : null}</td>
+        <td>{formatSar(i.amount, lang)}</td></tr>)}
+        {(batch.offsets || []).map((o) => <tr key={`o-${o.receivableId}`}><td><OffsetLabel offset={o} basePath={ctx.basePath} ar={ar} />
+          {canceled && o.releasedByCancel ? <> <span className="aw2-badge aw2-state-info">{t('أُفرج عنها', 'Released')}</span></> : null}</td><td>− {formatSar(o.amount, lang)}</td></tr>)}</tbody></table>
     <dl className="finance-totals">
       <dt>{t('المستحقات', 'Payables')}</dt><dd>{formatSar(batch.itemsTotal, lang)}</dd>
       <dt>{t('الخصم', 'Offsets')}</dt><dd>{formatSar(batch.offsetsTotal, lang)}</dd>

@@ -1,9 +1,11 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import ContractorSettlement from './ContractorSettlement';
 import finance from '../../repositories/financeRepository';
 import useAwStatus from '../../hooks/useAwStatus';
 
+jest.mock('react-router-dom', () => { const { TextDecoder, TextEncoder } = jest.requireActual('util'); Object.assign(global, { TextDecoder, TextEncoder }); return jest.requireActual('react-router'); });
 let mockKey = 0;
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => { mockKey += 1; return `k-${mockKey}`; }, default: {} }));
 jest.mock('../../repositories/financeRepository', () => ({ __esModule: true, default: { payables: jest.fn(), batches: jest.fn(), createBatch: jest.fn(),
@@ -17,7 +19,7 @@ const setValue = (el, value) => act(async () => { const proto = el.tagName === '
 let container; let root;
 const q = (selector) => container.querySelector(selector);
 const click = (selector) => act(async () => { q(selector).click(); await flush(); });
-const render = (props) => act(async () => { root.render(<ContractorSettlement lang="ar" readOnly={false} isSystemOwner={false} {...props} />); await flush(); });
+const render = (props) => act(async () => { root.render(<MemoryRouter><ContractorSettlement lang="ar" readOnly={false} isSystemOwner={false} {...props} /></MemoryRouter>); await flush(); });
 const unavailable = () => Object.assign(new Error('x'), { response: { status: 503, data: { code: 'AW_V2_UNAVAILABLE' } } });
 const conflict = (code) => Object.assign(new Error('x'), { response: { status: 409, data: { code } } });
 const invalid = (code) => Object.assign(new Error('x'), { response: { status: 400, data: { code } } });
@@ -579,4 +581,54 @@ test('offset on a receivable from page 2: when the re-read cannot reach its page
   expect(q('button[data-action="record-offset"]').disabled).toBe(true);
   expect(q('[data-hint="offset-recheck-failed"]')).not.toBeNull();
   expect(q('button[data-action="offset-recheck"]')).not.toBeNull();
+});
+
+// ---- Task 39d: batch offsets and canceled batches ----
+
+const renderRouted = (props) => act(async () => {
+  root.render(<MemoryRouter><ContractorSettlement lang="ar" readOnly={false} isSystemOwner={false} basePath="/accountant" {...props} /></MemoryRouter>); await flush();
+});
+
+test('batch offset: shows the request number as a link to the request file; an old replay without it falls back to «خصم ذمة #id»', async () => {
+  finance.batches.mockResolvedValue({ items: [{ ...draft, offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '60.00' }, { receivableId: 6, amount: '40.00' }] }], nextCursor: null });
+  await renderRouted();
+  await click('button[data-tab="batches"]');
+  const link = q('[data-batch="3"] a[href="/accountant/requests/77"]');
+  expect(link.textContent).toBe('AWR-77');
+  const rows = Array.from(container.querySelectorAll('[data-batch="3"] tbody tr')).map((tr) => tr.textContent);
+  expect(rows.some((r) => r.includes('خصم ذمة') && r.includes('AWR-77'))).toBe(true);
+  expect(rows.some((r) => r.includes('خصم ذمة #6'))).toBe(true);
+});
+
+test('batch offset without a basePath (no access to the request file) shows the request number as text', async () => {
+  finance.batches.mockResolvedValue({ items: [{ ...draft, offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '100.00' }] }], nextCursor: null });
+  await render();
+  await click('button[data-tab="batches"]');
+  expect(q('[data-batch="3"] a')).toBeNull();
+  expect(q('[data-batch="3"]').textContent).toContain('AWR-77');
+});
+
+test('canceled batch: lists every item marked «أُزيلت بالإلغاء» and offsets «أُفرج عنها», with the stored totals and no recomputation', async () => {
+  finance.batches.mockResolvedValue({ items: [{ id: 4, status: 'canceled', version: 3, contractorTechnicianId: 9, itemsTotal: '300.00', offsetsTotal: '100.00', transferAmount: '777.00',
+    cancelReason: 'خطأ في الدفعة',
+    items: [{ payableId: 1, requestNumber: 'AWR-1', amount: '200.00', active: false, removedByCancel: true }, { payableId: 2, requestNumber: 'AWR-2', amount: '100.00', active: false, removedByCancel: true }],
+    offsets: [{ receivableId: 5, requestId: 77, requestNumber: 'AWR-77', amount: '100.00', releasedByCancel: true }] }], nextCursor: null });
+  await renderRouted();
+  await click('button[data-tab="batches"]');
+  const card = q('[data-batch="4"]');
+  const rows = Array.from(card.querySelectorAll('tbody tr')).map((tr) => tr.textContent);
+  expect(rows.length).toBe(3);
+  expect(rows.filter((r) => r.includes('أُزيلت بالإلغاء')).length).toBe(2);
+  expect(rows.filter((r) => r.includes('أُفرج عنها')).length).toBe(1);
+  expect(card.textContent).toContain('777.00 ر.س'); // stored, although 300 − 100 = 200
+  expect(card.querySelector('[data-hint="total-mismatch"]')).toBeNull();
+  expect(card.textContent).toContain('خطأ في الدفعة');
+});
+
+test('a draft batch does not mark its rows as removed or released', async () => {
+  finance.batches.mockResolvedValue({ items: [draft], nextCursor: null });
+  await render();
+  await click('button[data-tab="batches"]');
+  expect(q('[data-batch="3"]').textContent).not.toContain('أُزيلت بالإلغاء');
+  expect(q('[data-batch="3"]').textContent).not.toContain('أُفرج عنها');
 });
