@@ -135,7 +135,7 @@ test("the SQL check runner proves the local database is unchanged after the run"
 
 test("every accounting function is security invoker with an empty search_path and service_role only", async () => {
   const dir = new URL("../../supabase/migrations/", import.meta.url);
-  const names = (await readdir(dir)).filter((name) => /^20261209\d{6}_(aw|fin)_/.test(name));
+  const names = (await readdir(dir)).filter((name) => /^202612(09|12)\d{6}_(aw|fin)_/.test(name));
   assert.ok(names.length >= 1);
   for (const name of names) {
     const sql = await readFile(new URL(name, dir), "utf8");
@@ -154,7 +154,7 @@ test("the SQL runner applies every accounting migration that exists on disk", as
   const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
   const listed = new Set([...runner.matchAll(/^(\d{14}_[a-z0-9_]+\.sql)$/gm)].map((m) => m[1]));
   const onDisk = (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
-    .filter((name) => /^20261209\d{6}_(aw|fin)_/.test(name));
+    .filter((name) => /^202612(09|12)\d{6}_(aw|fin)_/.test(name));
   assert.ok(onDisk.length >= 1);
   for (const name of onDisk) assert.ok(listed.has(name), `${name} missing from run_aw_finance_checks.sh`);
 });
@@ -169,7 +169,7 @@ test("the race runner works in a throwaway database and proves the local databas
   assert.match(script, /drop database if exists \$scratch with \(force\)/);
   assert.match(script, /LOCAL DATABASE CHANGED/);
   assert.match(script, /refusing non-local RentIT database container/);
-  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation", "alert_claims"]) {
+  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation", "alert_claims", "supplier_profile"]) {
     assert.ok(script.includes(`echo "race ${race}: ok"`), race);
   }
   assert.doesNotMatch(script, /20261119120000_/);
@@ -210,4 +210,51 @@ test("follow-up reads: paged receivables next to the unchanged 2-arg read, bound
   assert.deepEqual([...new Set(codes)].sort(), ["AW_QUERY_TOO_LARGE:P0001", "FIN_PAYLOAD_INVALID:P0001"]);
   const reads = await migration("20261209101500_aw_finance_reads.sql");
   assert.equal(reads.split("create or replace function public.fin_read_receivables(").length, 2);
+});
+
+test("row-lock grants: column-level UPDATE (id) for service_role on the two append-only locked tables only", async () => {
+  const sql = await migration("20261212090000_fin_service_role_lock_grants.sql");
+  const grants = [...sql.matchAll(/^\s*grant\s+[^;]+;/gim)].map((m) => m[0].trim());
+  assert.deepEqual(grants, [
+    "grant update (id) on public.finance_bank_transactions to service_role;",
+    "grant update (id) on public.aw_external_invoices to service_role;",
+  ]);
+  assert.doesNotMatch(sql, /^\s*(revoke|alter|drop)\b/im);
+  assert.deepEqual([...sql.matchAll(/^create or replace function public\.([a-z_]+)\(/gm)].map((m) => m[1]), ["fin_save_supplier_profile"]);
+  assert.doesNotMatch(sql, /^\s*lock\s+table/im);
+  assert.match(sql, /finance_bank_transactions_append_only/);
+  assert.match(sql, /aw_external_invoices_append_only/);
+  assert.match(sql, /session_replication_role/);
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  assert.match(runner, /^20261212090000_fin_service_role_lock_grants\.sql$/m);
+  const check = await readFile(new URL("../../supabase/tests/aw_finance_privileges.sql", import.meta.url), "utf8");
+  assert.match(check, /^set local role service_role;$/m);
+  for (const fn of ["fin_match_contractor_remittance", "fin_allocate", "fin_confirm_payout_transfer", "fin_cancel_payout_batch",
+    "fin_execute_company_refund", "fin_record_contractor_collection", "fin_verify_direct_transfer", "aw_close_request"]) {
+    assert.ok(check.includes(`public.${fn}(`), fn);
+  }
+});
+
+test("the cut-over runbook dry-run list names all sixteen accounting migrations", async () => {
+  const runbook = await readFile(new URL("../../docs/AW_FINANCE_CUTOVER_RUNBOOK.md", import.meta.url), "utf8");
+  const onDisk = (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
+    .filter((name) => /^202612(09|12)\d{6}_(aw|fin)_/.test(name)).sort();
+  assert.equal(onDisk.length, 16);
+  const step = runbook.slice(runbook.indexOf("supabase db push --dry-run"), runbook.indexOf("Then apply them"));
+  const listed = [...step.matchAll(/`(\d{14}_[a-z0-9_]+\.sql)`/g)].map((m) => m[1]);
+  assert.deepEqual(listed, onDisk);
+});
+
+test("fin_save_supplier_profile redefinition differs from the applied one only in its lock", async () => {
+  const body = (text) => text.slice(text.indexOf("create or replace function public.fin_save_supplier_profile("),
+    text.indexOf("$$;\n", text.indexOf("create or replace function public.fin_save_supplier_profile(")) + 4);
+  const original = body(await migration("20261209093500_fin_party_commands.sql"));
+  const redefined = body(await migration("20261212090000_fin_service_role_lock_grants.sql"));
+  assert.match(original, /lock table public\.finance_supplier_profiles in share row exclusive mode;/);
+  assert.match(redefined, /perform pg_advisory_xact_lock\(hashtextextended\('fin_save_supplier_profile', 0\)\);/);
+  const strip = (text) => text.split("\n").filter((line) => !/lock table|pg_advisory_xact_lock|^\s*-- Serialises/.test(line)).join("\n");
+  assert.equal(strip(redefined), strip(original));
+  const sql = await migration("20261212090000_fin_service_role_lock_grants.sql");
+  assert.ok(sql.includes("'fin_save_supplier_profile'"), "redefinition re-applies the service_role-only grant");
+  assert.doesNotMatch(sql, /^\s*grant [^;]*finance_supplier_profiles/im);
 });

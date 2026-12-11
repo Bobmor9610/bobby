@@ -556,7 +556,7 @@ not a statement about the currently deployed environment.
 
 ## Additional works accounting phase 1 (Worker routes behind flags)
 
-Branch `feat/aw-finance-worker-routes` adds the Worker side of additional works accounting phase 1 on top of the database layer in migrations `20261209*` (already on Staging). The route list, bodies and error codes are in API.md ("Additional works accounting phase 1"); a test fails when a route defined in `routeMatcher.js` is not documented there. The November additional-works service (`additionalWorksService.js`) and its tables are unchanged and remain readable.
+State: phase 1 is delivered in PRs 1-7 (database layer in migrations `20261209*`, Worker routes, finance screens, accountant alerts, follow-up reads, Staging E2E fixtures and specs). Every flag stays `"false"` in Production; the Staging flip and each Production step need the owner's approval (`docs/AW_FINANCE_CUTOVER_RUNBOOK.md`). This section describes the Worker side. The ordered Staging enablement and Production cut-over steps, with rollback, are in `docs/AW_FINANCE_CUTOVER_RUNBOOK.md`. The route list, bodies and error codes are in API.md ("Additional works accounting phase 1"); a test fails when a route defined in `routeMatcher.js` is not documented there. The November additional-works service (`additionalWorksService.js`) and its tables are unchanged and remain readable.
 
 ### Layers
 
@@ -575,7 +575,7 @@ The accountant writes every command. Admin is read-only except a full cancel, an
 
 ### Flags
 
-Four independent flags, all `"false"` in Production and Staging `wrangler.toml` until the owner approves each step:
+Four independent flags, all `"false"` in Production and Staging `wrangler.toml` until the owner approves each step (the Staging flip and the Production steps are in `docs/AW_FINANCE_CUTOVER_RUNBOOK.md`):
 
 - `AW_V2_HTTP_ENABLED`: request routes (`503 AW_V2_DISABLED` when off).
 - `AW_V2_WRITES_ENABLED`: request mutations (`503 AW_V2_WRITES_DISABLED`); also the November cutover switch below.

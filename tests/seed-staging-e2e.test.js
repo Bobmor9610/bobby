@@ -913,12 +913,14 @@ test('seed plan uses the exact configured password for every account', () => {
     { key: 'admin', role: 'admin' },
     { key: 'operationsManager', role: 'operations_manager' },
     { key: 'customerService', role: 'customer_service' },
+    { key: 'accountant', role: 'accountant' },
+    { key: 'accountant2', role: 'accountant' },
     { key: 'excelUploader', role: 'excel_uploader' },
     { key: 'technicianManager', role: 'technician' },
     { key: 'technician', role: 'technician' },
     { key: 'customer', role: 'customer' },
   ]);
-  assert.equal(new Set(accounts.map((account) => account.email)).size, 7);
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 9);
   assert.equal(accounts.find((account) => account.key === 'admin').authMode, undefined);
   assert.deepEqual(accounts.find((account) => account.key === 'operationsManager').workspaceRoles, ['operations_manager']);
   assert.deepEqual(accounts.find((account) => account.key === 'customerService').workspaceRoles, ['customer_service']);
@@ -1253,4 +1255,139 @@ test('leftover retired-domain E2E accounts are disabled and their identities ban
   assert.deepEqual(authUpdates.map(([id]) => id), ['auth-6', 'auth-9']);
   assert.ok(authUpdates.every(([, attributes]) => attributes.ban_duration === '876000h'));
   assert.deepEqual(writes, [{ payload: { status: 'inactive' }, eq: [['id', 6], ['email', 'e2e.lifecycle@staging.kumeelalnahab.com']] }]);
+});
+
+test('seed accounts include [E2E] accountants on the Staging domain', () => {
+  const env = { E2E_STAGING_PASSWORD: 'x'.repeat(24) };
+  const accounts = buildSeedAccounts(env);
+  for (const key of ['accountant', 'accountant2']) {
+    const account = accounts.find((a) => a.key === key);
+    assert.equal(account.role, 'accountant');
+    assert.deepEqual(account.workspaceRoles, ['accountant']);
+    assert.match(account.email, /@staging\.trkeebpro\.app$/);
+    assert.match(account.name, /^\[E2E\]/);
+  }
+  const creds = stagingSeed.stagingAccountantCredentials(env);
+  assert.equal(creds.email, 'e2e.accountant@staging.trkeebpro.app');
+  assert.equal(creds.password, accounts.find((a) => a.key === 'accountant').password);
+  assert.equal(stagingSeed.stagingAccountant2Credentials(env).email, 'e2e.accountant2@staging.trkeebpro.app');
+});
+
+function awFakeClient({ orders = {}, catalogItems = [], companies = [] } = {}) {
+  const calls = { inserts: [], updates: [], deletes: 0, rpc: [] };
+  let nextId = 900;
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from() {
+      let requestNumber = null;
+      let eqId = null;
+      let isUpdate = false;
+      const q = {
+        select() { return q; },
+        eq(column, v) { if (column === 'id') eqId = v; else requestNumber = v; return q; },
+        order() { return q; },
+        limit: async () => ({ data: orders[requestNumber] ? [orders[requestNumber]] : [], error: null }),
+        insert(row) { calls.inserts.push(row); return q; },
+        update(row) { isUpdate = true; calls.updates.push({ ...row, __id: undefined }); calls.updateIds = [...(calls.updateIds || []), null]; return q; },
+        delete() { calls.deletes += 1; return q; },
+        single: async () => ({ data: { id: nextId++ }, error: null }),
+        then(resolve) { if (isUpdate) calls.updateIds[calls.updateIds.length - 1] = eqId; resolve({ data: null, error: null }); },
+      };
+      return q;
+    },
+    rpc: async (name, args) => {
+      calls.rpc.push({ name, args });
+      if (name === 'read_additional_work_catalog') return { data: { catalogVersion: 3, items: catalogItems }, error: null };
+      if (name === 'fin_read_customer_accounts') return { data: { items: companies }, error: null };
+      if (name === 'apply_manual_order_assignment') return { data: { outcome: 'updated' }, error: null };
+      return { data: {}, error: null };
+    },
+  };
+  return { client, calls };
+}
+
+const awIds = { adminUserId: '1', accountantUserId: '2', technicianManagerId: '5' };
+const awExisting = (extra = {}) => ({ id: 77, status: 'scheduled', technician_id: 5, ...extra });
+
+test('AW fixtures reuse an existing order without insert or delete and keep it eligible', async () => {
+  const { client, calls } = awFakeClient({ orders: { 'E2E-AW-INDIVIDUAL': awExisting() }, catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
+  const result = await stagingSeed.seedStagingAwFixtures(client, awIds);
+  assert.equal(result.orders.individual, 77);
+  assert.equal(calls.inserts.filter((r) => r.request_number === 'E2E-AW-INDIVIDUAL').length, 0);
+  assert.equal(calls.deletes, 0);
+  assert.equal(calls.updates.length, 0);
+});
+
+test('AW fixtures insert new orders as scheduled and assign them to the manager', async () => {
+  const { client, calls } = awFakeClient({ catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
+  await stagingSeed.seedStagingAwFixtures(client, awIds);
+  assert.equal(calls.inserts.length, 4);
+  assert.ok(calls.inserts.every((r) => r.status === 'scheduled'));
+  const assigns = calls.rpc.filter((c) => c.name === 'apply_manual_order_assignment');
+  assert.equal(assigns.length, 4);
+  assert.ok(assigns.every((c) => c.args.p_technician_id === 5));
+  assert.equal(calls.deletes, 0);
+});
+
+test('AW fixtures reset a drifted order status to scheduled on reuse', async () => {
+  const { client, calls } = awFakeClient({ orders: { 'E2E-AW-CANCEL': awExisting({ id: 78, status: 'pending' }) }, catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
+  await stagingSeed.seedStagingAwFixtures(client, awIds);
+  assert.deepEqual(calls.updates.map(({ __id, ...row }) => row), [{ status: 'scheduled' }]);
+  assert.deepEqual(calls.updateIds, [78]);
+  assert.equal(calls.deletes, 0);
+});
+
+test('AW catalog item and company account are created only when absent', async () => {
+  const absent = awFakeClient({});
+  await stagingSeed.seedStagingAwFixtures(absent.client, awIds);
+  const save = absent.calls.rpc.find((c) => c.name === 'save_additional_work_catalog');
+  assert.equal(save.args.p_actor_user_id, 2);
+  assert.equal(save.args.p_items[0].code, 'e2e_aw_item');
+  assert.equal(save.args.p_expected_catalog_version, 3);
+  assert.ok(absent.calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
+  const present = awFakeClient({ catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] });
+  await stagingSeed.seedStagingAwFixtures(present.client, awIds);
+  assert.ok(!present.calls.rpc.some((c) => c.name === 'save_additional_work_catalog'));
+  assert.ok(!present.calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
+});
+
+test('AW fixtures refuse a non-Staging target and never create finance settings', async () => {
+  const { client } = awFakeClient({});
+  client.supabaseUrl = 'https://ebpdlfweiojtqwrragzc.supabase.co';
+  await assert.rejects(() => stagingSeed.seedStagingAwFixtures(client, awIds), /safety gate rejected/);
+  const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /finance_settings|supplier_profile/);
+});
+
+test('AW fixtures reassign a drifted order passing the current technician as expected', async () => {
+  const base = { catalogItems: [{ code: 'e2e_aw_item', status: 'active' }], companies: [{ id: 1 }] };
+  const { client, calls } = awFakeClient({ ...base, orders: { 'E2E-AW-DISCOUNT': awExisting({ id: 79, technician_id: 9 }), 'E2E-AW-COMPANY': awExisting({ id: 80, technician_id: null }) } });
+  await stagingSeed.seedStagingAwFixtures(client, awIds);
+  const assigns = calls.rpc.filter((c) => c.name === 'apply_manual_order_assignment').map((c) => c.args);
+  const byOrder = Object.fromEntries(assigns.map((a) => [a.p_order_id, a]));
+  assert.equal(byOrder[79].p_expected_technician_id, 9);
+  assert.equal(byOrder[79].p_technician_id, 5);
+  assert.equal(byOrder[80].p_expected_technician_id, null);
+  assert.deepEqual(byOrder[79].p_actor, { id: 1, role: 'admin' });
+  // The two fresh orders (individual, cancel) are inserted and assigned with a null expected technician.
+  const fresh = assigns.filter((a) => a.p_order_id >= 900);
+  assert.equal(fresh.length, 2);
+  assert.ok(fresh.every((a) => a.p_expected_technician_id === null && a.p_technician_id === 5));
+});
+
+test('AW fixtures fail clearly on an archived reused order', async () => {
+  const { client } = awFakeClient({ orders: { 'E2E-AW-INDIVIDUAL': awExisting({ archived_at: '2030-01-01T00:00:00Z' }) } });
+  await assert.rejects(() => stagingSeed.seedStagingAwFixtures(client, awIds), /archived and read-only/);
+});
+
+test('AW catalog item is re-saved by id when inactive, company is skipped when found by VAT', async () => {
+  const { client, calls } = awFakeClient({ catalogItems: [{ id: 41, code: 'e2e_aw_item', status: 'inactive' }] });
+  const origRpc = client.rpc;
+  client.rpc = async (name, args) => (name === 'fin_read_customer_accounts' && args.p_query === stagingSeed.STAGING_AW_COMPANY_VAT
+    ? (calls.rpc.push({ name, args }), { data: { items: [{ id: 3 }] }, error: null }) : origRpc(name, args));
+  await stagingSeed.seedStagingAwFixtures(client, awIds);
+  const save = calls.rpc.find((c) => c.name === 'save_additional_work_catalog');
+  assert.equal(save.args.p_items[0].id, 41);
+  assert.equal(save.args.p_items[0].status, 'active');
+  assert.ok(!calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
 });

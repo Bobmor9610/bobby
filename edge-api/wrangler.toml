@@ -222,11 +222,11 @@ ASSIGNMENT_POLICY_QUEUE_ENABLED = "false"
 ADDITIONAL_WORKS_HTTP_ENABLED = "true"
 ADDITIONAL_WORKS_WRITES_ENABLED = "true"
 # Additional works accounting phase 1 (docs/superpowers/plans/2026-12-09-accounting-phase1-implementation.md).
-# Staging: enabled only by PR 7 with owner approval.
-AW_V2_HTTP_ENABLED = "false"
-AW_V2_WRITES_ENABLED = "false"
-FINANCE_HTTP_ENABLED = "false"
-FINANCE_WRITES_ENABLED = "false"
+# Staging: enabled by PR 7 with owner approval (2026-12-11). Production stays "false".
+AW_V2_HTTP_ENABLED = "true"
+AW_V2_WRITES_ENABLED = "true"
+FINANCE_HTTP_ENABLED = "true"
+FINANCE_WRITES_ENABLED = "true"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "staging"
 SUPABASE_SQL_COMPAT_ENABLED = "true"

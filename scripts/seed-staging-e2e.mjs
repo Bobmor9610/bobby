@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../edge-api/src/services/authService.js';
@@ -285,6 +285,26 @@ export function buildSeedAccounts(env = process.env) {
       workspaceRoles: ['customer_service'],
     },
     {
+      key: 'accountant',
+      name: '[E2E] Staging Accountant',
+      email: normalizeEmail(env.E2E_ACCOUNTANT_EMAIL || 'e2e.accountant@staging.trkeebpro.app'),
+      password: env.E2E_ACCOUNTANT_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_ACCOUNTANT_PASSWORD)
+        : sharedPassword,
+      role: 'accountant',
+      workspaceRoles: ['accountant'],
+    },
+    {
+      key: 'accountant2',
+      name: '[E2E] Staging Accountant 2',
+      email: normalizeEmail(env.E2E_ACCOUNTANT2_EMAIL || 'e2e.accountant2@staging.trkeebpro.app'),
+      password: env.E2E_ACCOUNTANT2_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_ACCOUNTANT2_PASSWORD)
+        : sharedPassword,
+      role: 'accountant',
+      workspaceRoles: ['accountant'],
+    },
+    {
       key: 'excelUploader',
       name: '[E2E] Staging Excel Uploader',
       email: normalizeEmail(
@@ -368,6 +388,15 @@ export function buildSeedAccounts(env = process.env) {
   }
   return definitions;
 }
+
+// Credentials for specs without new secrets: the same derivation the seed uses (default email + shared E2E password).
+export function stagingAccountCredentials(key, env = process.env) {
+  const account = buildSeedAccounts(env).find((item) => item.key === key);
+  if (!account) throw new Error(`Unknown E2E account key: ${key}`);
+  return { email: account.email, password: account.password };
+}
+export const stagingAccountantCredentials = (env = process.env) => stagingAccountCredentials('accountant', env);
+export const stagingAccountant2Credentials = (env = process.env) => stagingAccountCredentials('accountant2', env);
 
 function validateSecretKey(key) {
   const value = String(key || '').trim();
@@ -489,6 +518,102 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
     throw new Error(`Operations search fixture assignment did not update: ${assignment?.outcome || 'unknown'}`);
   }
   return { orderId, ...stagingOperationsOrderSummary() };
+}
+
+// Additional works accounting phase 1 fixtures (Staging only, [E2E]-marked). Each spec family gets its own order,
+// found by request number and assigned to the [E2E] technician manager (who is also the contractor).
+// AW requests reference orders with on delete restrict, so an existing order is reused and never deleted.
+export const STAGING_AW_ORDER_PHONES = Object.freeze({ individual: '0500990001', discount: '0500990002', company: '0500990003', cancel: '0500990004' });
+export const STAGING_AW_CATALOG_CODE = 'e2e_aw_item';
+export const STAGING_AW_COMPANY_VAT = '300000000000003';
+export const STAGING_AW_COMPANY_NAME = '[E2E] شركة اختبار';
+
+export function stagingAwFixturesSummary() {
+  return {
+    requestNumbers: Object.keys(STAGING_AW_ORDER_PHONES).map((family) => `E2E-AW-${family.toUpperCase()}`),
+    catalogCode: STAGING_AW_CATALOG_CODE,
+    companyName: STAGING_AW_COMPANY_NAME,
+  };
+}
+
+async function assignStagingAwOrder(client, actorId, orderId, expectedTechnicianId, technicianManagerId, requestNumber) {
+  const { data: assignment, error: assignmentError } = await client.rpc('apply_manual_order_assignment', {
+    p_order_id: orderId, p_expected_technician_id: expectedTechnicianId, p_technician_id: technicianManagerId,
+    p_audit_entry: { reason: 'Assign isolated Staging AW v2 fixture' }, p_actor: { id: actorId, role: 'admin' }, p_request_context: {}, p_notifications: [],
+  });
+  failOn(assignmentError, `assign ${requestNumber}`);
+  if (assignment?.outcome !== 'updated') throw new Error(`${requestNumber} assignment did not update: ${assignment?.outcome || 'unknown'}`);
+}
+
+async function ensureStagingAwOrder(client, actorId, technicianManagerId, family) {
+  const requestNumber = `E2E-AW-${family.toUpperCase()}`;
+  // request_number is not unique (plain index): take the oldest row instead of failing on duplicates.
+  const { data: found, error: readError } = await client.from('service_orders').select('id, status, technician_id, archived_at').eq('request_number', requestNumber).order('id').limit(1);
+  failOn(readError, `read ${requestNumber}`);
+  const existing = Array.isArray(found) ? found[0] : found;
+  if (existing?.id) {
+    const orderId = Number(existing.id);
+    if (existing.archived_at) throw new Error(`${requestNumber} (order ${orderId}) is archived and read-only; restore or rename it before seeding AW fixtures.`);
+    // Keep the reused order eligible for aw_submit_request: status 'scheduled', assigned to the E2E manager.
+    if (existing.status !== 'scheduled') {
+      const { error } = await client.from('service_orders').update({ status: 'scheduled' }).eq('id', orderId);
+      failOn(error, `reset ${requestNumber} status`);
+    }
+    if (Number(existing.technician_id) !== technicianManagerId) {
+      await assignStagingAwOrder(client, actorId, orderId, existing.technician_id == null ? null : Number(existing.technician_id), technicianManagerId, requestNumber);
+    }
+    return orderId;
+  }
+  const { data, error } = await client.from('service_orders').insert({
+    customer_name: `[E2E] AW v2 ${family}`, request_number: requestNumber, phone: STAGING_AW_ORDER_PHONES[family],
+    address: 'Isolated Staging E2E fixture', address_text: 'Isolated Staging E2E fixture', ac_type: 'split', service_category: 'split_installation',
+    status: 'scheduled', source: 'e2e_staging', closure_policy: 'internal_direct', city_code: 'riyadh', district: 'E2E Riyadh', ac_count: 1,
+    scheduled_date: '2030-01-01', notes: 'Managed only by scripts/seed-staging-e2e.mjs (AW v2)', created_by_user_id: actorId,
+  }).select('id').single();
+  failOn(error, `create ${requestNumber}`);
+  const orderId = Number(data?.id);
+  if (!Number.isInteger(orderId) || orderId <= 0) throw new Error(`${requestNumber} did not return a valid order id.`);
+  await assignStagingAwOrder(client, actorId, orderId, null, technicianManagerId, requestNumber);
+  return orderId;
+}
+
+export async function seedStagingAwFixtures(client, { adminUserId, accountantUserId, technicianManagerId }) {
+  assertStagingTarget(client?.supabaseUrl);
+  const actorId = Number(adminUserId);
+  const accountantId = Number(accountantUserId);
+  const managerId = Number(technicianManagerId);
+  for (const [label, value] of [['admin', actorId], ['accountant', accountantId], ['technician manager', managerId]]) {
+    if (!Number.isInteger(value) || value <= 0) throw new Error(`AW fixtures require a valid ${label} id.`);
+  }
+  const { data: catalog, error: catalogError } = await client.rpc('read_additional_work_catalog', { p_include_inactive: true });
+  failOn(catalogError, 'read AW catalog');
+  let catalogCreated = false;
+  const existingItem = (catalog?.items || []).find((item) => item.code === STAGING_AW_CATALOG_CODE);
+  if (!existingItem || existingItem.status !== 'active') {
+    // An inactive fixture item is re-saved by id so specs find it active.
+    const { error } = await client.rpc('save_additional_work_catalog', {
+      p_expected_catalog_version: catalog?.catalogVersion, p_actor_user_id: accountantId, p_actor_role: 'accountant', p_worker_request_id: 'seed-staging-e2e',
+      p_items: [{ ...(existingItem ? { id: Number(existingItem.id) } : {}), code: STAGING_AW_CATALOG_CODE, labelAr: '[E2E] بند اختبار', labelEn: '[E2E] Test item', unitAr: 'متر', unitEn: 'm', referenceUnitPrice: 100,
+        quantityKind: 'decimal', maxQuantity: 50, requiresPhoto: false, status: 'active', sortOrder: 9999, reason: 'Staging E2E fixture' }] });
+    failOn(error, 'create [E2E] AW catalog item');
+    catalogCreated = true;
+  }
+  const orders = {};
+  for (const family of Object.keys(STAGING_AW_ORDER_PHONES)) orders[family] = await ensureStagingAwOrder(client, actorId, managerId, family);
+  const { data: accounts, error: accountsError } = await client.rpc('fin_read_customer_accounts', { p_query: STAGING_AW_COMPANY_NAME, p_cursor_id: null, p_limit: 5 });
+  failOn(accountsError, 'read [E2E] company account');
+  const { data: byVat, error: byVatError } = await client.rpc('fin_read_customer_accounts', { p_query: STAGING_AW_COMPANY_VAT, p_cursor_id: null, p_limit: 5 });
+  failOn(byVatError, 'read [E2E] company account by VAT');
+  let companyCreated = false;
+  if (!(accounts?.items || []).length && !(byVat?.items || []).length) {
+    const { error } = await client.rpc('fin_save_customer_account', { p_account_id: null, p_expected_version: null,
+      p_payload: { kind: 'company', legalName: STAGING_AW_COMPANY_NAME, vatStatus: 'registered', vatNumber: STAGING_AW_COMPANY_VAT, crNumber: '1010101010',
+        address: { city: 'Riyadh', line: '[E2E]' } },
+      p_idempotency_key: randomUUID(), p_fingerprint: '0'.repeat(64), p_actor_user_id: accountantId, p_worker_request_id: 'seed-staging-e2e' });
+    failOn(error, 'create [E2E] company account');
+    companyCreated = true;
+  }
+  return { orders, catalogCreated, companyCreated, ...stagingAwFixturesSummary() };
 }
 
 // Pre-assigned arrivals (imports, the assignment engine) must pass the Staging
@@ -2278,6 +2403,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
         projectDomain: stagingProjectDomainSummary(),
         geographyFixtures: stagingGeographyFixtureSummary(),
         operationsOrder: stagingOperationsOrderSummary(),
+        awFixtures: stagingAwFixturesSummary(),
       }),
     };
   }
@@ -2322,6 +2448,12 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   const adminAccount = seeded.find((account) => account.key === 'admin');
   const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id, managerProfileId);
   const assignmentPolicy = await seedStagingAssignmentPolicy(client, adminAccount?.id, managerProfileId);
+  // After the area policy: the status reset of a reused order is checked by the assignment write guard.
+  const awFixtures = await seedStagingAwFixtures(client, {
+    adminUserId: adminAccount?.id,
+    accountantUserId: seeded.find((account) => account.key === 'accountant')?.id,
+    technicianManagerId: managerProfileId,
+  });
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   const projectDomain = await seedStagingProjectDomain(client, seeded);
@@ -2338,6 +2470,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     projectDomain,
     geographyFixtures,
     operationsOrder,
+    awFixtures,
     assignmentPolicy,
   };
 }
