@@ -5,6 +5,7 @@ import { formatSar, normalizeDecimalInput, positiveMoney } from '../../utils/awM
 import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import CreditRefundForm from './CreditRefundForm';
+import { creditTypeWords, isUsableCreditSource } from './bankLineRules';
 
 const EMPTY = { kind: 'company', legalName: '', legalNameEn: '', vatStatus: 'unknown', vatNumber: '', crNumber: '', taxGroupVatNumber: '', city: '', line: '',
   phone: '', invoiceChannel: 'email', invoiceRecipient: '', paymentTermsDays: '30', status: 'active' };
@@ -13,7 +14,6 @@ const VAT_STATUSES = { registered: ['مسجّل', 'Registered'], not_registered:
 const CHANNELS = { email: ['بريد إلكتروني', 'Email'], whatsapp: ['واتساب', 'WhatsApp'], other: ['أخرى', 'Other'] };
 const STATUSES = { active: ['نشط', 'Active'], needs_review: ['يحتاج تحقق', 'Needs review'], inactive: ['موقوف', 'Inactive'] };
 const DOC_KINDS = { invoice: ['فاتورة خارجية', 'External invoice'], credit_note: ['إشعار دائن', 'Credit note'] };
-const CREDIT_KINDS = { bank_transaction: ['حوالة بنكية', 'Bank transfer'], credit_note: ['إشعار دائن', 'Credit note'] };
 
 const pickText = (map, key, ar) => (map[key] ? map[key][ar ? 0 : 1] : key || '—');
 const options = (map, ar) => Object.keys(map).map((value) => <option key={value} value={value}>{map[value][ar ? 0 : 1]}</option>);
@@ -76,9 +76,9 @@ function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onR
     <table className="aw2-table">
       <thead><tr><th scope="col">{t('المرجع', 'Reference')}</th><th scope="col">{t('النوع', 'Type')}</th><th scope="col">{t('التاريخ', 'Date')}</th>
         <th scope="col">{t('المبلغ', 'Amount')}</th><th scope="col">{t('المتاح', 'Available')}</th>{!readOnly ? <th scope="col">{t('إجراء', 'Action')}</th> : null}</tr></thead>
-      <tbody>{(statement.credits || []).map((c) => <tr key={`${c.kind}-${c.id}`}><td>{c.reference}</td><td>{pickText(CREDIT_KINDS, c.kind, ar)}</td><td>{c.date}</td>
+      <tbody>{(statement.credits || []).map((c) => <tr key={`${c.kind}-${c.id}`}><td>{c.reference}</td><td>{creditTypeWords(c, ar)}</td><td>{c.date}</td>
         <td>{formatSar(c.amount, lang)}</td><td>{formatSar(c.available, lang)}</td>
-        {!readOnly ? <td>{positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} onRecheck={onRecheck}
+        {!readOnly ? <td>{isUsableCreditSource(c) && positiveMoney(c.available) ? <CreditRefundForm credit={c} lang={lang} canWrite={canWrite} guard={guard} setMessage={setMessage} onDone={onRefundDone} onRecheck={onRecheck}
           onRetryPending={(on) => onRefundLock(`retry-${c.kind}-${c.id}`, on)}
           onUncertain={(on) => onRefundLock(`uncertain-${c.kind}-${c.id}`, on)} /> : '—'}</td> : null}</tr>)}</tbody></table>
     <dl>
@@ -86,6 +86,7 @@ function Statement({ statement, lang, readOnly, canWrite, guard, setMessage, onR
       <dt>{t('إشعارات الدائن', 'Credited')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.credited, lang)}</dd>
       <dt>{t('مستحق', 'Outstanding')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.outstanding, lang)}</dd>
       <dt>{t('رصيد دائن غير مخصص', 'Unallocated credit')}</dt><dd className="aw2-amount">{formatSar(statement.totals?.unallocated, lang)}</dd>
+      <dt>{t('مبالغ بنكية غير قابلة للرد أو التخصيص', 'Bank amounts that cannot be refunded or allocated')}</dt><dd className="aw2-amount" data-total="unclassified">{formatSar(statement.totals?.unclassified, lang)}</dd>
     </dl>
     <button type="button" className="btn-light" data-action="download-statement" disabled={downloading} onClick={onDownload}>{t('تنزيل Excel', 'Download Excel')}</button>
   </div>;

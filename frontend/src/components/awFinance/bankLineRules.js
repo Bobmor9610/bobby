@@ -14,6 +14,18 @@ export const DIRECTIONS = { in: ['وارد', 'In'], out: ['صادر', 'Out'] };
 export const FORCED_DIRECTION = { customer_receipt: 'in', contractor_remittance: 'in', contractor_payout: 'out', customer_refund: 'out' };
 export const needsContractor = (purpose) => purpose === 'contractor_remittance' || purpose === 'contractor_payout';
 export const takesCustomer = (purpose) => purpose === 'customer_receipt' || purpose === 'customer_refund';
+// Statement credits (fin_read_customer_statement). Only credit notes and customer-receipt bank lines are usable customer sources: they
+// alone can be refunded or allocated. Any other line is listed with its purpose and no action; «غير مصنّفة» is only for a missing or
+// unknown purpose. totals.unallocated and totals.unclassified are SQL sums and are never recomputed here.
+export const UNCLASSIFIED = ['غير مصنّفة', 'Unclassified'];
+export const CREDIT_KINDS = { bank_transaction: ['حوالة بنكية', 'Bank transfer'], credit_note: ['إشعار دائن', 'Credit note'] };
+export const isUsableCreditSource = (credit) => credit?.kind === 'credit_note' || (credit?.kind === 'bank_transaction' && credit?.purpose === 'customer_receipt');
+export const creditTypeWords = (credit, ar) => {
+  const i = ar ? 0 : 1;
+  if (credit?.kind === 'credit_note') return CREDIT_KINDS.credit_note[i];
+  const known = credit?.purpose && credit.purpose !== 'unknown' && PURPOSES[credit.purpose];
+  return `${(CREDIT_KINDS[credit?.kind] || [credit?.kind || '—', credit?.kind || '—'])[i]} · ${(known || UNCLASSIFIED)[i]}`;
+};
 export const MAX_AMOUNT = '10000000.00';
 export const MAX_PROOF_BYTES = 10 * 1024 * 1024;
 export const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];

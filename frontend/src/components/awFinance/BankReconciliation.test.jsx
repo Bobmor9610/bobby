@@ -477,3 +477,22 @@ test('record line: an edit after an uncertain failure refreshes the open lines a
   expect(finance.bankCreate.mock.calls[1][1]).not.toBe(finance.bankCreate.mock.calls[0][1]);
   expect(q('[data-hint="record-uncertain"]')).toBeNull();
 });
+
+// ---- Task 39d: allocation sources are credit notes and customer receipts only ----
+
+test('allocation extra sources: a contractor remittance or an unclassified bank credit is not offered; a customer receipt and a credit note are', async () => {
+  finance.statement.mockResolvedValue({ credits: [
+    { kind: 'credit_note', id: 40, reference: 'CN-40', date: '2026-12-01', amount: '100.00', available: '100.00', purpose: 'credit_note' },
+    { kind: 'bank_transaction', id: 41, reference: 'CR-41', date: '2026-12-02', amount: '100.00', available: '100.00', purpose: 'customer_receipt' },
+    { kind: 'bank_transaction', id: 42, reference: 'RMT-42', date: '2026-12-02', amount: '100.00', available: '100.00', purpose: 'contractor_remittance' },
+    { kind: 'bank_transaction', id: 43, reference: 'NOP-43', date: '2026-12-02', amount: '100.00', available: '100.00' }], invoices: [], totals: {} });
+  await render();
+  await click('button[data-bank="3"]');
+  const text = q('fieldset').textContent;
+  expect(text).toContain('CN-40');
+  expect(text).toContain('CR-41');
+  expect(text).toContain('تحويل من عميل');
+  expect(text).not.toContain('RMT-42');
+  expect(text).not.toContain('NOP-43');
+  expect(q('fieldset').querySelectorAll('input[type="checkbox"]').length).toBe(2);
+});

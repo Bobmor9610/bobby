@@ -4,13 +4,12 @@ import finance from '../../repositories/financeRepository';
 import { findExactSubsets, formatSar, fromHalalas, isMoneyText, sumMoneyText, toHalalas } from '../../utils/awMoneyText';
 import { awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
-import { word } from './bankLineRules';
+import { creditTypeWords, isUsableCreditSource } from './bankLineRules';
 import { positiveMoney } from '../../utils/awMoneyText';
 import CreditRefundForm from './CreditRefundForm';
 
 const MAX_SOURCES = 10;
 const MAX_INVOICES = 20;
-const CREDIT_KINDS = { bank_transaction: ['حوالة بنكية', 'Bank transfer'], credit_note: ['إشعار دائن', 'Credit note'] };
 
 // One command per user intent. A retry-kind failure keeps the frozen {key, body} and sets this command's own lock (ctx.setLock(owner)),
 // so the panel that owns the frozen pair cannot be closed or replaced. Only this command's own input change (touch) or success clears it.
@@ -92,7 +91,7 @@ export function AllocationPanel({ line, ctx }) {
     }).catch((e) => { if (live) setLoadError(awV2Message(e, lang)); });
     Promise.resolve().then(() => finance.statement(accountId, null)).then((d) => {
       if (!live) return;
-      const items = (d?.credits || []).filter((c) => positiveMoney(c.available) && c.date <= line.valueDate
+      const items = (d?.credits || []).filter((c) => isUsableCreditSource(c) && positiveMoney(c.available) && c.date <= line.valueDate
         && !(c.kind === 'bank_transaction' && c.id === line.id));
       setCredits(items); setCreditsError('');
       setUseCredits((old) => old.filter((key) => items.some((c) => creditKey(c) === key)));
@@ -152,7 +151,7 @@ export function AllocationPanel({ line, ctx }) {
     {creditsError ? <p className="aw2-hint" role="status">{creditsError}</p> : null}
     {credits.length ? <fieldset><legend>{t('أرصدة دائنة سابقة للحساب نفسه بتاريخ قيمة حتى تاريخ هذه الحركة (مصدر إضافي)', 'Earlier credits of this account, value date up to this line (extra source)')}</legend>
       {credits.map((c) => <label key={creditKey(c)}><input type="checkbox" checked={useCredits.includes(creditKey(c))} disabled={readOnly || !canWrite || cmd.busy} onChange={() => toggleCredit(creditKey(c))} />
-        {c.reference} · {word(CREDIT_KINDS, c.kind, ar)} · {c.date} · {t('متاح', 'available')} {formatSar(c.available, lang)}</label>)}</fieldset> : null}
+        {c.reference} · {creditTypeWords(c, ar)} · {c.date} · {t('متاح', 'available')} {formatSar(c.available, lang)}</label>)}</fieldset> : null}
     <p data-total>{t('مجموع المختار', 'Selected total')}: <span className="aw2-amount">{formatSar(total, lang)}</span></p>
     {plan.unused.length ? <p className="aw2-hint" data-hint="credit-unused">{t('الرصيد المختار غير مستخدم لأن الحركة المفتوحة تكفي.', 'The chosen credit is not used: the opened line covers the selection.')}</p> : null}
     {problems.length ? <ul className="aw2-hint" data-hint="allocation-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}

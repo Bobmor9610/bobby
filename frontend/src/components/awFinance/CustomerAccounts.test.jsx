@@ -19,9 +19,9 @@ const render = async (props) => act(async () => { root.render(<CustomerAccounts 
 const account = { id: 3, kind: 'company', legalName: 'شركة أ', vatNumber: '300000000000003', status: 'active', version: 1, vatStatus: 'registered',
   invoiceChannel: 'email', address: { city: 'جدة', line: 'شارع' }, paymentTermsDays: 30, branches: [{ id: 8, name: 'فرع الرياض' }] };
 const statement = { invoices: [{ id: 1, kind: 'invoice', number: 'EXT-1', issueDate: '2026-12-09', grossAmount: '500.00', due: '0.00', requestNumber: 'AWR-2026-000001' }],
-  credits: [{ kind: 'bank_transaction', id: 2, reference: 'CO-T1', date: '2026-12-08', amount: '315.00', available: '200.00' },
-    { kind: 'credit_note', id: 9, reference: 'CN-9', date: '2026-12-08', amount: '10.00', available: '0.00' }],
-  totals: { invoiced: '500.00', credited: '0.00', outstanding: '0.00', unallocated: '200.00' } };
+  credits: [{ kind: 'bank_transaction', id: 2, reference: 'CO-T1', date: '2026-12-08', amount: '315.00', available: '200.00', purpose: 'customer_receipt' },
+    { kind: 'credit_note', id: 9, reference: 'CN-9', date: '2026-12-08', amount: '10.00', available: '0.00', purpose: 'credit_note' }],
+  totals: { invoiced: '500.00', credited: '0.00', outstanding: '0.00', unallocated: '200.00', unclassified: '0.00' } };
 
 beforeEach(() => {
   mockKey = 0;
@@ -419,4 +419,32 @@ test('credit refund: the lock stays through the uncertain re-read after an edit 
   await click('button[data-action="credit-refund-confirm"]');
   expect(finance.creditRefund).toHaveBeenCalledTimes(2);
   expect(container.querySelector('#customer-branch-tab-8').disabled).toBe(false);
+});
+
+// ---- Task 39d: statement credit purpose ----
+
+test('refund is offered only for credit notes and customer receipts; other lines are labelled by their purpose, never «غير مصنّفة» for a known one', async () => {
+  finance.statement.mockResolvedValue({ ...statement, account, credits: [
+    { ...statement.credits[0] },
+    { kind: 'credit_note', id: 11, reference: 'CN-11', date: '2026-12-08', amount: '60.00', available: '60.00', purpose: 'credit_note' },
+    { kind: 'bank_transaction', id: 12, reference: 'RMT-12', date: '2026-12-08', amount: '70.00', available: '70.00', purpose: 'contractor_remittance' },
+    { kind: 'bank_transaction', id: 13, reference: 'NOP-13', date: '2026-12-08', amount: '80.00', available: '80.00' },
+    { kind: 'bank_transaction', id: 14, reference: 'UNK-14', date: '2026-12-08', amount: '90.00', available: '90.00', purpose: 'unknown' }],
+  totals: { ...statement.totals, unallocated: '260.00', unclassified: '240.00' } });
+  await render();
+  await click('button[data-account="3"]');
+  const refunds = Array.from(container.querySelectorAll('button[data-action="credit-refund"]')).map((b) => b.getAttribute('data-credit'));
+  expect(refunds).toEqual(['bank_transaction-2', 'credit_note-11']);
+  const row = (ref) => Array.from(container.querySelectorAll('tbody tr')).find((tr) => tr.textContent.includes(ref)).textContent;
+  expect(row('RMT-12')).toContain('توريد من مقاول');
+  expect(row('RMT-12')).not.toContain('غير مصنّفة');
+  expect(row('NOP-13')).toContain('غير مصنّفة');
+  expect(row('UNK-14')).toContain('غير مصنّفة');
+  expect(row('CO-T1')).toContain('تحويل من عميل');
+  expect(row('CN-11')).toContain('إشعار دائن');
+  const totals = container.querySelector('dl').textContent;
+  expect(totals).toContain('رصيد دائن غير مخصص');
+  expect(totals).toContain('260.00 ر.س');
+  expect(totals).toContain('مبالغ بنكية غير قابلة للرد أو التخصيص');
+  expect(totals).toContain('240.00 ر.س');
 });
