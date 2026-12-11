@@ -23,7 +23,7 @@ export default function SettlementReady({ ctx }) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const contractorId = contractor?.id ?? null;
-  const fetchReceivables = useCallback(() => finance.receivables({ contractorId, open: '1' }), [contractorId]);
+  const fetchReceivables = useCallback((cursor) => finance.receivables({ contractorId, open: '1', ...(cursor ? { cursor } : {}) }), [contractorId]);
   const receivables = usePagedList(contractorId ? fetchReceivables : null, lang, tick);
   const open = receivables.items.filter((r) => positiveMoney(r.remaining));
 
@@ -150,6 +150,8 @@ export default function SettlementReady({ ctx }) {
           {err(`offset-${r.id}`)}
         </div>)}</fieldset>
         : (receivables.loaded ? <p className="aw2-hint" data-hint="no-receivables">{t('لا توجد ذمم مفتوحة على هذا المقاول.', 'This contractor has no open receivables.')}</p> : null)}
+      {receivables.cursor ? <button type="button" className="btn-light" data-action="more-ready-receivables" disabled={receivables.loading} onClick={receivables.more}>
+        {t('تحميل المزيد من الذمم', 'Load more receivables')}</button> : null}
       {err('offsets')}
       <dl className="finance-totals">
         <dt>{t('مجموع المستحقات المختارة', 'Selected payables')}</dt><dd className="aw2-amount" data-items-total>{formatSar(itemsTotal, lang)}</dd>

@@ -75,6 +75,7 @@ export function usePagedList(fetchPage, lang, tick) {
       if (n !== seq.current) { if (strict) throw new Error('AW_READ_SUPERSEDED'); return; }
       done();
       setState((old) => ({ items: cursor ? [...old.items, ...(d?.items || [])] : (d?.items || []), cursor: d?.nextCursor || null, error: '', loaded: true, loading: false }));
+      return d;
     }, (e) => {
       if (n === seq.current) { done(); setState((old) => ({ ...old, error: awV2Message(e, lang), loaded: true, loading: false })); }
       if (strict) throw e;
@@ -86,7 +87,9 @@ export function usePagedList(fetchPage, lang, tick) {
     return () => { seq.current += 1; };
   }, [load, fetchPage, tick]);
   const more = () => { if (!reloading.current && state.cursor) load(state.cursor); };
-  return { ...state, more, reload: () => load(null, true) };
+  // reload and nextPage resolve with the page just read ({ items, nextCursor }) and reject on failure or supersession, so a caller can
+  // walk the pages to confirm a row (see SettlementReceivables) instead of trusting page 1 alone.
+  return { ...state, more, reload: () => load(null, true), nextPage: (cursor) => load(cursor, true) };
 }
 
 // One command per user intent, with its own lock owner. A retry-kind failure keeps the frozen {key, body} and holds the lock, so the
