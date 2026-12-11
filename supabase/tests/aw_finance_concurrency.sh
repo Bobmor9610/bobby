@@ -173,6 +173,17 @@ accountants="$(q -c "select count(*) from public.users u where u.status = 'activ
 [ "$(q -c "select public.fin_claim_accountant_alerts(200)->>'claimed'")" = "0" ] || fail alert_claims "a third sweep claimed more"
 echo "race alert_claims: ok"
 
+# 7. Two company-profile saves at once: the advisory lock (not LOCK TABLE) serialises them; both succeed, versions 1 and 2.
+own="$(q -c "insert into public.users (name, email, password_hash, role, status) values ('[CONC] own', 'conc.own.' || extract(epoch from clock_timestamp())::bigint || '@local.test', 'x', 'admin', 'active') returning id;" | head -1)"
+q -c "update public.system_authority_grants set revoked_at = now(), revocation_reason = 'local race isolation only' where revoked_at is null; insert into public.system_authority_grants (user_id, authority, grant_reason) values ($own, 'system_owner', 'local race');" > /dev/null
+sp="'{\"legalNameAr\": \"شركة الاختبار\", \"legalNameEn\": \"Race Company\", \"vatNumber\": \"313011062100003\", \"crNumber\": \"7050108765\", \"addressLine\": \"شارع\", \"city\": \"الرياض\"}'"
+race supplier_profile \
+  "select public.fin_save_supplier_profile($sp, gen_random_uuid(), repeat('1', 64), $own);" \
+  "select public.fin_save_supplier_profile($sp, gen_random_uuid(), repeat('2', 64), $own);"
+grep -q '^{' "$tmp/supplier_profile.b" && ! grep -q 'ERROR' "$tmp/supplier_profile.b" || fail supplier_profile "second save failed"
+[ "$(q -c "select string_agg(version::text, ',' order by version) from public.finance_supplier_profiles")" = "1,2" ] || fail supplier_profile "versions are not 1,2"
+echo "race supplier_profile: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3

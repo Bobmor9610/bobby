@@ -65,6 +65,21 @@ returns bigint language sql as $f$
 $f$;
 grant select, insert on fx to service_role;
 grant select, update on pool to service_role;
+-- Read-only note, before the test grant below: does this database give service_role SELECT on the identity tables?
+-- No migration grants it; hosted Supabase is expected to (runbook pre-check). A missing grant is reported, not failed.
+do $$
+declare t text; missing text := '';
+begin
+  foreach t in array array['users', 'user_workspace_roles', 'technicians'] loop
+    if not has_table_privilege('service_role', ('public.' || t)::regclass, 'SELECT') then missing := missing || ' ' || t; end if;
+  end loop;
+  if missing <> '' then
+    raise notice 'privileges identity tables: WARNING service_role lacks SELECT on%; granted below for this rolled-back run only; check the target environment (runbook pre-check)', missing;
+  else
+    raise notice 'privileges identity tables: ok (service_role has SELECT)';
+  end if;
+end;
+$$;
 -- Hosted Supabase gives service_role SELECT on the identity tables (every accounting command reads them through
 -- aw_require_actor before anything else, and Staging reached the finance_bank_transactions lock, so they are readable
 -- there). Some local stacks lack that default; grant it here, inside the rolled-back transaction, so the run matches
@@ -122,6 +137,20 @@ begin
   loop
     if not has_table_privilege('service_role', ('public.' || r.rel)::regclass, 'UPDATE') then missing := missing || ' update:' || r.rel; end if;
   end loop;
+  -- LOCK TABLE checks table-level privilege only (a column grant does not count). ACCESS SHARE needs SELECT (or
+  -- stronger), ROW EXCLUSIVE needs INSERT (or stronger), every other mode needs UPDATE, DELETE, TRUNCATE or MAINTAIN.
+  for r in
+    select p.proname, m[1] as rel, coalesce(nullif(btrim(m[2]), ''), 'access exclusive') as mode from pg_proc p
+      cross join lateral regexp_matches(lower(p.prosrc),
+        'lock\s+(?:table\s+)?(?:only\s+)?public\.([a-z_0-9]+)(?:\s+in\s+([a-z ]+?)\s+mode)?', 'g') m
+     where p.pronamespace = 'public'::regnamespace and p.proname ~ '^(aw|fin|guard_aw)_'
+  loop
+    if not (has_table_privilege('service_role', ('public.' || r.rel)::regclass, 'UPDATE, DELETE, TRUNCATE, MAINTAIN')
+        or (r.mode = 'row exclusive' and has_table_privilege('service_role', ('public.' || r.rel)::regclass, 'INSERT'))
+        or (r.mode = 'access share' and has_table_privilege('service_role', ('public.' || r.rel)::regclass, 'SELECT, INSERT'))) then
+      missing := missing || ' locktable:' || r.proname || '>' || r.rel || '(' || r.mode || ')';
+    end if;
+  end loop;
   -- Every callable accounting function (trigger functions are not executed through EXECUTE privilege).
   for r in select p.oid::regprocedure as sig from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.proname ~ '^(aw|fin)_' and p.prorettype <> 'trigger'::regtype loop
@@ -150,6 +179,21 @@ begin
   res := public.fin_save_customer_branch(company, branch, 'Branch Riyadh 2', '{"city":"Riyadh"}', 'active', gen_random_uuid(), pg_temp.fp('br2'), pg_temp.fx('acc'));
   insert into fx values ('company', company), ('branch', branch);
   raise notice 'privileges parties: ok';
+end;
+$$;
+
+-- Company profile (owner): saved twice as service_role; versions advance under the advisory lock (no LOCK TABLE).
+do $$
+declare res jsonb; v1 int; payload jsonb := jsonb_build_object(
+  'legalNameAr', 'شركة التركيب المحترف السريع', 'legalNameEn', 'Altarkib Almuharif Alsarie Company',
+  'vatNumber', '313011062100003', 'crNumber', '7050108765', 'addressLine', 'حي الغدير، اللؤلؤ', 'city', 'سيهات/القطيف');
+begin
+  res := public.fin_save_supplier_profile(payload, gen_random_uuid(), pg_temp.fp('sp1'), pg_temp.fx('own'));
+  v1 := (res->>'version')::int;
+  res := public.fin_save_supplier_profile(payload || '{"postalCode":"32451"}', gen_random_uuid(), pg_temp.fp('sp2'), pg_temp.fx('own'));
+  if (res->>'version')::int <> v1 + 1 then raise exception 'supplier profile versions % -> %', v1, res; end if;
+  if (public.fin_read_supplier_profile()->>'version')::int <> v1 + 1 then raise exception 'supplier profile read %', public.fin_read_supplier_profile(); end if;
+  raise notice 'privileges supplier profile: ok';
 end;
 $$;
 

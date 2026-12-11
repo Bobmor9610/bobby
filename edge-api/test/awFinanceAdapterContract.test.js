@@ -4,7 +4,7 @@ import test from "node:test";
 import { AW_V2_RPC, FINANCE_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
 
 const dir = new URL("../../supabase/migrations/", import.meta.url);
-const names = (await readdir(dir)).filter((n) => /^20261209\d{6}_(aw|fin)_/.test(n)).sort();
+const names = (await readdir(dir)).filter((n) => /^202612(09|12)\d{6}_(aw|fin)_/.test(n)).sort();
 const sql = (await Promise.all(names.map((n) => readFile(new URL(n, dir), "utf8")))).join("\n");
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 

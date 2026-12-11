@@ -169,7 +169,7 @@ test("the race runner works in a throwaway database and proves the local databas
   assert.match(script, /drop database if exists \$scratch with \(force\)/);
   assert.match(script, /LOCAL DATABASE CHANGED/);
   assert.match(script, /refusing non-local RentIT database container/);
-  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation", "alert_claims"]) {
+  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation", "alert_claims", "supplier_profile"]) {
     assert.ok(script.includes(`echo "race ${race}: ok"`), race);
   }
   assert.doesNotMatch(script, /20261119120000_/);
@@ -219,7 +219,9 @@ test("row-lock grants: column-level UPDATE (id) for service_role on the two appe
     "grant update (id) on public.finance_bank_transactions to service_role;",
     "grant update (id) on public.aw_external_invoices to service_role;",
   ]);
-  assert.doesNotMatch(sql, /^\s*(revoke|alter|drop|create)\b/im);
+  assert.doesNotMatch(sql, /^\s*(revoke|alter|drop)\b/im);
+  assert.deepEqual([...sql.matchAll(/^create or replace function public\.([a-z_]+)\(/gm)].map((m) => m[1]), ["fin_save_supplier_profile"]);
+  assert.doesNotMatch(sql, /^\s*lock\s+table/im);
   assert.match(sql, /finance_bank_transactions_append_only/);
   assert.match(sql, /aw_external_invoices_append_only/);
   assert.match(sql, /session_replication_role/);
@@ -241,4 +243,18 @@ test("the cut-over runbook dry-run list names all sixteen accounting migrations"
   const step = runbook.slice(runbook.indexOf("supabase db push --dry-run"), runbook.indexOf("Then apply them"));
   const listed = [...step.matchAll(/`(\d{14}_[a-z0-9_]+\.sql)`/g)].map((m) => m[1]);
   assert.deepEqual(listed, onDisk);
+});
+
+test("fin_save_supplier_profile redefinition differs from the applied one only in its lock", async () => {
+  const body = (text) => text.slice(text.indexOf("create or replace function public.fin_save_supplier_profile("),
+    text.indexOf("$$;\n", text.indexOf("create or replace function public.fin_save_supplier_profile(")) + 4);
+  const original = body(await migration("20261209093500_fin_party_commands.sql"));
+  const redefined = body(await migration("20261212090000_fin_service_role_lock_grants.sql"));
+  assert.match(original, /lock table public\.finance_supplier_profiles in share row exclusive mode;/);
+  assert.match(redefined, /perform pg_advisory_xact_lock\(hashtextextended\('fin_save_supplier_profile', 0\)\);/);
+  const strip = (text) => text.split("\n").filter((line) => !/lock table|pg_advisory_xact_lock|^\s*-- Serialises/.test(line)).join("\n");
+  assert.equal(strip(redefined), strip(original));
+  const sql = await migration("20261212090000_fin_service_role_lock_grants.sql");
+  assert.ok(sql.includes("'fin_save_supplier_profile'"), "redefinition re-applies the service_role-only grant");
+  assert.doesNotMatch(sql, /^\s*grant [^;]*finance_supplier_profiles/im);
 });
