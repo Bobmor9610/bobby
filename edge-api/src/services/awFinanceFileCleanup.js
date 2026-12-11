@@ -7,8 +7,12 @@
 // - only objects whose R2 upload time is more than 24 h old;
 // - SQL (fin_read_known_file_keys) is asked about every candidate; a key with a row is never deleted, and any error
 //   or unexpected answer from that read deletes nothing in the run;
+// - a non-finite clock or upload time counts as young (kept);
+// - ratio brake: when more than 20% of the old, pattern-matching keys checked in the run are unknown to SQL and
+//   there are more than 10 of them, nothing is deleted (a mass deletion looks like a fault, not like orphans);
 // - each object is read again with head right before its delete; if it is gone or its etag or upload time changed,
-//   it is skipped; at most 200 deletes per run, and the first R2 error ends the run.
+//   it is skipped; at most 400 head calls and 200 deletes per run, and the first R2 error ends the run.
+// The caller (awFinanceAlerts.js) also requires FINANCE_FILE_CLEANUP_ENABLED === "true".
 // Database rows are never touched. Logs hold counts only (no keys: they contain user ids).
 // Accepted race (PR6-11): a retry of the same upload (same user, idempotency key and bytes) more than 24 h after a
 // failed attach rewrites the same key; if that happens between the head and the delete, the retried file is lost.
@@ -16,7 +20,10 @@
 export const FINANCE_FILE_KEY_PATTERN = /^finance\/(company_approval|bank_proof|refund_proof|offset_proof)\/[0-9]+\/[0-9a-f-]{36}\/[0-9a-f]{64}\.(jpg|png|webp|pdf)$/;
 export const FINANCE_FILE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 export const FINANCE_FILE_DELETE_LIMIT = 200;
+export const FINANCE_FILE_HEAD_LIMIT = 400;
 export const FINANCE_FILE_LIST_PAGES = 10;
+export const FINANCE_FILE_BRAKE_RATIO = 0.2; // unknown / checked; strictly more than this stops the run
+export const FINANCE_FILE_BRAKE_MIN_ORPHANS = 10; // the brake needs strictly more unknown keys than this
 const LIST_LIMIT = 1000; // one R2 list page; also the fin_read_known_file_keys maximum
 
 const uploadedMs = (object) => {
@@ -45,7 +52,7 @@ async function knownKeys(finance, keys) {
 }
 
 export async function cleanupOrphanFinanceFiles({ bucket, finance, now = Date.now(), logger = console } = {}) {
-  const result = { status: "done", listed: 0, candidates: 0, known: 0, deleted: 0, skipped: 0, truncated: false, capped: false };
+  const result = { status: "done", listed: 0, candidates: 0, known: 0, deleted: 0, skipped: 0, truncated: false, capped: false, brake: false };
   const r2 = usableBucket(bucket);
   if (!r2) return { ...result, status: "no_bucket" };
   const orphans = [];
@@ -62,7 +69,9 @@ export async function cleanupOrphanFinanceFiles({ bucket, finance, now = Date.no
       for (const object of objects) {
         const key = typeof object?.key === "string" ? object.key : "";
         const uploaded = uploadedMs(object);
-        if (!FINANCE_FILE_KEY_PATTERN.test(key) || uploaded === null || now - uploaded <= FINANCE_FILE_MIN_AGE_MS) continue;
+        // Fail closed on time: a non-number clock (no coercion) or upload time makes the object young.
+        const age = typeof now === "number" && uploaded !== null ? now - uploaded : Number.NaN;
+        if (!FINANCE_FILE_KEY_PATTERN.test(key) || !Number.isFinite(age) || age <= FINANCE_FILE_MIN_AGE_MS) continue;
         if (typeof object.etag !== "string" || !object.etag) continue;
         candidates.push({ key, etag: object.etag, uploaded });
       }
@@ -80,9 +89,17 @@ export async function cleanupOrphanFinanceFiles({ bucket, finance, now = Date.no
       if (!result.truncated || !cursor) break;
     }
 
-    // Phase 2: re-check and delete, at most FINANCE_FILE_DELETE_LIMIT objects.
+    // Ratio brake, before any head or delete.
+    if (orphans.length > FINANCE_FILE_BRAKE_MIN_ORPHANS && orphans.length > FINANCE_FILE_BRAKE_RATIO * result.candidates) {
+      result.status = "brake";
+      result.brake = true;
+      logger.info("AW finance file cleanup", result);
+      return result;
+    }
+
+    // Phase 2: re-check and delete, at most FINANCE_FILE_HEAD_LIMIT head calls and FINANCE_FILE_DELETE_LIMIT deletes.
     let next = 0;
-    for (; next < orphans.length && result.deleted < FINANCE_FILE_DELETE_LIMIT; next += 1) {
+    for (; next < orphans.length && next < FINANCE_FILE_HEAD_LIMIT && result.deleted < FINANCE_FILE_DELETE_LIMIT; next += 1) {
       const orphan = orphans[next];
       stage = "head";
       const current = await r2.head(orphan.key);

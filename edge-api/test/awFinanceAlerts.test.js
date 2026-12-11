@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   AW_FINANCE_ALERT_LIMIT,
   isAwFinanceAlertsEnabled,
+  isFinanceFileCleanupEnabled,
   isInvariantWindow,
   runAwFinanceAlerts,
   scheduleAwFinanceAlerts,
@@ -143,7 +144,7 @@ for (const code of ["55P03", "40P01"]) {
     const { calls, getDatabase } = fakeFinance({ claim: async () => { throw sqlError(code, "Supabase rpc/fin_claim_accountant_alerts read failed: detail with secret-ish text"); } });
     const logger = recordingLogger();
     const result = await runAwFinanceAlerts({}, { getDatabase, scheduledTime: NIGHT, logger });
-    assert.deepEqual(result, { claimed: 0, notified: 0, skipped: code, invariants: "ok", files: "no_bucket" });
+    assert.deepEqual(result, { claimed: 0, notified: 0, skipped: code, invariants: "ok", files: "disabled" });
     // The invariants still run in the 03:02 window.
     assert.deepEqual(calls.map(([name]) => name), ["claim", "invariants"]);
     assert.deepEqual(logger.lines, [["warn", "AW finance alert claim skipped", { code }]]);
@@ -197,7 +198,9 @@ test("the scheduler passes the event time, so the 03:02 firing reads the invaria
   assert.deepEqual(calls.map(([name]) => name), ["claim", "invariants"]);
 });
 
-// Orphan finance-file cleanup (Task 39c): only in the 03:02 Riyadh firing, after the invariants.
+// Orphan finance-file cleanup (Task 39c): only in the 03:02 Riyadh firing, after the invariants, and only with its
+// own FINANCE_FILE_CLEANUP_ENABLED switch on as well.
+const CLEANUP = { FINANCE_FILE_CLEANUP_ENABLED: "true" };
 const ORPHAN = `finance/bank_proof/12/00000000-0000-4000-8000-000000000001/${"a".repeat(64)}.pdf`;
 function orphanBucket({ fail = false } = {}) {
   const calls = [];
@@ -214,7 +217,7 @@ function orphanBucket({ fail = false } = {}) {
 test("the 03:02 run cleans orphan finance files after the invariants; other runs never touch R2", async () => {
   const noon = orphanBucket();
   const daytime = fakeFinance();
-  const day = await runAwFinanceAlerts({ FILES_BUCKET: noon.bucket }, { getDatabase: daytime.getDatabase, scheduledTime: NOON, logger: recordingLogger() });
+  const day = await runAwFinanceAlerts({ FILES_BUCKET: noon.bucket, ...CLEANUP }, { getDatabase: daytime.getDatabase, scheduledTime: NOON, logger: recordingLogger() });
   assert.deepEqual(noon.calls, []);
   assert.equal(day.files, "not_due");
   assert.deepEqual(daytime.calls.map(([name]) => name), ["claim"]);
@@ -222,30 +225,45 @@ test("the 03:02 run cleans orphan finance files after the invariants; other runs
   const night = orphanBucket();
   const { calls, getDatabase } = fakeFinance();
   const logger = recordingLogger();
-  const result = await runAwFinanceAlerts({ FILES_BUCKET: night.bucket }, { getDatabase, scheduledTime: NIGHT, logger });
+  const result = await runAwFinanceAlerts({ FILES_BUCKET: night.bucket, ...CLEANUP }, { getDatabase, scheduledTime: NIGHT, logger });
   assert.deepEqual(calls, [["claim", { limit: 50 }], ["invariants", {}], ["knownFileKeys", { keys: [ORPHAN] }]]);
   assert.deepEqual(night.calls.map(([op]) => op), ["list", "head", "delete"]);
   assert.equal(result.files, "done");
-  assert.deepEqual(logger.lines, [["info", "AW finance file cleanup", { status: "done", listed: 1, candidates: 1, known: 0, deleted: 1, skipped: 0, truncated: false, capped: false }]]);
+  assert.deepEqual(logger.lines, [["info", "AW finance file cleanup", { status: "done", listed: 1, candidates: 1, known: 0, deleted: 1, skipped: 0, truncated: false, capped: false, brake: false }]]);
 });
 
 test("a known-keys error or an R2 error in the cleanup is logged, deletes nothing and never rejects", async () => {
   const sqlFails = orphanBucket();
   const failing = fakeFinance({ knownFileKeys: async () => { throw sqlError("57014", "Supabase rpc/fin_read_known_file_keys read failed: finance/bank_proof/12"); } });
-  const one = await runAwFinanceAlerts({ FILES_BUCKET: sqlFails.bucket }, { getDatabase: failing.getDatabase, scheduledTime: NIGHT, logger: recordingLogger() });
+  const one = await runAwFinanceAlerts({ FILES_BUCKET: sqlFails.bucket, ...CLEANUP }, { getDatabase: failing.getDatabase, scheduledTime: NIGHT, logger: recordingLogger() });
   assert.equal(one.files, "known_keys_error");
   assert.equal(one.invariants, "ok");
   assert.deepEqual(sqlFails.calls.map(([op]) => op), ["list"]);
 
   const r2Fails = orphanBucket({ fail: true });
-  const two = await runAwFinanceAlerts({ FILES_BUCKET: r2Fails.bucket }, { getDatabase: fakeFinance().getDatabase, scheduledTime: NIGHT, logger: recordingLogger() });
+  const two = await runAwFinanceAlerts({ FILES_BUCKET: r2Fails.bucket, ...CLEANUP }, { getDatabase: fakeFinance().getDatabase, scheduledTime: NIGHT, logger: recordingLogger() });
   assert.equal(two.files, "r2_error");
 });
 
 test("an unexpected throw inside the cleanup is caught and reported as an error", async () => {
   const { getDatabase } = fakeFinance();
   const logger = recordingLogger();
-  const result = await runAwFinanceAlerts({ get FILES_BUCKET() { throw new Error("binding access failed"); } }, { getDatabase, scheduledTime: NIGHT, logger });
+  const result = await runAwFinanceAlerts({ ...CLEANUP, get FILES_BUCKET() { throw new Error("binding access failed"); } }, { getDatabase, scheduledTime: NIGHT, logger });
   assert.equal(result.files, "error");
   assert.deepEqual(logger.lines, [["error", "AW finance file cleanup failed", { code: "", status: 0, error: "binding access failed" }]]);
+});
+
+test("without FINANCE_FILE_CLEANUP_ENABLED exactly \"true\" the 03:02 run never touches R2", async () => {
+  assert.equal(isFinanceFileCleanupEnabled(CLEANUP), true);
+  for (const value of [undefined, "", "false", "TRUE", "1", true]) {
+    const touched = [];
+    const bucket = new Proxy({}, { get: (_, key) => { touched.push(String(key)); return async () => null; } });
+    const { calls, getDatabase } = fakeFinance();
+    const env = { FILES_BUCKET: bucket, ...(value === undefined ? {} : { FINANCE_FILE_CLEANUP_ENABLED: value }) };
+    assert.equal(isFinanceFileCleanupEnabled(env), false, String(value));
+    const result = await runAwFinanceAlerts(env, { getDatabase, scheduledTime: NIGHT, logger: recordingLogger() });
+    assert.equal(result.files, "disabled", String(value));
+    assert.deepEqual(touched, [], String(value));
+    assert.deepEqual(calls.map(([name]) => name), ["claim", "invariants"]);
+  }
 });

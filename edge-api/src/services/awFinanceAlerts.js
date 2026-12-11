@@ -11,6 +11,10 @@ export const AW_FINANCE_ALERT_LIMIT = 50;
 const SKIPPED_SQLSTATES = new Set(["55P03", "40P01"]);
 const RIYADH_CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
+// The orphan finance-file cleanup deletes objects that cannot be recovered, so it has its own switch on top of the
+// three accounting flags. Off unless set to exactly "true"; it is not in wrangler.toml (the owner sets it).
+export const isFinanceFileCleanupEnabled = (env = {}) => env?.FINANCE_FILE_CLEANUP_ENABLED === "true";
+
 export function isAwFinanceAlertsEnabled(env = {}) {
   const flags = flagState(env);
   return flags.awHttp && flags.awWrites && flags.financeHttp;
@@ -58,12 +62,16 @@ export async function runAwFinanceAlerts(env, { getDatabase, scheduledTime = Dat
       logger.error("AW finance invariants read failed", describeError(error));
     }
     // Independent of the invariants result: the cleanup only removes objects that no finance_files row names.
-    try {
-      const cleanup = await cleanupOrphanFinanceFiles({ bucket: env?.FILES_BUCKET, finance, now: scheduledTime, logger });
-      result.files = cleanup.status;
-    } catch (error) {
-      result.files = "error";
-      logger.error("AW finance file cleanup failed", describeError(error));
+    if (!isFinanceFileCleanupEnabled(env)) {
+      result.files = "disabled";
+    } else {
+      try {
+        const cleanup = await cleanupOrphanFinanceFiles({ bucket: env?.FILES_BUCKET, finance, now: scheduledTime, logger });
+        result.files = cleanup.status;
+      } catch (error) {
+        result.files = "error";
+        logger.error("AW finance file cleanup failed", describeError(error));
+      }
     }
   }
   return result;

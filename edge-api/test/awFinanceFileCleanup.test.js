@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  FINANCE_FILE_BRAKE_MIN_ORPHANS,
+  FINANCE_FILE_BRAKE_RATIO,
   FINANCE_FILE_DELETE_LIMIT,
+  FINANCE_FILE_HEAD_LIMIT,
   FINANCE_FILE_KEY_PATTERN,
   FINANCE_FILE_LIST_PAGES,
   FINANCE_FILE_MIN_AGE_MS,
@@ -86,7 +89,18 @@ test("the key pattern is the finance_files.object_key check, limited to the four
   assert.equal(FINANCE_FILE_DELETE_LIMIT, 200);
   assert.equal(FINANCE_FILE_LIST_PAGES, 10);
   assert.equal(FINANCE_FILE_MIN_AGE_MS, DAY);
+  assert.equal(FINANCE_FILE_HEAD_LIMIT, 400);
+  assert.equal(FINANCE_FILE_BRAKE_RATIO, 0.2);
+  assert.equal(FINANCE_FILE_BRAKE_MIN_ORPHANS, 10);
 });
+
+// n orphans hidden among enough recorded keys that the orphan share is exactly 20% (the brake stays off).
+function orphansAmongKnown(orphanCount) {
+  const knownCount = orphanCount * 4;
+  const known = Array.from({ length: knownCount }, (_, i) => financeKey(100000 + i, { purpose: "company_approval" }));
+  const orphans = Array.from({ length: orphanCount }, (_, i) => financeKey(i + 1));
+  return { known, orphans, objects: [...known, ...orphans].map((key) => ({ key })), answer: (asked) => asked.filter((key) => key.includes("/company_approval/")) };
+}
 
 test("an orphan finance file older than 24 h is re-checked with head and deleted; a rerun is a no-op", async () => {
   const orphan = financeKey(1);
@@ -97,12 +111,12 @@ test("an orphan finance file older than 24 h is re-checked with head and deleted
   assert.deepEqual(calls, [["list", { prefix: "finance/", limit: 1000 }], ["head", orphan], ["delete", orphan]]);
   assert.deepEqual(sql, [{ keys: [orphan] }]);
   assert.equal(store.has(orphan), false);
-  assert.deepEqual(result, { status: "done", listed: 1, candidates: 1, known: 0, deleted: 1, skipped: 0, truncated: false, capped: false });
+  assert.deepEqual(result, { status: "done", listed: 1, candidates: 1, known: 0, deleted: 1, skipped: 0, truncated: false, capped: false, brake: false });
 
   const again = fakeFinance();
   const rerun = await cleanupOrphanFinanceFiles({ bucket, finance: again.finance, now: NOW, logger: recordingLogger() });
   assert.deepEqual(again.calls, []);
-  assert.deepEqual(rerun, { status: "done", listed: 0, candidates: 0, known: 0, deleted: 0, skipped: 0, truncated: false, capped: false });
+  assert.deepEqual(rerun, { status: "done", listed: 0, candidates: 0, known: 0, deleted: 0, skipped: 0, truncated: false, capped: false, brake: false });
 });
 
 test("keys that do not match the stored pattern are never sent to SQL, re-checked or deleted", async () => {
@@ -153,30 +167,114 @@ test("keys that have a finance_files row are never re-checked or deleted", async
   assert.deepEqual(headed(calls), [keys[1], keys[3]]);
   assert.deepEqual(deleted(calls), [keys[1], keys[3]]);
   assert.ok(store.has(keys[0]) && store.has(keys[2]));
-  assert.deepEqual(result, { status: "done", listed: 4, candidates: 4, known: 2, deleted: 2, skipped: 0, truncated: false, capped: false });
+  assert.deepEqual(result, { status: "done", listed: 4, candidates: 4, known: 2, deleted: 2, skipped: 0, truncated: false, capped: false, brake: false });
 });
 
 test("at most 200 objects are deleted per run; the rest wait for the next night", async () => {
-  const keys = Array.from({ length: 250 }, (_, i) => financeKey(i + 1));
-  const { bucket, calls, store } = fakeBucket(keys.map((key) => ({ key })));
-  const { finance } = fakeFinance();
+  const set = orphansAmongKnown(250);
+  const { bucket, calls, store } = fakeBucket(set.objects);
+  const { finance } = fakeFinance(set.answer);
   const result = await cleanupOrphanFinanceFiles({ bucket, finance, now: NOW, logger: recordingLogger() });
   assert.equal(deleted(calls).length, 200);
   assert.equal(headed(calls).length, 200);
-  assert.equal(store.size, 50);
+  assert.ok(deleted(calls).every((key) => set.orphans.includes(key)));
+  assert.equal(store.size, 50 + set.known.length);
+  assert.equal(result.brake, false);
   assert.equal(result.deleted, 200);
   assert.equal(result.capped, true);
 });
 
 test("skipped re-checks do not count towards the 200 cap", async () => {
-  const keys = Array.from({ length: 205 }, (_, i) => financeKey(i + 1));
-  const gone = new Set(keys.slice(0, 5));
-  const { bucket, calls } = fakeBucket(keys.map((key) => ({ key })), { head: (key) => (gone.has(key) ? null : undefined) });
-  const { finance } = fakeFinance();
+  const set = orphansAmongKnown(205);
+  const gone = new Set(set.orphans.slice(0, 5));
+  const { bucket, calls } = fakeBucket(set.objects, { head: (key) => (gone.has(key) ? null : undefined) });
+  const { finance } = fakeFinance(set.answer);
   const result = await cleanupOrphanFinanceFiles({ bucket, finance, now: NOW, logger: recordingLogger() });
   assert.equal(deleted(calls).length, 200);
   assert.equal(result.skipped, 5);
   assert.equal(result.capped, false);
+});
+
+test("at most 400 head calls are made per run, even when every re-check is skipped", async () => {
+  const set = orphansAmongKnown(450);
+  const { bucket, calls } = fakeBucket(set.objects, { head: () => null });
+  const { finance } = fakeFinance(set.answer);
+  const result = await cleanupOrphanFinanceFiles({ bucket, finance, now: NOW, logger: recordingLogger() });
+  assert.equal(headed(calls).length, 400);
+  assert.deepEqual(deleted(calls), []);
+  assert.equal(result.skipped, 400);
+  assert.equal(result.capped, true);
+});
+
+test("the ratio brake: more than 20% unknown and more than 10 unknown deletes nothing", async () => {
+  // 11 orphans among 55 checked keys is exactly 20%: no brake.
+  const atLimit = orphansAmongKnown(11);
+  const below = fakeBucket(atLimit.objects);
+  const ok = await cleanupOrphanFinanceFiles({ bucket: below.bucket, finance: fakeFinance(atLimit.answer).finance, now: NOW, logger: recordingLogger() });
+  assert.equal(ok.brake, false);
+  assert.equal(ok.deleted, 11);
+
+  // 11 orphans among 54 checked keys is just over 20%: brake, no head and no delete.
+  const over = orphansAmongKnown(11);
+  const objects = over.objects.filter((o) => o.key !== over.known[0]);
+  const braked = fakeBucket(objects);
+  const logger = recordingLogger();
+  const stop = await cleanupOrphanFinanceFiles({ bucket: braked.bucket, finance: fakeFinance(over.answer).finance, now: NOW, logger });
+  assert.deepEqual(headed(braked.calls), []);
+  assert.deepEqual(deleted(braked.calls), []);
+  assert.equal(braked.store.size, 54);
+  assert.deepEqual(stop, { status: "brake", listed: 54, candidates: 54, known: 43, deleted: 0, skipped: 0, truncated: false, capped: false, brake: true });
+  assert.deepEqual(logger.lines.at(-1), ["info", "AW finance file cleanup", stop]);
+
+  // 10 orphans out of 10 (100%) is not more than 10: no brake.
+  const ten = Array.from({ length: 10 }, (_, i) => financeKey(i + 1));
+  const small = fakeBucket(ten.map((key) => ({ key })));
+  const few = await cleanupOrphanFinanceFiles({ bucket: small.bucket, finance: fakeFinance().finance, now: NOW, logger: recordingLogger() });
+  assert.equal(few.brake, false);
+  assert.equal(few.deleted, 10);
+
+  // 11 out of 11: brake.
+  const eleven = Array.from({ length: 11 }, (_, i) => financeKey(i + 1));
+  const all = fakeBucket(eleven.map((key) => ({ key })));
+  const many = await cleanupOrphanFinanceFiles({ bucket: all.bucket, finance: fakeFinance().finance, now: NOW, logger: recordingLogger() });
+  assert.equal(many.brake, true);
+  assert.deepEqual(deleted(all.calls), []);
+});
+
+test("truncated without a cursor stops the listing and still handles the page it has", async () => {
+  const orphan = financeKey(1);
+  const { bucket, calls } = fakeBucket([{ key: orphan }]);
+  const list = bucket.list;
+  bucket.list = async (options) => ({ ...(await list(options)), truncated: true, cursor: undefined });
+  const result = await cleanupOrphanFinanceFiles({ bucket, finance: fakeFinance().finance, now: NOW, logger: recordingLogger() });
+  assert.equal(calls.filter(([op]) => op === "list").length, 1);
+  assert.equal(result.truncated, true);
+  assert.deepEqual(deleted(calls), [orphan]);
+});
+
+test("keys in the known-keys answer that were not asked about are ignored and cause no delete", async () => {
+  const old = financeKey(1);
+  const young = financeKey(2);
+  const { bucket, calls, store } = fakeBucket([{ key: old }, { key: young, uploaded: NOW - 1000 }]);
+  const { finance, calls: sql } = fakeFinance(() => [young, financeKey(3), "finance/anything"]);
+  const result = await cleanupOrphanFinanceFiles({ bucket, finance, now: NOW, logger: recordingLogger() });
+  assert.deepEqual(sql, [{ keys: [old] }]);
+  assert.equal(result.known, 0);
+  assert.deepEqual(headed(calls), [old]);
+  assert.deepEqual(deleted(calls), [old]);
+  assert.ok(store.has(young));
+});
+
+test("a non-numeric or non-finite now treats every object as young and deletes nothing", async () => {
+  for (const now of ["not a number", String(NOW), Number.NaN, Number.POSITIVE_INFINITY, null, {}]) {
+    const { bucket, calls } = fakeBucket([{ key: financeKey(1) }, { key: financeKey(2), uploaded: 0 }]);
+    const { finance, calls: sql } = fakeFinance();
+    const result = await cleanupOrphanFinanceFiles({ bucket, finance, now, logger: recordingLogger() });
+    assert.deepEqual(sql, [], String(now));
+    assert.deepEqual(headed(calls), [], String(now));
+    assert.deepEqual(deleted(calls), [], String(now));
+    assert.equal(result.candidates, 0);
+  }
 });
 
 for (const [name, known] of [
@@ -236,14 +334,15 @@ test("the listing follows the cursor, asks SQL once per page, and stops after 10
 
   const many = Array.from({ length: 25 }, (_, i) => financeKey(i + 1));
   const big = fakeBucket(many.map((key) => ({ key })), { pageSize: 2 });
-  const sqlBig = fakeFinance();
+  const sqlBig = fakeFinance((asked) => asked.filter((key) => !key.endsWith(`${sha(1)}.pdf`) && !key.endsWith(`${sha(25)}.pdf`)));
   const logger = recordingLogger();
   const capped = await cleanupOrphanFinanceFiles({ bucket: big.bucket, finance: sqlBig.finance, now: NOW, logger });
   assert.equal(big.calls.filter(([op]) => op === "list").length, 10);
   assert.equal(capped.listed, 20);
   assert.equal(capped.truncated, true);
-  assert.equal(capped.deleted, 20);
-  assert.ok(big.store.has(many[24]));
+  assert.equal(capped.known, 19);
+  assert.equal(capped.deleted, 1); // key 25 is an orphan too, but beyond the 10 pages
+  assert.ok(big.store.has(many[24]) && !big.store.has(many[0]));
   assert.deepEqual(logger.lines.at(-1)[2], capped);
 });
 

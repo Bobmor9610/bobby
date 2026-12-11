@@ -59,7 +59,7 @@ test('with any accounting flag off the alert cron makes no database or R2 call a
       mock.timers.enable({ apis: ['Date'], now: event.scheduledTime });
       const calls = fakeSupabase();
       const { bucket, touched } = recordingBucket();
-      await runScheduled(event, env(flags, { FILES_BUCKET: bucket }));
+      await runScheduled(event, env(flags, { FILES_BUCKET: bucket, FINANCE_FILE_CLEANUP_ENABLED: 'true' }));
       assert.deepEqual(calls, [], `flags=${flags}`);
       assert.deepEqual(touched, [], `flags=${flags}`);
       mock.timers.reset();
@@ -77,7 +77,7 @@ test('with all flags on, the */5 cron never calls a finance RPC or R2 from the s
     mock.timers.enable({ apis: ['Date'], now: scheduledTime });
     const calls = fakeSupabase();
     const { bucket, touched } = recordingBucket();
-    await runScheduled({ cron: '*/5 * * * *', scheduledTime }, env(7, { FILES_BUCKET: bucket }));
+    await runScheduled({ cron: '*/5 * * * *', scheduledTime }, env(7, { FILES_BUCKET: bucket, FINANCE_FILE_CLEANUP_ENABLED: 'true' }));
     assert.equal(calls.some((call) => /\/rpc\/(fin|aw)_/.test(call.path)), false);
     assert.deepEqual(touched, []);
     mock.timers.reset();
@@ -163,7 +163,7 @@ test('with all flags on, the 03:02 alert cron deletes only old orphan finance fi
     }
     return original(url, init);
   };
-  await runScheduled(night, env(7, { FILES_BUCKET: bucket }));
+  await runScheduled(night, env(7, { FILES_BUCKET: bucket, FINANCE_FILE_CLEANUP_ENABLED: 'true' }));
   assert.deepEqual(sql.map((call) => call.path.replace(/^.*\/rest\/v1\//, '')), ['rpc/fin_claim_accountant_alerts', 'rpc/fin_read_invariants', 'rpc/fin_read_known_file_keys']);
   assert.deepEqual(sql[2].body, { p_keys: [keys[0], keys[1]] });
   assert.deepEqual(calls, [['list', null], ['list', '2'], ['head', keys[1]], ['delete', keys[1]]]); // orders/ is outside the listed prefix
@@ -179,10 +179,19 @@ test('an R2 failure in the cleanup does not break the monitoring alert job on th
   t.mock.method(console, 'error', (...args) => errors.push(args));
   t.mock.method(console, 'info', () => {});
   const { bucket, calls } = pagedBucket([{ key: orphanKey(1), uploaded: 0 }], { failList: true });
-  const { waits, settled } = await runScheduled(night, env(7, { MONITORING_KV: kv, FILES_BUCKET: bucket }));
+  const { waits, settled } = await runScheduled(night, env(7, { MONITORING_KV: kv, FILES_BUCKET: bucket, FINANCE_FILE_CLEANUP_ENABLED: 'true' }));
   assert.equal(waits.length, 2);
   assert.deepEqual(settled.map((entry) => entry.status), ['fulfilled', 'fulfilled']);
   assert.ok(kvReads.length > 0, 'the monitoring alert read its state');
   assert.deepEqual(calls, [['list', null]]);
   assert.deepEqual(errors, [['AW finance file cleanup R2 error', { stage: 'list', name: 'Error' }]]);
+});
+
+test('with the three flags on but FINANCE_FILE_CLEANUP_ENABLED off, the 03:02 alert cron never touches R2', async () => {
+  mock.timers.enable({ apis: ['Date'], now: night.scheduledTime });
+  const calls = fakeSupabase();
+  const { bucket, touched } = recordingBucket();
+  await runScheduled(night, env(7, { FILES_BUCKET: bucket }));
+  assert.deepEqual(touched, []);
+  assert.deepEqual(calls.map((call) => call.path.replace(/^.*\/rest\/v1\//, '')), ['rpc/fin_claim_accountant_alerts', 'rpc/fin_read_invariants']);
 });
