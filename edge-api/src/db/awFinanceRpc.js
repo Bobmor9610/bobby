@@ -57,6 +57,7 @@ export const FINANCE_RPC = Object.freeze({
   recordInstallationOffset: spec("fin_record_installation_offset", ["receivableId", "amount", "externalReference", "evidenceFileId", ...K]),
   reconciliation: spec("fin_read_reconciliation", []),
   invariants: spec("fin_read_invariants", []),
+  claimAlerts: spec("fin_claim_accountant_alerts", ["limit"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
