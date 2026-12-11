@@ -56,3 +56,25 @@ export function shareText(totalText, part, whole) {
   const q = (2n * n + d) / (2n * d);
   return `${q / 100n}.${String(q % 100n).padStart(2, '0')}`;
 }
+
+// Next cleanup step for an open [E2E] leftover (accountant view of GET /api/accounting/aw-requests/:id). Pure, so the
+// decision is unit-tested; tests/aw-v2-e2e-helpers.js clearOpenRequest performs it and re-reads until 'done'.
+//   done | cancel_batch | remit | cancel | return_execution | execute_refunds | fail (with reason)
+export function leftoverAction(file) {
+  const status = String(file?.status || '');
+  if (AW_TERMINAL_STATUSES.includes(status)) return { action: 'done' };
+  if (AW_PRE_EXECUTION_STATUSES.includes(status)) {
+    if (file.payable?.status === 'in_batch') return { action: 'cancel_batch' };
+    if (file.receipt?.status === 'recorded' && Number(file.custodyBalance) > 0) return { action: 'remit' };
+    return { action: 'cancel' };
+  }
+  // aw_review_execution 'return' moves execution_reported back to ready_to_execute, then the cancel path applies.
+  if (status === 'execution_reported') return { action: 'return_execution' };
+  if (status === 'cancellation_pending_refund') {
+    const pending = (file.refunds || []).filter((f) => f.status !== 'executed');
+    const blocked = pending.find((f) => f.payer !== 'company' || f.status !== 'approved');
+    if (blocked) return { action: 'fail', reason: `refund ${blocked.id} is ${blocked.payer}/${blocked.status}; clear it manually on /accountant/requests.` };
+    return { action: 'execute_refunds', refunds: pending };
+  }
+  return { action: 'fail', reason: 'it reached an approved execution and is not cleared automatically. Finish it on /accountant/requests before the next run.' };
+}

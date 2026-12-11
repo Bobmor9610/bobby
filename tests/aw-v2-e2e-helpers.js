@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from './staging-test.js';
 import { STAGING_AW_ORDER_PHONES, stagingAccountCredentials } from '../scripts/seed-staging-e2e.mjs';
-import { AW_PRE_EXECUTION_STATUSES, AW_TERMINAL_STATUSES, awStatusOffReason, awV2Gate, riyadhToday } from './aw-v2-e2e-logic.js';
+import { awStatusOffReason, awV2Gate, leftoverAction, riyadhToday } from './aw-v2-e2e-logic.js';
 
 export { riyadhDatePlusDays, riyadhToday, shareText } from './aw-v2-e2e-logic.js';
 
@@ -127,38 +127,35 @@ async function cancelDraftBatchFor(page, requestId) {
   throw new Error(`[E2E] AW request ${requestId}: payable is in a draft payout batch that could not be found; cancel it on /accountant/contractors.`);
 }
 
-// Accountant session required. Brings an open [E2E] request that has not reached execution to a terminal state with
-// API commands only (never deletes): cancel its draft payout batch, match a pending contractor remittance so the
-// refund is company-paid, full-cancel, then execute every approved company refund with a unique outgoing bank line.
-// A request that reached execution, or a contractor-paid refund, cannot be cleared here: fail with a clear message.
+// Accountant session required. Brings an open [E2E] leftover to a terminal state with API commands only (never deletes),
+// one step per read (decision: leftoverAction in aw-v2-e2e-logic.js): cancel its draft payout batch, match a pending
+// contractor remittance so the refund is company-paid, return an execution_reported request to ready_to_execute,
+// full-cancel, then execute every approved company refund with a unique outgoing bank line.
+// execution_approved, or a contractor-paid refund, cannot be cleared here: fail with a clear message.
 export async function clearOpenRequest(page, requestId) {
-  for (let step = 0; step < 6; step += 1) {
+  for (let step = 0; step < 8; step += 1) {
     const file = await expectOk(await api(page, 'GET', `/accounting/aw-requests/${requestId}`));
     const where = `[E2E] AW request ${file.requestNumber || requestId} (${file.status})`;
-    if (AW_TERMINAL_STATUSES.includes(file.status)) return file;
-    if (AW_PRE_EXECUTION_STATUSES.includes(file.status)) {
-      if (file.payable?.status === 'in_batch') { await cancelDraftBatchFor(page, requestId); continue; }
-      if (file.receipt?.status === 'recorded' && Number(file.custodyBalance) > 0) {
-        const remit = await bankLine(page, { direction: 'in', amount: file.custodyBalance, bankReference: `E2E-CLR-RMT-${requestId}`,
-          purpose: 'contractor_remittance', contractorTechnicianId: file.contractorTechnicianId });
-        await expectOk(await api(page, 'POST', '/accounting/contractor-remittances', { bankTransactionId: remit, requestId: Number(requestId) }));
-        continue;
-      }
+    const next = leftoverAction(file);
+    if (next.action === 'done') return file;
+    if (next.action === 'fail') throw new Error(`${where}: ${next.reason}`);
+    if (next.action === 'cancel_batch') await cancelDraftBatchFor(page, requestId);
+    else if (next.action === 'remit') {
+      const remit = await bankLine(page, { direction: 'in', amount: file.custodyBalance, bankReference: `E2E-CLR-RMT-${requestId}`,
+        purpose: 'contractor_remittance', contractorTechnicianId: file.contractorTechnicianId });
+      await expectOk(await api(page, 'POST', '/accounting/contractor-remittances', { bankTransactionId: remit, requestId: Number(requestId) }));
+    } else if (next.action === 'return_execution') {
+      const returned = await api(page, 'POST', `/accounting/aw-requests/${requestId}/execution-review`, { expectedVersion: file.version, action: 'return', note: '[E2E] تنظيف' });
+      expect(returned.status, `${where}: execution return failed: ${show(returned)}`).toBe(200);
+    } else if (next.action === 'cancel') {
       const canceled = await api(page, 'POST', `/accounting/aw-requests/${requestId}/cancel`, { expectedVersion: file.version, reason: '[E2E] تنظيف تشغيل سابق' });
       expect(canceled.status, `${where}: full cancel failed: ${show(canceled)}`).toBe(200);
-      continue;
-    }
-    if (file.status === 'cancellation_pending_refund') {
-      const pending = (file.refunds || []).filter((f) => f.status !== 'executed');
-      const contractorPaid = pending.find((f) => f.payer !== 'company' || f.status !== 'approved');
-      if (contractorPaid) throw new Error(`${where}: refund ${contractorPaid.id} is ${contractorPaid.payer}/${contractorPaid.status}; clear it manually on /accountant/requests.`);
-      for (const refund of pending) {
+    } else if (next.action === 'execute_refunds') {
+      for (const refund of next.refunds) {
         const out = await bankLine(page, { direction: 'out', amount: refund.amount, bankReference: `E2E-CLR-RF-${requestId}`, purpose: 'customer_refund' });
         await expectOk(await api(page, 'POST', `/accounting/aw-refunds/${refund.id}/execute`, { expectedVersion: refund.version, bankTransactionId: out }));
       }
-      continue;
     }
-    throw new Error(`${where}: it reached execution and is not cleared automatically. Finish or correct it on /accountant/requests before the next run.`);
   }
   throw new Error(`[E2E] AW request ${requestId} did not reach a terminal state after cleanup.`);
 }

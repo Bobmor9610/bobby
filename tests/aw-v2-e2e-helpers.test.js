@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { AW_V2_STAGING_FLAGS, awStatusOffReason, awV2Gate, riyadhDatePlusDays, riyadhToday, shareText, stagingFlagsFromToml } from './aw-v2-e2e-logic.js';
+import { AW_V2_STAGING_FLAGS, awStatusOffReason, awV2Gate, leftoverAction, riyadhDatePlusDays, riyadhToday, shareText, stagingFlagsFromToml } from './aw-v2-e2e-logic.js';
 
 const toml = (values) => [
   '[vars]',
@@ -77,4 +77,25 @@ test('awStatusOffReason requires HTTP and writes on for both areas', () => {
   assert.match(awStatusOffReason(200, { ...on, financeHttp: false, financeWrites: false }), /financeHttp, financeWrites/);
   assert.match(awStatusOffReason(503, on), /returned 503/);
   assert.match(awStatusOffReason(200, {}), /awHttp/);
+});
+
+test('leftoverAction picks the next cleanup step for an open [E2E] request', () => {
+  for (const status of ['closed', 'canceled_before_payment', 'canceled_refunded']) assert.equal(leftoverAction({ status }).action, 'done');
+  for (const status of ['pricing_pending', 'awaiting_customer_confirmation', 'awaiting_payment', 'awaiting_company_approval', 'ready_to_execute']) {
+    assert.equal(leftoverAction({ status }).action, 'cancel');
+  }
+  assert.equal(leftoverAction({ status: 'ready_to_execute', payable: { status: 'in_batch' }, receipt: { status: 'verified' } }).action, 'cancel_batch');
+  assert.equal(leftoverAction({ status: 'ready_to_execute', receipt: { status: 'recorded' }, custodyBalance: '115.00' }).action, 'remit');
+  assert.equal(leftoverAction({ status: 'ready_to_execute', receipt: { status: 'recorded' }, custodyBalance: '0.00' }).action, 'cancel');
+  assert.equal(leftoverAction({ status: 'ready_to_execute', receipt: { status: 'verified' }, payable: { status: 'paid' } }).action, 'cancel');
+  assert.equal(leftoverAction({ status: 'execution_reported' }).action, 'return_execution');
+  const approved = leftoverAction({ status: 'execution_approved' });
+  assert.equal(approved.action, 'fail');
+  assert.match(approved.reason, /approved execution/);
+  const refunds = [{ id: 1, payer: 'company', status: 'approved', amount: '115.00' }, { id: 2, payer: 'company', status: 'executed' }];
+  assert.deepEqual(leftoverAction({ status: 'cancellation_pending_refund', refunds }), { action: 'execute_refunds', refunds: [refunds[0]] });
+  const contractor = leftoverAction({ status: 'cancellation_pending_refund', refunds: [{ id: 3, payer: 'contractor', status: 'approved' }] });
+  assert.equal(contractor.action, 'fail');
+  assert.match(contractor.reason, /refund 3 is contractor\/approved/);
+  assert.equal(leftoverAction({ status: 'unknown_state' }).action, 'fail');
 });

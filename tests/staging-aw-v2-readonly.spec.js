@@ -20,7 +20,9 @@ test.describe('AW v2 read-only checks on Staging', () => {
     const invariants = await expectOk(await api(page, 'GET', '/accounting/aw-reports/invariants'));
     expect(invariants.ok, JSON.stringify(invariants).slice(0, 400)).toBe(true);
     await page.goto('/accountant/requests');
-    await expect(page.locator('[data-section="finance"]')).toBeVisible();
+    // The app shell also carries data-section="finance" on /accountant paths: target the workspace itself.
+    await expect(page.locator('section.finance-workspace')).toBeVisible();
+    await expect(page.getByText('هذه الشاشة غير مفعّلة بعد.')).toHaveCount(0);
   });
 
   test('admin opens /admin/accounting and cannot write accounting records', async ({ page }) => {
@@ -29,6 +31,8 @@ test.describe('AW v2 read-only checks on Staging', () => {
     await requireDeployedAw(page);
     await page.goto('/admin/accounting');
     await expect(page.getByRole('heading', { name: 'المحاسبة', exact: true })).toBeVisible();
+    // Rendered only by AccountantWorkspace, so the FinanceAdminGate fallback cannot satisfy this check.
+    await expect(page.getByRole('tablist', { name: 'أقسام المحاسبة' })).toBeVisible();
     // Refused on role before the body is read, so nothing is written.
     const res = await api(page, 'POST', '/accounting/bank-transactions', { direction: 'in', valueDate: '2026-12-09', amount: '1.00', bankReference: 'E2E-NO', purpose: 'unknown' });
     expect(res.status, JSON.stringify(res.body)).toBe(403);
