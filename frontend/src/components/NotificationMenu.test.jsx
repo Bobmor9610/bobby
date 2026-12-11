@@ -95,3 +95,23 @@ test.each([
     expect(mockNavigate).toHaveBeenCalledWith(expected);
   } finally { act(() => root.unmount()); }
 });
+
+test.each([
+  ['accountant', '/accountant/requests'],
+  ['admin', null],
+])('an aw_finance alert opens the requests queue for the accountant only (%s)', async (role, expected) => {
+  mockRole = role;
+  mockNavigate.mockClear();
+  notificationsService.list.mockResolvedValue({ data: { unreadCount: 1, notifications: [{ id: 61, title: 'Finance alert', kind: 'aw_finance', relatedOrderId: null, isRead: false }] } });
+  notificationsService.markRead.mockResolvedValue({});
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<NotificationMenu />));
+    await act(async () => host.querySelector('.notification-button').click());
+    const item = [...host.querySelectorAll('.notification-item')].find(node => node.textContent.includes('Finance alert'));
+    await act(async () => item.click());
+    if (expected) expect(mockNavigate).toHaveBeenCalledWith(expected);
+    else expect(mockNavigate).not.toHaveBeenCalled();
+  } finally { act(() => root.unmount()); }
+});
