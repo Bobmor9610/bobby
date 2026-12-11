@@ -72,7 +72,7 @@ function pickCustomerSeed(orders = [], query = '') {
     order.woId,
     order.externalOrderId,
     order.externalWorkOrderId,
-  ].some((value) => normalizedReference(value) === expected)) || orders[0] || null;
+  ].some((value) => normalizedReference(value) === expected)) || null;
 }
 
 export async function buildCustomerFile({
@@ -85,8 +85,14 @@ export async function buildCustomerFile({
   if (!rawQuery) throw new Error("Customer query is required");
 
   const queryOrders = uniqueOrders(await findOrdersByQuery(rawQuery)).sort(latestFirst);
-  const seed = pickCustomerSeed(queryOrders, rawQuery);
   const queryPhone = normalizeSaudiPhoneNumber(rawQuery);
+  const isPhoneQuery = customerPhoneCandidates(rawQuery).length > 0;
+  // An exact order reference wins. Otherwise a mobile-number search opens that
+  // number's file: the reference/name substring matches may belong to another
+  // customer whose reference merely contains the same digits.
+  const seed =
+    pickCustomerSeed(queryOrders, rawQuery) ||
+    (isPhoneQuery ? null : queryOrders[0] || null);
   const resolvedPhone = normalizeSaudiPhoneNumber(
     seed?.phone || seed?.whatsappPhone || seed?.secondaryPhone || queryPhone
   );
