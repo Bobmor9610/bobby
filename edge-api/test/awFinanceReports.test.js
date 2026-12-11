@@ -22,6 +22,33 @@ test("statement workbook keeps money as text, never formulas", () => {
   assert.ok(cells.some((cell) => String(cell.v).startsWith("'=HYPERLINK")), "leading = is neutralised");
 });
 
+// Finding 2 of the PR 6 final review: the export carries each credit's purpose and the unclassified total, as the screen does.
+test("statement workbook lists each credit's purpose and the unclassified total", () => {
+  const bytes = buildFinanceWorkbook("customer-statement", {
+    account: { legalName: "Co" }, invoices: [],
+    credits: [
+      { kind: "bank_transaction", purpose: "customer_receipt", reference: "RCP-1", date: "2026-12-08", amount: "100.00", available: "100.00" },
+      { kind: "bank_transaction", purpose: "contractor_remittance", reference: "RMT-2", date: "2026-12-08", amount: "40.00", available: "40.00" },
+      { kind: "bank_transaction", purpose: "unknown", reference: "UNK-3", date: "2026-12-08", amount: "7.00", available: "7.00" },
+      { kind: "bank_transaction", reference: "NOP-4", date: "2026-12-08", amount: "3.00", available: "3.00" },
+      { kind: "credit_note", reference: "CN-5", date: "2026-12-08", amount: "11.50", available: "11.50" },
+    ],
+    totals: { invoiced: "0.00", credited: "11.50", outstanding: "0.00", unallocated: "111.50", unclassified: "50.00" } }, { exportedAt: "2026-12-09T00:00:00Z" });
+  const book = XLSX.read(bytes, { type: "array" });
+  const rows = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, defval: "" });
+  const header = rows.find((row) => row[0] === "أرصدة دائنة / Credits");
+  assert.deepEqual(header, ["أرصدة دائنة / Credits", "الغرض / Purpose", "المرجع / Reference", "التاريخ / Date", "المبلغ / Amount", "المتاح / Available"]);
+  const purposeOf = (reference) => rows.find((row) => row[2] === reference)?.[1];
+  assert.equal(purposeOf("RCP-1"), "تحويل من عميل / Customer receipt");
+  assert.equal(purposeOf("RMT-2"), "توريد من مقاول / Contractor remittance");
+  assert.equal(purposeOf("UNK-3"), "غير مصنّفة / Unclassified");
+  assert.equal(purposeOf("NOP-4"), "غير مصنّفة / Unclassified");
+  assert.equal(purposeOf("CN-5"), "");
+  const totalRow = (label) => rows.find((row) => row[0] === label);
+  assert.deepEqual(totalRow("غير مخصص / Unallocated").slice(0, 2), ["غير مخصص / Unallocated", "111.50"]);
+  assert.deepEqual(totalRow("غير قابلة للرد أو التخصيص / Unclassified").slice(0, 2), ["غير قابلة للرد أو التخصيص / Unclassified", "50.00"]);
+});
+
 test("every formula trigger in user text is neutralised, negative money stays exact", () => {
   const bytes = buildFinanceWorkbook("customer-statement", {
     account: { legalName: "+1" },
