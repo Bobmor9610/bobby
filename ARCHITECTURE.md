@@ -556,7 +556,7 @@ not a statement about the currently deployed environment.
 
 ## Additional works accounting phase 1 (Worker routes behind flags)
 
-State: PRs 1-7 of additional works accounting phase 1 are on `main` (database layer in migrations `20261209*`, Worker routes, finance screens, accountant alerts, follow-up reads, Staging E2E fixtures and specs); every flag stays `"false"` until the owner approves each step. This section describes the Worker side. The ordered Staging enablement and Production cut-over steps, with rollback, are in `docs/AW_FINANCE_CUTOVER_RUNBOOK.md`. The route list, bodies and error codes are in API.md ("Additional works accounting phase 1"); a test fails when a route defined in `routeMatcher.js` is not documented there. The November additional-works service (`additionalWorksService.js`) and its tables are unchanged and remain readable.
+State: phase 1 is delivered in PRs 1-7 (database layer in migrations `20261209*`, Worker routes, finance screens, accountant alerts, follow-up reads, Staging E2E fixtures and specs). Every flag stays `"false"` in Production; the Staging flip and each Production step need the owner's approval (`docs/AW_FINANCE_CUTOVER_RUNBOOK.md`). This section describes the Worker side. The ordered Staging enablement and Production cut-over steps, with rollback, are in `docs/AW_FINANCE_CUTOVER_RUNBOOK.md`. The route list, bodies and error codes are in API.md ("Additional works accounting phase 1"); a test fails when a route defined in `routeMatcher.js` is not documented there. The November additional-works service (`additionalWorksService.js`) and its tables are unchanged and remain readable.
 
 ### Layers
 

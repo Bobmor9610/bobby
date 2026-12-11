@@ -22,6 +22,8 @@ test.describe('AW v2 read-only checks on Staging', () => {
     await page.goto('/accountant/requests');
     // The app shell also carries data-section="finance" on /accountant paths: target the workspace itself.
     await expect(page.locator('section.finance-workspace')).toBeVisible();
+    // Positive proof that the flags reached the UI: the loaded queues tablist, not just the absence of the notice.
+    await expect(page.getByRole('tablist', { name: 'طوابير المحاسبة' })).toBeVisible();
     await expect(page.getByText('هذه الشاشة غير مفعّلة بعد.')).toHaveCount(0);
   });
 

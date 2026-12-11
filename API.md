@@ -612,7 +612,7 @@ Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/u
 
 ### Additional works accounting phase 1
 
-State: the routes below (PRs 1-7) are on `main`, all behind four flags that stay `"false"` until the owner approves; see `docs/AW_FINANCE_CUTOVER_RUNBOOK.md`.
+State: the routes below are delivered by phase 1 PRs 1-7 and sit behind four flags that stay `"false"` in Production until the owner approves; see `docs/AW_FINANCE_CUTOVER_RUNBOOK.md`.
 
 Source of truth: `edge-api/src/routeMatcher.js` (route ids `aw*` and `finance*`), `edge-api/src/services/awV2*.js`, `financeRoutes.js`, `awFinanceReports.js`, and the RPC adapters in `supabaseAdapter.js`. Every database rule is enforced again in the service-role RPCs of migrations `20261209*`; the Worker checks flags, the exact workspace role, body shape and size, then forwards. `edge-api/test/awV2Flags.test.js` fails when a route defined in `routeMatcher.js` is missing from the tables below.
 

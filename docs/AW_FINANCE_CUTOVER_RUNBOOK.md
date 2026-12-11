@@ -18,8 +18,9 @@ Referenced from `ARCHITECTURE.md` ("Additional works accounting phase 1"). Every
 
 All of it is `[E2E]` data; nothing is deleted by the specs.
 
-- While finance settings are missing on Staging (the supplier profile is not entered), the cancel-after-payout spec stops at `FIN_SETTINGS_MISSING` and cleans up. Each such run leaves: a canceled payout batch, a `canceled_refunded` request, a 115.00 refund, and an unused 100.00 `contractor_payout` bank line (the unmatched outgoing line from the transfer attempt).
+- If the payout confirmation returns `FIN_SETTINGS_MISSING`, the cancel-after-payout spec stops there and cleans up. The SQL raises that code only when `select payout_owner_threshold from public.finance_settings` returns no value, that is, when the single `finance_settings` row is absent (`20261209101000_fin_payout_commands.sql`). The first migration inserts that row with a threshold of 0.00, so on a database built from these migrations the code appears only if the row was deleted. The supplier profile does not cause it; it only affects receipt PDFs. Each such run leaves: a canceled payout batch, a `canceled_refunded` request, a 115.00 refund, and an unused 100.00 `contractor_payout` bank line (the unmatched outgoing line from the transfer attempt).
 - Each successful cancel run leaves one 100.00 contractor receivable.
+- Ready payables pile up on the E2E contractor and are never paid out: 100.00 (individual), 100.00 (discount) and 700.00 (company) per successful run, each with its matched bank line. No invariant breaks, but the accountant alert cron (every 10 minutes) may notify the E2E accountants about them.
 - A request stuck at `execution_approved` (or a contractor-paid refund) is not cleaned by the specs and fails that family on purpose. An accountant must finish it on `/accountant/requests`, then re-run.
 
 ### Manual checks that automation cannot prove
@@ -32,30 +33,41 @@ All of it is `[E2E]` data; nothing is deleted by the specs.
 Nothing counts finance rows that point to an R2 object that no longer exists. By hand, an operator lists the keys that SQL expects (read-only, run against the intended project only), then checks each one in the private R2 bucket (`wrangler r2 object head <bucket>/<key>`, or the dashboard):
 
 ```sql
-select f.id, f.purpose, f.object_key, f.created_at, r.source
+begin transaction read only;
+select f.id, f.purpose, f.object_key, f.created_at,
+       coalesce(string_agg(r.source, ',' order by r.source), 'unreferenced') as referenced_by
 from public.finance_files f
-join (
+left join (
   select evidence_file_id as file_id, 'company_approval' as source from public.aw_company_approvals where evidence_file_id is not null
   union all select evidence_file_id, 'bank_transaction' from public.finance_bank_transactions where evidence_file_id is not null
   union all select proof_file_id, 'refund' from public.finance_refunds where proof_file_id is not null
   union all select evidence_file_id, 'receivable_offset' from public.contractor_receivable_offsets where evidence_file_id is not null
 ) r on r.file_id = f.id
+group by f.id, f.purpose, f.object_key, f.created_at
 order by f.id;
+rollback;
 ```
+
+Run it only against the intended project (Staging ref `vujcasxqmzltfmstijwu`, Production ref `ebpdlfweiojtqwrragzc`, each with its own approval). Check each key in that environment's private finance R2 bucket (the bucket bound as the finance/upload bucket in the matching `wrangler.toml` section, Staging bucket for Staging, Production bucket for Production; never cross them). Rows shown as `unreferenced` are files that nothing points to yet (for example an upload not attached).
 
 Any key with no object in R2 is a missing file: report it to the owner; do not edit `finance_files` (it is append-only).
 
 ## 2. Production cut-over (each step needs its own owner approval)
 
 1. Verified backup of the Production database (restore tested or at least verified complete) before any mutation.
-2. Apply the restamped migrations (`20261209*`, in order, after `20261208102000`). Never apply `20261119120000`. Release from `main`.
+2. Run `supabase db push --dry-run` against Production first. The pending list must be exactly these fifteen files, in this order, and nothing else (any other pending file needs its own approval; `20261119120000` must never appear; release from `main`):
+   `20261209090000_aw_finance_parties.sql`, `20261209091000_aw_requests.sql`, `20261209092000_aw_finance_ledger.sql`, `20261209093000_aw_helpers.sql`, `20261209093500_fin_party_commands.sql`, `20261209094000_aw_pricing_commands.sql`, `20261209094500_aw_buyer_commands.sql`, `20261209095000_fin_collection_commands.sql`, `20261209095500_fin_settlement_commands.sql`, `20261209100000_aw_execution_commands.sql`, `20261209100500_aw_billing_commands.sql`, `20261209101000_fin_payout_commands.sql`, `20261209101500_aw_finance_reads.sql`, `20261209110000_aw_accountant_alerts.sql`, `20261209111000_fin_phase1_followup_reads.sql`.
+   Then apply them (owner approval for the apply itself).
 3. Deploy the Worker and the frontend with all four flags still `"false"`. The new screens show a not-enabled notice; the November additional-works flow is unchanged.
-4. The system owner enters the company profile and the accounting settings on `/admin/finance-settings` (no seeded company data).
-5. The accountant enters the 15 catalog items.
-6. Read-only inventory of November requests since 2026-11-22 and their external invoice references (separate approval).
-7. Turn on `AW_V2_HTTP_ENABLED` and `FINANCE_HTTP_ENABLED` so the accountants can rehearse (reads, no writes).
-8. Turn on `AW_V2_WRITES_ENABLED` and `FINANCE_WRITES_ENABLED`. This makes the November additional-works writes read-only (catalog writes continue).
+4. Read-only inventory of November requests since 2026-11-22 and their external invoice references (separate approval).
+5. Optional, API-only rehearsal: turn on only `AW_V2_HTTP_ENABLED` and `FINANCE_HTTP_ENABLED`. The screens stay hidden (they need `awWrites` too), so this shows nothing in the UI; use it only to read the API.
+6. Turn on all four flags together (`AW_V2_HTTP_ENABLED`, `AW_V2_WRITES_ENABLED`, `FINANCE_HTTP_ENABLED`, `FINANCE_WRITES_ENABLED`). The screens appear for accountants and admins. The November additional-works writes become read-only (catalog writes continue).
+7. Immediately after step 6: the system owner enters the company profile and the payout owner threshold on `/admin/finance-settings` (the page and its save routes need the flags, so this cannot come earlier), and the accountant enters the 15 catalog items. Never insert these rows directly in the database. Until the accounting settings exist, payout confirmation fails closed with `FIN_SETTINGS_MISSING` (see the Staging leftovers note for when the SQL raises it); until the profile exists, receipt PDFs cannot be issued.
 
 ### Rollback
 
-Turn the two write flags off (step 8). No data is lost; the November write path resumes only if the owner re-enables it. To also hide the screens, turn the two HTTP flags off. Do not drop tables or revert migrations as a rollback.
+Turn the two write flags off (step 6). No data is lost; the November write path resumes only if the owner re-enables it. To also hide the screens, turn the two HTTP flags off. Do not drop tables or revert migrations as a rollback.
+
+## 3. Follow-ups (deferred)
+
+- Workspace guide for `/admin/accounting/*`: today it resolves to the `admin-home` guide. Add a flag-neutral `admin-accounting` entry in a later change.
