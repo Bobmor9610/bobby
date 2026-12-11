@@ -1,0 +1,178 @@
+// E-invoicing, local stage 1: unsigned UBL 2.1 XML for a simplified (KSA-2 "02") document planned
+// by documentPlan.js. Signing, the QR code and the UBLExtensions block are added by the ZATCA SDK
+// in local tests only; production signing is a later, separately approved stage. Not wired to any
+// route. Field names follow the ZATCA XML implementation standard (see docs/einvoice/README.md).
+
+import { formatMoney, parseMoney, parseQuantity, roundDiv } from "../awMoney.js";
+
+const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code }); };
+
+const escapeXml = (value) => String(value)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+const UNIT_CODES = Object.freeze({ "متر": "MTR", "م": "MTR", "متر طولي": "MTR" });
+const unitCode = (unit) => UNIT_CODES[String(unit || "").trim()] || "PCE";
+
+const SUPPORTED = new Set(["386"]);
+
+function requireText(value, code) {
+  if (typeof value !== "string" || value.trim() === "") fail(code);
+  return value.trim();
+}
+
+function sellerXml(seller) {
+  const vat = requireText(seller?.vatNumber, "EINV_SELLER_INVALID");
+  if (!/^3\d{13}3$/.test(vat)) fail("EINV_SELLER_INVALID", "vatNumber");
+  const cr = requireText(seller.crNumber, "EINV_SELLER_INVALID");
+  const a = seller.address || {};
+  for (const key of ["buildingNumber", "street", "district", "city", "postalCode"]) requireText(a[key], "EINV_SELLER_ADDRESS_INVALID");
+  if (!/^\d{4}$/.test(a.buildingNumber)) fail("EINV_SELLER_ADDRESS_INVALID", "buildingNumber");
+  if (!/^\d{5}$/.test(a.postalCode)) fail("EINV_SELLER_ADDRESS_INVALID", "postalCode");
+  return `  <cac:AccountingSupplierParty>
+    <cac:Party>
+      <cac:PartyIdentification>
+        <cbc:ID schemeID="CRN">${escapeXml(cr)}</cbc:ID>
+      </cac:PartyIdentification>
+      <cac:PostalAddress>
+        <cbc:StreetName>${escapeXml(a.street)}</cbc:StreetName>
+        <cbc:BuildingNumber>${escapeXml(a.buildingNumber)}</cbc:BuildingNumber>${a.additionalNumber ? `
+        <cbc:PlotIdentification>${escapeXml(a.additionalNumber)}</cbc:PlotIdentification>` : ""}
+        <cbc:CitySubdivisionName>${escapeXml(a.district)}</cbc:CitySubdivisionName>
+        <cbc:CityName>${escapeXml(a.city)}</cbc:CityName>
+        <cbc:PostalZone>${escapeXml(a.postalCode)}</cbc:PostalZone>
+        <cac:Country>
+          <cbc:IdentificationCode>SA</cbc:IdentificationCode>
+        </cac:Country>
+      </cac:PostalAddress>
+      <cac:PartyTaxScheme>
+        <cbc:CompanyID>${escapeXml(vat)}</cbc:CompanyID>
+        <cac:TaxScheme>
+          <cbc:ID>VAT</cbc:ID>
+        </cac:TaxScheme>
+      </cac:PartyTaxScheme>
+      <cac:PartyLegalEntity>
+        <cbc:RegistrationName>${escapeXml(requireText(seller.legalNameAr, "EINV_SELLER_INVALID"))}</cbc:RegistrationName>
+      </cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingSupplierParty>`;
+}
+
+const taxCategory = (percent, indent) => `${indent}<cac:TaxCategory>
+${indent}  <cbc:ID schemeID="UN/ECE 5305" schemeAgencyID="6">S</cbc:ID>
+${indent}  <cbc:Percent>${percent}</cbc:Percent>
+${indent}  <cac:TaxScheme>
+${indent}    <cbc:ID schemeID="UN/ECE 5153" schemeAgencyID="6">VAT</cbc:ID>
+${indent}  </cac:TaxScheme>
+${indent}</cac:TaxCategory>`;
+
+function lineXml(line, percent) {
+  const quantity = parseQuantity(line.quantity);
+  const price = parseMoney(line.unitPrice);
+  const net = parseMoney(line.net);
+  const allowance = roundDiv(quantity * price, 100n) - net; // the line's share of the approved discount
+  if (allowance < 0n) fail("EINV_LINE_INVALID", `line ${line.lineNo}`);
+  const allowanceXml = allowance === 0n ? "" : `
+    <cac:AllowanceCharge>
+      <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
+      <cbc:AllowanceChargeReason>discount</cbc:AllowanceChargeReason>
+      <cbc:Amount currencyID="SAR">${formatMoney(allowance)}</cbc:Amount>
+    </cac:AllowanceCharge>`;
+  return `  <cac:InvoiceLine>
+    <cbc:ID>${line.lineNo}</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="${unitCode(line.unit)}">${escapeXml(line.quantity)}</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="SAR">${line.net}</cbc:LineExtensionAmount>${allowanceXml}
+    <cac:TaxTotal>
+      <cbc:TaxAmount currencyID="SAR">${line.vat}</cbc:TaxAmount>
+      <cbc:RoundingAmount currencyID="SAR">${line.gross}</cbc:RoundingAmount>
+    </cac:TaxTotal>
+    <cac:Item>
+      <cbc:Name>${escapeXml(line.label)}</cbc:Name>
+      <cac:ClassifiedTaxCategory>
+        <cbc:ID>S</cbc:ID>
+        <cbc:Percent>${percent}</cbc:Percent>
+        <cac:TaxScheme>
+          <cbc:ID>VAT</cbc:ID>
+        </cac:TaxScheme>
+      </cac:ClassifiedTaxCategory>
+    </cac:Item>
+    <cac:Price>
+      <cbc:PriceAmount currencyID="SAR">${line.unitPrice}</cbc:PriceAmount>
+    </cac:Price>
+  </cac:InvoiceLine>`;
+}
+
+/**
+ * @param {object} p
+ * @param {object} p.document  one entry of planIndividualDocuments().documents; lines need unitPrice
+ * @param {object} p.seller    { legalNameAr, vatNumber, crNumber, address: { buildingNumber, street, district, city, postalCode, additionalNumber } }
+ * @param {string} p.invoiceNumber, p.uuid, p.issueDate (YYYY-MM-DD), p.issueTime (HH:MM:SS), p.pih (base64)
+ * @param {number} p.icv       invoice counter value, integer >= 1
+ * @param {string} p.vatPercent "15.00"
+ */
+export function buildSimplifiedInvoiceXml(p) {
+  const doc = p?.document;
+  if (!doc || !SUPPORTED.has(doc.typeCode)) fail("EINV_DOCUMENT_UNSUPPORTED", String(doc?.typeCode));
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p.uuid || "")) fail("EINV_UUID_INVALID");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.issueDate || "") || !/^\d{2}:\d{2}:\d{2}$/.test(p.issueTime || "")) fail("EINV_ISSUE_TIME_INVALID");
+  if (!Number.isInteger(p.icv) || p.icv < 1) fail("EINV_ICV_INVALID");
+  requireText(p.pih, "EINV_PIH_INVALID");
+  const invoiceNumber = requireText(p.invoiceNumber, "EINV_NUMBER_INVALID");
+  const percent = p.vatPercent || "15.00";
+  const a = doc.amounts;
+  const lineTotal = doc.lines.reduce((sum, line) => sum + parseMoney(line.net), 0n);
+  if (formatMoney(lineTotal) !== a.net) fail("EINV_TOTALS_INVALID", "lines != net");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2">
+  <cbc:ProfileID>reporting:1.0</cbc:ProfileID>
+  <cbc:ID>${escapeXml(invoiceNumber)}</cbc:ID>
+  <cbc:UUID>${p.uuid}</cbc:UUID>
+  <cbc:IssueDate>${p.issueDate}</cbc:IssueDate>
+  <cbc:IssueTime>${p.issueTime}</cbc:IssueTime>
+  <cbc:InvoiceTypeCode name="${doc.subtype}">${doc.typeCode}</cbc:InvoiceTypeCode>
+  <cbc:Note languageID="ar">${escapeXml(`دفعة مقدمة عن طلب الأعمال الإضافية ${doc.key.split(":")[0]}`)}</cbc:Note>
+  <cbc:DocumentCurrencyCode>SAR</cbc:DocumentCurrencyCode>
+  <cbc:TaxCurrencyCode>SAR</cbc:TaxCurrencyCode>
+  <cac:AdditionalDocumentReference>
+    <cbc:ID>ICV</cbc:ID>
+    <cbc:UUID>${p.icv}</cbc:UUID>
+  </cac:AdditionalDocumentReference>
+  <cac:AdditionalDocumentReference>
+    <cbc:ID>PIH</cbc:ID>
+    <cac:Attachment>
+      <cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">${escapeXml(p.pih)}</cbc:EmbeddedDocumentBinaryObject>
+    </cac:Attachment>
+  </cac:AdditionalDocumentReference>
+  <cac:Signature>
+    <cbc:ID>urn:oasis:names:specification:ubl:signature:Invoice</cbc:ID>
+    <cbc:SignatureMethod>urn:oasis:names:specification:ubl:dsig:enveloped:xades</cbc:SignatureMethod>
+  </cac:Signature>
+${sellerXml(p.seller)}
+  <cac:AccountingCustomerParty>
+  </cac:AccountingCustomerParty>
+  <cac:PaymentMeans>
+    <cbc:PaymentMeansCode>${p.paymentMeansCode || "10"}</cbc:PaymentMeansCode>
+  </cac:PaymentMeans>
+  <cac:TaxTotal>
+    <cbc:TaxAmount currencyID="SAR">${a.vat}</cbc:TaxAmount>
+  </cac:TaxTotal>
+  <cac:TaxTotal>
+    <cbc:TaxAmount currencyID="SAR">${a.vat}</cbc:TaxAmount>
+    <cac:TaxSubtotal>
+      <cbc:TaxableAmount currencyID="SAR">${a.net}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="SAR">${a.vat}</cbc:TaxAmount>
+${taxCategory(percent, "      ")}
+    </cac:TaxSubtotal>
+  </cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="SAR">${a.net}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="SAR">${a.net}</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="SAR">${a.gross}</cbc:TaxInclusiveAmount>
+    <cbc:AllowanceTotalAmount currencyID="SAR">0.00</cbc:AllowanceTotalAmount>
+    <cbc:PrepaidAmount currencyID="SAR">0.00</cbc:PrepaidAmount>
+    <cbc:PayableAmount currencyID="SAR">${a.gross}</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>
+${doc.lines.map((line) => lineXml(line, percent)).join("\n")}
+</Invoice>
+`;
+}
