@@ -259,8 +259,9 @@ jobs:
         run: |
           set -o pipefail
           # Ten consecutive healthy checks (about 20 s): in one gate run a request
-          # still reached the locked version 18 s after five checks had passed.
-          npm run staging:wait:enabled -- --consecutive=10 --attempts=30 | tee -a staging-release-gate.log
+          # still reached the locked version 18 s after five checks had passed. Old and
+          # new versions can alternate for 45 s or more, so allow up to 60 checks (~2 min).
+          npm run staging:wait:enabled -- --consecutive=10 --attempts=60 | tee -a staging-release-gate.log
 
       - name: Run authenticated and smoke E2E
         id: authenticated_e2e
