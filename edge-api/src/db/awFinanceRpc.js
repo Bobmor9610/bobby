@@ -58,6 +58,7 @@ export const FINANCE_RPC = Object.freeze({
   reconciliation: spec("fin_read_reconciliation", []),
   invariants: spec("fin_read_invariants", []),
   claimAlerts: spec("fin_claim_accountant_alerts", ["limit"]),
+  knownFileKeys: spec("fin_read_known_file_keys", ["keys"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);

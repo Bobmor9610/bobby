@@ -67,7 +67,7 @@ test("no two adapter methods share an RPC and the method sets are exact", () => 
   const fns = groups.flatMap(([, specs]) => Object.values(specs).map((spec) => spec.fn));
   assert.equal(new Set(fns).size, fns.length);
   assert.deepEqual(Object.keys(AW_V2_RPC).sort(), ["quoteContext", "submit", "confirmCustomerPrice", "decidePricing", "assignBuyer", "recordCompanyApproval", "requestCancellation", "declineCancellation", "cancel", "collect", "verifyDirectTransfer", "reportExecution", "reviewExecution", "recordExternalInvoice", "recordQuantityCorrection", "close", "recordRefundProof", "list", "counts", "get", "orderSummary", "contractorStatement"].sort());
-  assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts"].sort());
+  assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts", "knownFileKeys"].sort());
 });
 
 test("signature() accepts a redefinition only with the identical parameter list", () => {
@@ -93,6 +93,11 @@ test("claimAlerts maps onto fin_claim_accountant_alerts(p_limit)", () => {
   assert.equal(FINANCE_RPC.claimAlerts.fn, "fin_claim_accountant_alerts");
   assert.deepEqual(signature("fin_claim_accountant_alerts"), ["p_limit"]);
   assert.deepEqual(buildRpcBody(FINANCE_RPC.claimAlerts, { limit: 50 }), { p_limit: 50 });
+});
+
+test("knownFileKeys maps onto fin_read_known_file_keys(p_keys)", () => {
+  assert.equal(FINANCE_RPC.knownFileKeys.fn, "fin_read_known_file_keys");
+  assert.deepEqual(buildRpcBody(FINANCE_RPC.knownFileKeys, { keys: ["finance/a"] }), { p_keys: ["finance/a"] });
 });
 
 test("the follow-up reads redefine spec reads with their parameter lists and add the paged receivables read", () => {

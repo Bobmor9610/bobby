@@ -117,3 +117,72 @@ test('a failing claim does not break the monitoring alert job on the same cron',
   assert.ok(kvReads.length > 0, 'the monitoring alert read its state');
   assert.deepEqual(errors, [['AW finance alert claim failed', { code: 'XX000', status: 500, error: '' }]]);
 });
+
+// Orphan finance-file cleanup (Task 39c): a bucket double with cursor paging, head and delete.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const orphanKey = (n) => `finance/bank_proof/12/00000000-0000-4000-8000-${String(n).padStart(12, '0')}/${n.toString(16).padStart(64, '0')}.pdf`;
+function pagedBucket(objects, { pageSize = 2, failList = false } = {}) {
+  const store = new Map(objects.map((o) => [o.key, { key: o.key, etag: `etag-${o.key.slice(-12)}`, uploaded: new Date(o.uploaded) }]));
+  const calls = [];
+  const bucket = {
+    async list({ prefix = '', cursor, limit = 1000 } = {}) {
+      calls.push(['list', cursor ?? null]);
+      if (failList) throw new Error('R2 list failed');
+      const keys = [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const start = Number(cursor || 0);
+      const end = start + Math.min(limit, pageSize);
+      return { objects: keys.slice(start, end).map((k) => ({ ...store.get(k) })), truncated: end < keys.length, cursor: end < keys.length ? String(end) : undefined };
+    },
+    async head(key) { calls.push(['head', key]); return store.has(key) ? { ...store.get(key) } : null; },
+    async delete(key) { calls.push(['delete', key]); store.delete(key); },
+    async put() { throw new Error('the cleanup never writes'); },
+    async get() { throw new Error('the cleanup never reads bodies'); },
+  };
+  return { bucket, calls, store };
+}
+
+test('with all flags on, the 03:02 alert cron deletes only old orphan finance files, after asking SQL', async (t) => {
+  t.mock.method(console, 'info', () => {});
+  mock.timers.enable({ apis: ['Date'], now: night.scheduledTime });
+  const old = night.scheduledTime - 2 * DAY_MS;
+  const keys = [1, 2, 3].map(orphanKey);
+  const { bucket, calls, store } = pagedBucket([
+    { key: keys[0], uploaded: old }, // has a finance_files row
+    { key: keys[1], uploaded: old }, // orphan
+    { key: keys[2], uploaded: night.scheduledTime - 60 * 1000 }, // younger than 24 h
+    { key: 'finance/notes.txt', uploaded: old },
+    { key: 'orders/1/photo.jpg', uploaded: old },
+  ]);
+  const sql = fakeSupabase();
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (new URL(url).pathname.endsWith('/rpc/fin_read_known_file_keys')) {
+      const { p_keys: asked } = JSON.parse(init.body);
+      sql.push({ method: 'POST', path: '/rest/v1/rpc/fin_read_known_file_keys', body: { p_keys: asked } });
+      return Response.json({ keys: asked.filter((key) => key === keys[0]) });
+    }
+    return original(url, init);
+  };
+  await runScheduled(night, env(7, { FILES_BUCKET: bucket }));
+  assert.deepEqual(sql.map((call) => call.path.replace(/^.*\/rest\/v1\//, '')), ['rpc/fin_claim_accountant_alerts', 'rpc/fin_read_invariants', 'rpc/fin_read_known_file_keys']);
+  assert.deepEqual(sql[2].body, { p_keys: [keys[0], keys[1]] });
+  assert.deepEqual(calls, [['list', null], ['list', '2'], ['head', keys[1]], ['delete', keys[1]]]); // orders/ is outside the listed prefix
+  assert.deepEqual([...store.keys()].sort(), ['finance/notes.txt', keys[0], keys[2], 'orders/1/photo.jpg'].sort());
+});
+
+test('an R2 failure in the cleanup does not break the monitoring alert job on the same cron', async (t) => {
+  mock.timers.enable({ apis: ['Date'], now: night.scheduledTime });
+  fakeSupabase();
+  const kvReads = [];
+  const kv = { get: async (key) => { kvReads.push(key); return null; }, put: async () => {} };
+  const errors = [];
+  t.mock.method(console, 'error', (...args) => errors.push(args));
+  t.mock.method(console, 'info', () => {});
+  const { bucket, calls } = pagedBucket([{ key: orphanKey(1), uploaded: 0 }], { failList: true });
+  const { waits, settled } = await runScheduled(night, env(7, { MONITORING_KV: kv, FILES_BUCKET: bucket }));
+  assert.equal(waits.length, 2);
+  assert.deepEqual(settled.map((entry) => entry.status), ['fulfilled', 'fulfilled']);
+  assert.ok(kvReads.length > 0, 'the monitoring alert read its state');
+  assert.deepEqual(calls, [['list', null]]);
+  assert.deepEqual(errors, [['AW finance file cleanup R2 error', { stage: 'list', name: 'Error' }]]);
+});

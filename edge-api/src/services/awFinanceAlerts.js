@@ -1,9 +1,10 @@
 // Accountant alerts (accounting phase 1, Task 38). The SQL claim (fin_claim_accountant_alerts) sends one
 // notification per alert episode and records the claim, so a rerun never repeats an alert.
 // Runs only on the dedicated monitoring-alert cron ("2-59/10 * * * *"): claims every 10 minutes, and the
-// ledger invariants once a day in the 03:02 Riyadh firing. Behind the same switch as the accounting screens.
+// ledger invariants and the orphan finance-file cleanup (awFinanceFileCleanup.js) once a day in the 03:02 Riyadh firing. Behind the same switch as the accounting screens.
 import { flagState } from "./awV2Common.js";
 import { MONITORING_ALERT_CRON } from "./monitoringAlertService.js";
+import { cleanupOrphanFinanceFiles } from "./awFinanceFileCleanup.js";
 
 export const AW_FINANCE_ALERT_LIMIT = 50;
 // Lock timeout and deadlock: another sweep holds the claim rows; the next cron retries.
@@ -32,7 +33,7 @@ function describeError(error) {
 
 export async function runAwFinanceAlerts(env, { getDatabase, scheduledTime = Date.now(), logger = console } = {}) {
   const finance = getDatabase(env).finance;
-  const result = { claimed: 0, notified: 0, skipped: "", invariants: "not_due" };
+  const result = { claimed: 0, notified: 0, skipped: "", invariants: "not_due", files: "not_due" };
   try {
     const claim = await finance.claimAlerts({ limit: AW_FINANCE_ALERT_LIMIT });
     result.claimed = Number(claim?.claimed) || 0;
@@ -55,6 +56,14 @@ export async function runAwFinanceAlerts(env, { getDatabase, scheduledTime = Dat
     } catch (error) {
       result.invariants = "error";
       logger.error("AW finance invariants read failed", describeError(error));
+    }
+    // Independent of the invariants result: the cleanup only removes objects that no finance_files row names.
+    try {
+      const cleanup = await cleanupOrphanFinanceFiles({ bucket: env?.FILES_BUCKET, finance, now: scheduledTime, logger });
+      result.files = cleanup.status;
+    } catch (error) {
+      result.files = "error";
+      logger.error("AW finance file cleanup failed", describeError(error));
     }
   }
   return result;
