@@ -40,7 +40,7 @@ select has_any_column_privilege('service_role', 'public.finance_bank_transaction
        has_any_column_privilege('service_role', 'public.aw_external_invoices', 'UPDATE'),
        has_table_privilege('service_role', 'public.finance_bank_transactions', 'UPDATE'),
        has_table_privilege('service_role', 'public.finance_supplier_profiles', 'UPDATE, DELETE, TRUNCATE, MAINTAIN'),
-       (select prosrc like '%pg_advisory_xact_lock%' and prosrc not ilike '%lock table%' from pg_proc
+       (select prosrc like '%pg_advisory_xact_lock%' and regexp_replace(prosrc, '--[^\n]*', '', 'g') !~* '\mlock\s+table\M' from pg_proc
          where oid = 'public.fin_save_supplier_profile(jsonb,uuid,text,bigint,text)'::regprocedure);
 ```
 
