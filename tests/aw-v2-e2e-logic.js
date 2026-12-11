@@ -59,7 +59,7 @@ export function shareText(totalText, part, whole) {
 
 // Next cleanup step for an open [E2E] leftover (accountant view of GET /api/accounting/aw-requests/:id). Pure, so the
 // decision is unit-tested; tests/aw-v2-e2e-helpers.js clearOpenRequest performs it and re-reads until 'done'.
-//   done | cancel_batch | remit | cancel | return_execution | execute_refunds | fail (with reason)
+//   done | cancel_batch | remit | cancel | return_execution | execute_refunds | finish (steps, see finishPlan) | fail (with reason)
 export function leftoverAction(file) {
   const status = String(file?.status || '');
   if (AW_TERMINAL_STATUSES.includes(status)) return { action: 'done' };
@@ -76,5 +76,115 @@ export function leftoverAction(file) {
     if (blocked) return { action: 'fail', reason: `refund ${blocked.id} is ${blocked.payer}/${blocked.status}; clear it manually on /accountant/requests.` };
     return { action: 'execute_refunds', refunds: pending };
   }
-  return { action: 'fail', reason: 'it reached an approved execution and is not cleared automatically. Finish it on /accountant/requests before the next run.' };
+  if (status === 'execution_approved') return finishPlan(file);
+  return { action: 'fail', reason: `status ${status || '(missing)'} is not cleared automatically. Finish it on /accountant/requests before the next run.` };
+}
+
+// Money text "123.45" -> integer halalas; null when absent or malformed (never guessed).
+export function toCents(text) {
+  const match = /^(\d+)\.(\d{2})$/.exec(String(text ?? ''));
+  return match ? Number(match[1]) * 100 + Number(match[2]) : null;
+}
+
+export function centsText(cents) {
+  return `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+// Ruling R12: an [E2E] leftover at execution_approved is finished, not failed, through the same API calls each family's
+// final test uses. Pure: returns every remaining step in order, computed only from the accountant view of
+// GET /api/accounting/aw-requests/:id (aw_read_request). The executor performs steps[0] and re-reads, so a step that
+// needs an id created by an earlier step (invoiceId/originalInvoiceId null) is never executed from a stale plan.
+//   company:    [record_invoice finalGross] -> [settle_invoice: customer_receipt bank line + allocation of the open due] -> close
+//   individual: [remit custodyBalance] -> [record_invoice receipt.amount] -> [credit_note per refund] -> [execute_refund] -> close
+// Any shape whose finish would need an amount or party the file does not carry fails with a reason naming it.
+export function finishPlan(file) {
+  const fail = (reason) => ({ action: 'fail', reason });
+  if (String(file?.status || '') !== 'execution_approved') return fail(`finishPlan expects execution_approved, got ${file?.status || '(missing)'}.`);
+  if (!String(file.executionSite?.customerName || '').startsWith('[E2E]')) {
+    return fail('executionSite.customerName is not an [E2E] fixture; only [E2E] requests are finished automatically.');
+  }
+  const finalGross = toCents(file.finalGrossTotal);
+  if (finalGross === null) return fail('finalGrossTotal is missing from the request file; the invoice amount cannot be derived.');
+  if (finalGross === 0) return fail('finalGrossTotal is 0.00 (zero supply), which no AW v2 spec produces; finish it on /accountant/requests.');
+  if (!Array.isArray(file.externalInvoices)) return fail('externalInvoices is missing from the request file; recorded invoices cannot be checked.');
+  if (!Array.isArray(file.refunds)) return fail('refunds is missing from the request file; pending refunds cannot be checked.');
+  const invoice = file.externalInvoices.find((i) => i.kind === 'invoice') || null;
+  const creditNotes = file.externalInvoices.filter((i) => i.kind === 'credit_note');
+  let invoiceGross;
+  if (invoice) {
+    invoiceGross = toCents(invoice.grossAmount);
+    if (invoiceGross === null) return fail(`external invoice ${invoice.id} has no grossAmount in the request file.`);
+  }
+  const steps = [];
+  const newCreditNotes = [];
+
+  if (file.buyerKind === 'company') {
+    if (file.refunds.length) return fail(`company request has ${file.refunds.length} refund(s), which no AW v2 company spec produces; finish it on /accountant/requests.`);
+    if ((file.corrections || []).length) return fail('company request has quantity corrections, which no AW v2 company spec produces; finish it on /accountant/requests.');
+    const customerAccountId = file.customerAccount?.id ?? file.customerAccountId ?? null;
+    if (customerAccountId === null) return fail('customerAccount.id is missing from the request file; the customer_receipt bank line has no account.');
+    let due;
+    if (!invoice) {
+      invoiceGross = finalGross;
+      due = finalGross; // a just-recorded invoice has no allocations yet
+      steps.push({ kind: 'record_invoice', grossAmount: centsText(finalGross), note: `record external invoice ${centsText(finalGross)}` });
+    } else {
+      due = toCents(invoice.due);
+      if (due === null) return fail(`external invoice ${invoice.id} has no due amount in the request file; the open due cannot be settled.`);
+    }
+    if (due > 0) {
+      steps.push({ kind: 'settle_invoice', amount: centsText(due), customerAccountId, invoiceId: invoice ? invoice.id : null,
+        note: `customer_receipt bank line ${centsText(due)} allocated to the invoice` });
+    }
+  } else if (file.buyerKind === 'individual') {
+    const receipt = file.receipt;
+    if (!receipt) return fail('receipt is missing from the request file; an individual request cannot be invoiced without a recorded receipt.');
+    const pending = file.refunds.filter((f) => f.status !== 'executed');
+    const blocked = pending.find((f) => f.payer !== 'company' || f.status !== 'approved');
+    if (blocked) return fail(`refund ${blocked.id} is ${blocked.payer}/${blocked.status}; clear it manually on /accountant/requests.`);
+    const noScope = file.refunds.find((f) => f.scope !== 'full' && f.scope !== 'partial');
+    if (noScope) return fail(`refund ${noScope.id} has scope ${noScope.scope || '(missing)'}, which takes no credit note; finish it on /accountant/requests.`);
+    if (receipt.status === 'recorded') {
+      const custody = toCents(file.custodyBalance);
+      if (receipt.method !== 'contractor_collected' || custody === null || custody <= 0) {
+        return fail(`receipt ${receipt.id} is recorded (${receipt.method || 'method missing'}) with custodyBalance ${file.custodyBalance ?? '(missing)'}; nothing to remit to verify it.`);
+      }
+      steps.push({ kind: 'remit', amount: centsText(custody), contractorTechnicianId: file.contractorTechnicianId,
+        note: `contractor remittance ${centsText(custody)} matched` });
+    } else if (receipt.status !== 'verified') {
+      return fail(`receipt ${receipt.id} has status ${receipt.status || '(missing)'}; expected recorded or verified.`);
+    }
+    if (!invoice) {
+      invoiceGross = toCents(receipt.amount);
+      if (invoiceGross === null) return fail(`receipt ${receipt.id} has no amount in the request file; the invoice amount cannot be derived.`);
+      steps.push({ kind: 'record_invoice', grossAmount: centsText(invoiceGross), note: `record external invoice ${centsText(invoiceGross)}` });
+    }
+    for (const refund of file.refunds) {
+      if (creditNotes.some((n) => String(n.refundId) === String(refund.id))) continue;
+      const amount = toCents(refund.amount);
+      if (amount === null) return fail(`refund ${refund.id} has no amount in the request file; its credit note cannot be recorded.`);
+      newCreditNotes.push(amount);
+      steps.push({ kind: 'credit_note', refundId: refund.id, grossAmount: centsText(amount), originalInvoiceId: invoice ? invoice.id : null,
+        note: `credit note ${centsText(amount)} for refund ${refund.id}` });
+    }
+    for (const refund of pending) {
+      if (toCents(refund.amount) === null) return fail(`refund ${refund.id} has no amount in the request file.`);
+      steps.push({ kind: 'execute_refund', refund, note: `execute company refund ${refund.id} ${refund.amount}` });
+    }
+  } else {
+    return fail(`buyerKind ${file.buyerKind || '(missing)'} is not finished automatically.`);
+  }
+
+  // aw_close_request: invoice minus credit notes must equal the final gross. Checked before any write.
+  let credited = newCreditNotes.reduce((a, b) => a + b, 0);
+  for (const note of creditNotes) {
+    const amount = toCents(note.grossAmount);
+    if (amount === null) return fail(`credit note ${note.id} has no grossAmount in the request file.`);
+    credited += amount;
+  }
+  if (invoiceGross - credited !== finalGross) {
+    return fail(`external references would net to ${centsText(invoiceGross - credited)} but finalGrossTotal is ${centsText(finalGross)}; finish it on /accountant/requests.`);
+  }
+  steps.push({ kind: 'close', note: 'close' });
+  return { action: 'finish', steps };
 }

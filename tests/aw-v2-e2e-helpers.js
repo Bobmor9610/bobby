@@ -1,6 +1,7 @@
 // Shared helpers for the AW v2 / finance Staging specs (tests/staging-aw-v2-*.spec.js).
 // Credentials come from the seed's own derivation (R2), the run decision from the committed Staging flags plus the
-// open-window env (R3), and every family clears its own pre-execution [E2E] leftovers before it starts (R4).
+// open-window env (R3), and every family clears its own [E2E] leftovers before it starts (R4): pre-execution ones are
+// canceled, execution_approved ones are finished and closed (R12).
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from './staging-test.js';
@@ -131,15 +132,20 @@ async function cancelDraftBatchFor(page, requestId) {
 // one step per read (decision: leftoverAction in aw-v2-e2e-logic.js): cancel its draft payout batch, match a pending
 // contractor remittance so the refund is company-paid, return an execution_reported request to ready_to_execute,
 // full-cancel, then execute every approved company refund with a unique outgoing bank line.
-// execution_approved, or a contractor-paid refund, cannot be cleared here: fail with a clear message.
-export async function clearOpenRequest(page, requestId) {
-  for (let step = 0; step < 8; step += 1) {
+// execution_approved is finished and closed (R12, finishPlan); a contractor-paid refund or a shape the file cannot
+// finish safely fails with a message naming the missing piece. With `orderId`, the request must belong to that order.
+export async function clearOpenRequest(page, requestId, { orderId = null } = {}) {
+  for (let step = 0; step < 12; step += 1) {
     const file = await expectOk(await api(page, 'GET', `/accounting/aw-requests/${requestId}`));
     const where = `[E2E] AW request ${file.requestNumber || requestId} (${file.status})`;
+    if (orderId !== null && String(file.serviceOrderId) !== String(orderId)) {
+      throw new Error(`${where}: belongs to order ${file.serviceOrderId}, not the family's [E2E] order ${orderId}; not touched.`);
+    }
     const next = leftoverAction(file);
     if (next.action === 'done') return file;
     if (next.action === 'fail') throw new Error(`${where}: ${next.reason}`);
-    if (next.action === 'cancel_batch') await cancelDraftBatchFor(page, requestId);
+    if (next.action === 'finish') await finishStep(page, file, next.steps[0], where);
+    else if (next.action === 'cancel_batch') await cancelDraftBatchFor(page, requestId);
     else if (next.action === 'remit') {
       const remit = await bankLine(page, { direction: 'in', amount: file.custodyBalance, bankReference: `E2E-CLR-RMT-${requestId}`,
         purpose: 'contractor_remittance', contractorTechnicianId: file.contractorTechnicianId });
@@ -160,6 +166,41 @@ export async function clearOpenRequest(page, requestId) {
   throw new Error(`[E2E] AW request ${requestId} did not reach a terminal state after cleanup.`);
 }
 
+// One step of finishPlan (aw-v2-e2e-logic.js), with the API calls of the family's final test. The caller re-reads the
+// file after every step, so ids created by a previous step come from the fresh file, never from a stale plan.
+async function finishStep(page, file, step, where) {
+  const requestId = file.id;
+  const invoiceId = (id) => {
+    if (id === null || id === undefined) throw new Error(`${where}: finish step ${step.kind} has no invoice id; re-read expected.`);
+    return id;
+  };
+  if (step.kind === 'remit') {
+    const remit = await bankLine(page, { direction: 'in', amount: step.amount, bankReference: `E2E-FIN-RMT-${requestId}`,
+      purpose: 'contractor_remittance', contractorTechnicianId: step.contractorTechnicianId });
+    await expectOk(await api(page, 'POST', '/accounting/contractor-remittances', { bankTransactionId: remit, requestId: Number(requestId) }));
+  } else if (step.kind === 'record_invoice') {
+    await expectOk(await api(page, 'POST', `/accounting/aw-requests/${requestId}/external-invoices`, { kind: 'invoice', number: `E2E-INV-${requestId}`,
+      issueDate: riyadhToday(), grossAmount: step.grossAmount }));
+  } else if (step.kind === 'settle_invoice') {
+    const bankId = await bankLine(page, { direction: 'in', amount: step.amount, bankReference: `E2E-FIN-CO-${requestId}`, purpose: 'customer_receipt',
+      customerAccountId: step.customerAccountId });
+    await expectOk(await api(page, 'POST', '/accounting/allocations', { sources: [{ kind: 'bank_transaction', id: bankId, amount: step.amount }],
+      invoices: [{ externalInvoiceId: invoiceId(step.invoiceId), amount: step.amount }] }));
+  } else if (step.kind === 'credit_note') {
+    await expectOk(await api(page, 'POST', `/accounting/aw-requests/${requestId}/external-invoices`, { kind: 'credit_note', number: `E2E-CN-${requestId}-${step.refundId}`,
+      issueDate: riyadhToday(), grossAmount: step.grossAmount, originalInvoiceId: invoiceId(step.originalInvoiceId), refundId: step.refundId }));
+  } else if (step.kind === 'execute_refund') {
+    const out = await bankLine(page, { direction: 'out', amount: step.refund.amount, bankReference: `E2E-FIN-RF-${requestId}`, purpose: 'customer_refund' });
+    await expectOk(await api(page, 'POST', `/accounting/aw-refunds/${step.refund.id}/execute`, { expectedVersion: step.refund.version, bankTransactionId: out }));
+  } else if (step.kind === 'close') {
+    const closed = await api(page, 'POST', `/accounting/aw-requests/${requestId}/close`, { expectedVersion: file.version });
+    expect(closed.status, `${where}: close failed: ${show(closed)}`).toBe(200);
+  } else {
+    throw new Error(`${where}: unknown finish step ${step.kind}.`);
+  }
+  test.info().annotations.push({ type: 'leftover-finished', description: `${where}: ${step.note}` });
+}
+
 // Start of every family (R4): technician reads the quote context of the family's [E2E] order; an open root request
 // left by an earlier run is cleared by the accountant, then the technician session is restored. Never skips silently.
 export async function prepareFamily(page, family) {
@@ -171,7 +212,8 @@ export async function prepareFamily(page, family) {
     const leftover = context.openRootRequestId;
     test.info().annotations.push({ type: 'cleanup', description: `Cleared leftover [E2E] AW request ${leftover} on the ${family} order.` });
     await signInAs(page, 'accountant');
-    await clearOpenRequest(page, leftover);
+    // serviceOrderId from the quote context is the canonical service_orders id the request file carries.
+    await clearOpenRequest(page, leftover, { orderId: context.serviceOrderId });
     await signInAs(page, 'technician');
     context = await expectOk(await api(page, 'GET', `/technician/orders/${orderId}/aw-quote-context`));
     expect(context.openRootRequestId, `[E2E] ${family} order still has an open AW request after cleanup.`).toBeFalsy();
