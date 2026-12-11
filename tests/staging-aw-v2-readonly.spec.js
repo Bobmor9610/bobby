@@ -33,7 +33,10 @@ test.describe('AW v2 read-only checks on Staging', () => {
     await requireDeployedAw(page);
     await page.goto('/admin/accounting');
     await expect(page.getByRole('heading', { name: 'المحاسبة', exact: true })).toBeVisible();
-    // Rendered only by AccountantWorkspace, so the FinanceAdminGate fallback cannot satisfy this check.
+    // Rendered only by AccountantWorkspace, so the FinanceAdminGate fallback cannot satisfy these checks:
+    // the overview links to the queue, and the queue page carries the sections tablist.
+    await expect(page.getByRole('link', { name: 'فتح طابور الأعمال الإضافية' })).toBeVisible();
+    await page.goto('/admin/accounting/additional-works');
     await expect(page.getByRole('tablist', { name: 'أقسام المحاسبة' })).toBeVisible();
     // Refused on role before the body is read, so nothing is written.
     const res = await api(page, 'POST', '/accounting/bank-transactions', { direction: 'in', valueDate: '2026-12-09', amount: '1.00', bankReference: 'E2E-NO', purpose: 'unknown' });
