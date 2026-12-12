@@ -61,6 +61,18 @@ export const FINANCE_RPC = Object.freeze({
   knownFileKeys: spec("fin_read_known_file_keys", ["keys"]),
 });
 
+// Installation accounting phase 2 (supabase/migrations/20261212160000_installation_pricing_accruals.sql).
+// captureAccruals is the system sweep (no actor); the others are accountant commands for the later routes.
+export const INSTALLATION_RPC = Object.freeze({
+  captureAccruals: spec("inst_capture_accruals", ["limit"]),
+  saveEntitySource: spec("inst_save_entity_source", ["sourceKey", "customerAccountId", "actorUserId"]),
+  createPriceRule: spec("inst_create_price_rule", ["rule", "idempotencyKey", "fingerprint", "actorUserId", "workerRequestId"]),
+  updatePriceRule: spec("inst_update_price_rule", ["ruleId", "expectedVersion", "action", "actorUserId"]),
+  approveAccruals: spec("inst_approve_accruals", ["items", "actorUserId"]),
+  setManualPrice: spec("inst_set_manual_price", ["accrualId", "expectedVersion", "basis", "amount", "reason", "actorUserId"]),
+  exceptionGroups: spec("inst_read_exception_groups", ["actorUserId"]),
+});
+
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
 export function buildRpcBody({ params }, args = {}) {
