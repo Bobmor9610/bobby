@@ -137,7 +137,7 @@ ${taxCategory(percent, "        ")}
       </cac:TaxSubtotal>
     </cac:TaxTotal>
     <cac:Item>
-      <cbc:Name>${escapeXml(`دفعة مقدمة مستلمة عن ${requestRef} | Advance received`)}</cbc:Name>
+      <cbc:Name>${escapeXml(pp.lineNo ? `دفعة مقدمة مستلمة عن ${requestRef} بند ${pp.lineNo} | Advance received, line ${pp.lineNo}` : `دفعة مقدمة مستلمة عن ${requestRef} | Advance received`)}</cbc:Name>
       <cac:ClassifiedTaxCategory>
         <cbc:ID>S</cbc:ID>
         <cbc:Percent>${percent}</cbc:Percent>
@@ -201,17 +201,22 @@ export function buildSimplifiedInvoiceXml(p) {
   if (doc.typeCode === "388") {
     const pp = doc.prepayment;
     if (!pp || parseMoney(pp.gross) !== parseMoney(a.prepaid)) fail("EINV_TOTALS_INVALID", "prepayment");
-    // The ZATCA SDK reports BR-KSA-79/80 only as warnings, so enforce them here: KSA-31 + KSA-32 = BT-113 exactly, and
-    // KSA-32 = KSA-31 x rate within the rule's own +/-0.01 tolerance (line-by-line VAT rounding can differ by a halala).
-    const ppNet = parseMoney(pp.net); const ppVat = parseMoney(pp.vat);
-    if (ppNet + ppVat !== parseMoney(pp.gross)) fail("EINV_TOTALS_INVALID", "prepayment split");
-    const basisPoints = BigInt(Math.round(Number(percent) * 100));
-    const scaled = ppNet * basisPoints; const expectedVat = (scaled + (scaled >= 0n ? 5000n : -5000n)) / 10000n;
-    const gap = ppVat - expectedVat;
-    if (gap > 1n || gap < -1n) fail("EINV_TOTALS_INVALID", "prepayment vat");
     prepaid = a.prepaid; payable = a.payable;
     if (parseMoney(a.gross) - parseMoney(prepaid) !== parseMoney(payable)) fail("EINV_TOTALS_INVALID", "payable");
-    prepaymentLine = "\n" + prepaymentLineXml(doc.lines.length + 1, pp, original, percent, requestRef);
+    // The ZATCA SDK reports BR-KSA-79/80 only as warnings, so enforce them here. One deduction line per
+    // original line: KSA-32 = KSA-31 x rate within the rule's +/-0.01, and the sum of KSA-31 + KSA-32 = BT-113.
+    const parts = Array.isArray(doc.prepayments) && doc.prepayments.length ? doc.prepayments : [pp];
+    const basisPoints = BigInt(Math.round(Number(percent) * 100));
+    let partsGross = 0n;
+    for (const part of parts) {
+      const net = parseMoney(part.net); const vat = parseMoney(part.vat);
+      if (net + vat !== parseMoney(part.gross)) fail("EINV_TOTALS_INVALID", "prepayment split");
+      const scaled = net * basisPoints; const gap = vat - (scaled + (scaled >= 0n ? 5000n : -5000n)) / 10000n;
+      if (gap > 1n || gap < -1n) fail("EINV_TOTALS_INVALID", "prepayment vat");
+      partsGross += net + vat;
+    }
+    if (partsGross !== parseMoney(a.prepaid)) fail("EINV_TOTALS_INVALID", "prepayment parts");
+    prepaymentLine = parts.map((part, i) => "\n" + prepaymentLineXml(doc.lines.length + 1 + i, part, original, percent, requestRef)).join("");
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>

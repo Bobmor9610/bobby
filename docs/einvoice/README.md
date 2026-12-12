@@ -13,7 +13,7 @@ Status: local only. Nothing here is wired to a Worker route, a migration or a de
   - The order (credit notes before the final invoice) is provisional until the accountant confirms it.
 - `edge-api/src/services/einvoice/ublInvoice.js`: unsigned UBL 2.1 XML (simplified, `name="0200000"`) for all three types.
   - 381: `BillingReference` to the 386 and the reason in `InstructionNote` (KSA-10).
-  - 388: `ActualDeliveryDate`, plus a quantity-0 prepayment line that references the 386 and carries KSA-31/KSA-32. `PrepaidAmount` (BT-113) equals the 386 gross minus the credit notes, so `PayableAmount` is 0.00.
+  - 388: `ActualDeliveryDate`, plus one quantity-0 prepayment line per retained original line, each referencing the 386 and carrying that line's KSA-31/KSA-32. `PrepaidAmount` (BT-113) equals the 386 gross minus the credit notes, so `PayableAmount` is 0.00.
 - `edge-api/scripts/einvoice-local-sample.mjs`: writes document 0–3 of the three-line test example (386, 381 canceled line, 381 partial line, 388). It uses the owner-provided seller data and no customer data.
 - Tests: `edge-api/test/einvoiceDocumentPlan.test.js` and `edge-api/test/einvoiceUblInvoice.test.js`. The last test signs and validates the full 386 → 381 → 381 → 388 chain with the official SDK, chaining PIH, when the SDK is installed locally; otherwise it is skipped.
 
@@ -43,12 +43,13 @@ node edge-api/scripts/einvoice-local-sample.mjs 0 /tmp/rentit-386.xml - -
 Results on 2026-12-12:
 - 386, 381, 381 and 388, signed in sequence with the PIH chained, each passed XSD, EN, KSA, QR, SIGNATURE and PIH with zero warnings. The 388 shows TaxInclusive 302.45, Prepaid 302.45 and Payable 0.00.
 - As a control, a deliberately wrong 386 total fails with `BR-CO-15` (an error).
-- Severity finding: in SDK 3.4.9, BR-KSA-79, BR-KSA-80 and BR-CO-16 (the 388 prepayment rules) are warnings. A 388 with wrong prepaid VAT or a wrong prepaid amount still reports `GLOBAL VALIDATION RESULT = PASSED`. RentIT therefore enforces them itself: `ublInvoice.js` refuses (`EINV_TOTALS_INVALID`) a prepayment whose net + VAT differs from BT-113, or whose VAT differs from net × 15% by more than the rule's own ±0.01 tolerance.
-- Rounding finding: `documentPlan.js` rounds VAT line by line. The SDK accepts the 386 and 381 totals even several halalas off the total-level VAT, but the 388 prepayment line allows only ±0.01. In a random test, 88 of 17,454 requests with up to 6 lines (829 of 19,008 with up to 20) exceed that, so the builder refuses their 388. A rounding policy for the retained VAT is an open decision (item 1 below).
+- Severity finding: in SDK 3.4.9, BR-KSA-79, BR-KSA-80 and BR-CO-16 (the 388 prepayment rules) are warnings. A 388 with wrong prepaid VAT or a wrong prepaid amount still reports `GLOBAL VALIDATION RESULT = PASSED`. RentIT therefore enforces them itself: `ublInvoice.js` refuses (`EINV_TOTALS_INVALID`) any deduction line whose net + VAT differs from its gross, or whose VAT differs from net × 15% by more than the rule's own ±0.01, and deduction lines that do not add up to BT-113.
+- Rounding finding and fix: VAT is rounded per line (as in the ledger), so the summed VAT can differ by several halalas from VAT on the total. The SDK tolerates that on document totals (BR-S-09 allows 0.01 per invoice line), but BR-KSA-79 allows only ±0.01 per deduction line. A single deduction line was therefore off for some requests, mostly ones where every line is completed. The 388 now deducts per original line instead. BR-KSA-80 sums the deduction lines, and each line meets BR-KSA-79 exactly. No amount or refund changes. In random tests of 39,008 settled requests with up to 20 lines, every 388 was accepted by the builder. The SDK passed hard cases with zero warnings: 13 completed lines 3 halalas off on the total, and 17 lines with 10 credit notes.
+- An earlier option (move the halala difference into the last credit note) was dropped: it cannot help when every line is completed and no credit note exists.
 
 ## Not done yet (each a later stage)
 
-1. Retained-VAT rounding policy. For example, compute the retained VAT as round(retained net × 15%) and let the last credit note absorb the halala difference. This changes a refund by at most a few halalas, so it needs the owner's and the accountant's agreement.
+1. The accountant confirms the per-line deduction on the 388 and the document order (credit notes before the final invoice).
 2. Production signing in the Worker. The Worker cannot run Java, and Web Crypto has no secp256k1, so this needs a JavaScript implementation (ECDSA secp256k1, C14N 1.1, XAdES) or a separate signing service.
 3. Persistence: immutable documents, a per-unit counter (ICV) and hash chain (PIH), the reporting queue (simplified invoices within 24 hours), and archive.
 4. Operational gaps from the 2026-12-12 review: line-level cancellation by a supervisor, the customer approval link for partial execution, Moyasar, and structured seller address fields in `finance_supplier_profiles`.

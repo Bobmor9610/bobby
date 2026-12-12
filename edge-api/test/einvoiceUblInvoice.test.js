@@ -72,11 +72,13 @@ test("388 deducts the prepayment with a consistent split (BR-KSA-79/80 are only 
   assert.deepEqual(tag(xml, "PayableAmount"), ["0.00"]);
   assert.match(xml, /<cbc:DocumentTypeCode>386<\/cbc:DocumentTypeCode>/);
   assert.match(xml, new RegExp(`<cbc:UUID>${SAMPLE_PREPAYMENT_REF.uuid}</cbc:UUID>`));
-  // KSA-31 + KSA-32 = BT-113 and KSA-32 = KSA-31 x 15%: taxable subtotals are 263.00 (document) and 263.00 (prepayment line).
-  assert.deepEqual(tag(xml, "TaxableAmount"), ["263.00", "263.00"]);
-  const vats = tag(xml, "TaxAmount");
-  assert.equal(vats.filter((v) => v === "39.45").length >= 3, true);
-  assert.equal(Math.round(263.00 * 15) / 100, 39.45);
+  // One deduction line per original line (lines 1 and 3 are retained): KSA-31 x 15% = KSA-32 on each,
+  // and their sum 230.00 + 72.45 = BT-113. The first TaxableAmount is the document subtotal.
+  assert.deepEqual(tag(xml, "TaxableAmount"), ["263.00", "200.00", "63.00"]);
+  assert.equal((xml.match(/<cbc:DocumentTypeCode>386<\/cbc:DocumentTypeCode>/g) || []).length, 2);
+  assert.match(xml, /بند 1 \| Advance received, line 1/);
+  assert.match(xml, /<cbc:TaxAmount currencyID="SAR">30.00<\/cbc:TaxAmount>/);
+  assert.match(xml, /<cbc:TaxAmount currencyID="SAR">9.45<\/cbc:TaxAmount>/);
 });
 
 test("388 refuses a prepayment split the SDK would only warn about", () => {
@@ -84,13 +86,18 @@ test("388 refuses a prepayment split the SDK would only warn about", () => {
   const doc388 = plan.documents.find((d) => d.typeCode === "388");
   const base = { seller: SAMPLE_SELLER, invoiceNumber: "INV-2026-000002", uuid: "3cf5ee18-ee25-44ea-a444-2c37ba7f28be", issueDate: "2026-12-12", issueTime: "10:00:00", icv: 4, pih: INITIAL_PIH, original: SAMPLE_PREPAYMENT_REF, supplyDate: "2026-12-12" };
   assert.doesNotThrow(() => buildSimplifiedInvoiceXml({ ...base, document: doc388 }));
-  const vat = (v) => ({ ...doc388, prepayment: { ...doc388.prepayment, vat: v } });
-  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: vat("39.40") }), { code: "EINV_TOTALS_INVALID" });
-  // A one-halala rounding gap is inside BR-KSA-79's own tolerance and must not block the invoice.
-  const oneHalala = { ...doc388, amounts: { ...doc388.amounts, vat: "39.46", gross: "302.46", prepaid: "302.46" }, prepayment: { net: "263.00", vat: "39.46", gross: "302.46" } };
+  const withParts = (parts) => ({ ...doc388, prepayments: parts });
+  const [p1, p3] = doc388.prepayments;
+  assert.deepEqual([p1, p3], [{ lineNo: 1, net: "200.00", vat: "30.00", gross: "230.00" }, { lineNo: 3, net: "63.00", vat: "9.45", gross: "72.45" }]);
+  // Wrong VAT on one deduction line (KSA-32 != KSA-31 x 15%), with the split kept consistent.
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: withParts([{ ...p1, vat: "29.95", gross: "229.95" }, { ...p3, vat: "9.50", gross: "72.50" }]) }), { code: "EINV_TOTALS_INVALID" });
+  // Net + VAT != gross on a deduction line.
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: withParts([{ ...p1, net: "200.05" }, p3]) }), { code: "EINV_TOTALS_INVALID" });
+  // Deduction lines that do not add up to BT-113.
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: withParts([p1]) }), { code: "EINV_TOTALS_INVALID" });
+  // A one-halala gap is inside BR-KSA-79's own tolerance and must not block the invoice.
+  const oneHalala = { ...doc388, amounts: { ...doc388.amounts, vat: "39.46", gross: "302.46", prepaid: "302.46" }, prepayment: { net: "263.00", vat: "39.46", gross: "302.46" }, prepayments: [{ ...p1, vat: "30.01", gross: "230.01" }, p3] };
   assert.doesNotThrow(() => buildSimplifiedInvoiceXml({ ...base, document: oneHalala }));
-  const shifted = { ...doc388, prepayment: { ...doc388.prepayment, net: "263.05", vat: "39.40" } };
-  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: shifted }), { code: "EINV_TOTALS_INVALID" });
 });
 
 // Optional: the official ZATCA SDK on this machine (docs/einvoice/README.md). Skipped when absent (CI).

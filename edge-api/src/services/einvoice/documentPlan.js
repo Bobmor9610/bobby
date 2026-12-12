@@ -116,6 +116,9 @@ export function planIndividualDocuments(input) {
         amounts: { ...asMoney(retained), prepaid: money(retained.gross), payable: "0.00" },
         // The part of the 386 still held after the credit notes, applied in full (BT-113, KSA-31/32).
         prepayment: asMoney(retained),
+        // Deducted per original line: each line's VAT was rounded on its own net, so each deduction meets
+        // BR-KSA-79 (+/-0.01) exactly, whatever the number of lines; BR-KSA-80 sums them to BT-113.
+        prepayments: lines.filter((l) => l.retained.gross > 0n).map((l) => ({ lineNo: l.lineNo, ...asMoney(l.retained) })),
         lines: lines.filter((l) => l.retained.gross > 0n).map((l) => ({ lineNo: l.lineNo, label: l.label, unit: l.unit, unitPrice: l.unitPrice, quantity: l.executedQuantity, ...asMoney(l.retained) })),
       });
     }
