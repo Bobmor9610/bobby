@@ -37,6 +37,7 @@ MIGRATIONS="
 20261209110000_aw_accountant_alerts.sql
 20261209111000_fin_phase1_followup_reads.sql
 20261212090000_fin_service_role_lock_grants.sql
+20261212150000_einvoice_persistence.sql
 "
 count_sql="select count(*) from supabase_migrations.schema_migrations"
 count_before="$(docker exec "$container" psql -U postgres -d postgres -At -c "$count_sql")"

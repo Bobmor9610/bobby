@@ -184,6 +184,22 @@ grep -q '^{' "$tmp/supplier_profile.b" && ! grep -q 'ERROR' "$tmp/supplier_profi
 [ "$(q -c "select string_agg(version::text, ',' order by version) from public.finance_supplier_profiles")" = "1,2" ] || fail supplier_profile "versions are not 1,2"
 echo "race supplier_profile: ok"
 
+# 8. E-invoice chain: two documents signed against the same head, committed at once, as the Worker role. The first
+# takes ICV 1; the second waits on the unit row, then is refused (EINV_CHAIN_HEAD_MOVED) and stores nothing.
+c0='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ=='
+unit="$(q -c "select public.einv_open_unit('sandbox', 'race unit')->>'unitId'")"
+q -c "select public.einv_enqueue_issue_job('race:386:a', $req, '386', 'prepayment_received'); select public.einv_enqueue_issue_job('race:386:b', $req, '386', 'prepayment_received');" > /dev/null
+einv_commit() { # $1 = suffix, $2 = hash seed
+  x="<Invoice>$(printf '%0100d' 0)$1</Invoice>"
+  echo "set local role service_role; select public.einv_commit_document('sandbox', $unit, 1, '$c0', encode(sha256('$2'::bytea), 'base64'), 'race:386:$1', 'RACE-$1', gen_random_uuid(), '386', '0200000', $req, null, current_date, time '10:00:00', 100, 15, 115, '$x', encode(sha256(convert_to('$x', 'UTF8')), 'hex'), 'AQID', '1'); reset role;"
+}
+race einvoice_chain "$(einv_commit a seed-a)" "$(einv_commit b seed-b)"
+loser einvoice_chain 'PT409: EINV_CHAIN_HEAD_MOVED'
+[ "$(q -c "select count(*) from public.einvoice_documents where unit_id = $unit")" = "1" ] || fail einvoice_chain "document count is not 1"
+[ "$(q -c "select last_icv || ':' || (last_hash = encode(sha256('seed-a'::bytea), 'base64')) from public.einvoice_units where id = $unit")" = "1:true" ] || fail einvoice_chain "head is not the winner's"
+[ "$(q -c "select status from public.einvoice_issue_jobs where document_key = 'race:386:b'")" = "pending" ] || fail einvoice_chain "loser job changed"
+echo "race einvoice_chain: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3
