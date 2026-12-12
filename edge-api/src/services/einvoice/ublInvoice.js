@@ -13,7 +13,7 @@ const escapeXml = (value) => String(value)
 const UNIT_CODES = Object.freeze({ "متر": "MTR", "م": "MTR", "متر طولي": "MTR" });
 const unitCode = (unit) => UNIT_CODES[String(unit || "").trim()] || "PCE";
 
-const SUPPORTED = new Set(["386"]);
+const SUPPORTED = new Set(["386", "381", "388"]);
 
 function requireText(value, code) {
   if (typeof value !== "string" || value.trim() === "") fail(code);
@@ -101,6 +101,57 @@ function lineXml(line, percent) {
   </cac:InvoiceLine>`;
 }
 
+
+// KSA-10: reason for issuing a credit note (shown to the customer).
+const CREDIT_REASONS = Object.freeze({
+  line_canceled: "إلغاء بند قبل بدء التنفيذ ورد مبلغه | Line canceled before work started, amount refunded",
+  partial_execution: "تنفيذ جزئي للبند ورد قيمة غير المنفذ | Partial execution, unexecuted part refunded",
+});
+
+function requireSupplyDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) fail("EINV_SUPPLY_DATE_INVALID");
+  return value;
+}
+
+// The prepayment adjustment line of a final invoice (KSA-26..KSA-34): quantity 0, amount 0, and a
+// tax subtotal carrying the prepaid taxable amount and VAT, referencing the 386.
+function prepaymentLineXml(id, pp, original, percent, requestRef) {
+  return `  <cac:InvoiceLine>
+    <cbc:ID>${id}</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="PCE">0.00</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="SAR">0.00</cbc:LineExtensionAmount>
+    <cac:DocumentReference>
+      <cbc:ID>${escapeXml(original.number)}</cbc:ID>
+      <cbc:UUID>${original.uuid}</cbc:UUID>
+      <cbc:IssueDate>${original.issueDate}</cbc:IssueDate>
+      <cbc:IssueTime>${original.issueTime}</cbc:IssueTime>
+      <cbc:DocumentTypeCode>386</cbc:DocumentTypeCode>
+    </cac:DocumentReference>
+    <cac:TaxTotal>
+      <cbc:TaxAmount currencyID="SAR">0.00</cbc:TaxAmount>
+      <cbc:RoundingAmount currencyID="SAR">0.00</cbc:RoundingAmount>
+      <cac:TaxSubtotal>
+        <cbc:TaxableAmount currencyID="SAR">${pp.net}</cbc:TaxableAmount>
+        <cbc:TaxAmount currencyID="SAR">${pp.vat}</cbc:TaxAmount>
+${taxCategory(percent, "        ")}
+      </cac:TaxSubtotal>
+    </cac:TaxTotal>
+    <cac:Item>
+      <cbc:Name>${escapeXml(`دفعة مقدمة مستلمة عن ${requestRef} | Advance received`)}</cbc:Name>
+      <cac:ClassifiedTaxCategory>
+        <cbc:ID>S</cbc:ID>
+        <cbc:Percent>${percent}</cbc:Percent>
+        <cac:TaxScheme>
+          <cbc:ID>VAT</cbc:ID>
+        </cac:TaxScheme>
+      </cac:ClassifiedTaxCategory>
+    </cac:Item>
+    <cac:Price>
+      <cbc:PriceAmount currencyID="SAR">0.00</cbc:PriceAmount>
+    </cac:Price>
+  </cac:InvoiceLine>`;
+}
+
 /**
  * @param {object} p
  * @param {object} p.document  one entry of planIndividualDocuments().documents; lines need unitPrice
@@ -108,6 +159,8 @@ function lineXml(line, percent) {
  * @param {string} p.invoiceNumber, p.uuid, p.issueDate (YYYY-MM-DD), p.issueTime (HH:MM:SS), p.pih (base64)
  * @param {number} p.icv       invoice counter value, integer >= 1
  * @param {string} p.vatPercent "15.00"
+ * @param {object} [p.original] the 386 this document refers to: { number, uuid, issueDate, issueTime } (381 and 388)
+ * @param {string} [p.supplyDate] YYYY-MM-DD, actual delivery date (388)
  */
 export function buildSimplifiedInvoiceXml(p) {
   const doc = p?.document;
@@ -121,6 +174,45 @@ export function buildSimplifiedInvoiceXml(p) {
   const a = doc.amounts;
   const lineTotal = doc.lines.reduce((sum, line) => sum + parseMoney(line.net), 0n);
   if (formatMoney(lineTotal) !== a.net) fail("EINV_TOTALS_INVALID", "lines != net");
+  const requestRef = doc.key.split(":")[0];
+  const original = doc.typeCode === "386" ? null : p.original;
+  if (original) {
+    requireText(original.number, "EINV_REFERENCE_INVALID");
+    if (!/^[0-9a-f-]{36}$/.test(original.uuid || "") || !/^\d{4}-\d{2}-\d{2}$/.test(original.issueDate || "") || !/^\d{2}:\d{2}:\d{2}$/.test(original.issueTime || "")) fail("EINV_REFERENCE_INVALID");
+  } else if (doc.typeCode !== "386") fail("EINV_REFERENCE_INVALID");
+  const note = {
+    386: `دفعة مقدمة عن طلب الأعمال الإضافية ${requestRef}`,
+    381: `إشعار دائن عن طلب الأعمال الإضافية ${requestRef}`,
+    388: `فاتورة نهائية عن طلب الأعمال الإضافية ${requestRef}`,
+  }[doc.typeCode];
+  const billingReference = doc.typeCode === "381" ? `
+  <cac:BillingReference>
+    <cac:InvoiceDocumentReference>
+      <cbc:ID>${escapeXml(original.number)}</cbc:ID>
+    </cac:InvoiceDocumentReference>
+  </cac:BillingReference>` : "";
+  const delivery = doc.typeCode === "388" ? `
+  <cac:Delivery>
+    <cbc:ActualDeliveryDate>${requireSupplyDate(p.supplyDate)}</cbc:ActualDeliveryDate>
+  </cac:Delivery>` : "";
+  const instruction = doc.typeCode === "381" ? `
+    <cbc:InstructionNote>${escapeXml(CREDIT_REASONS[doc.reason] || fail("EINV_REASON_INVALID", doc.reason))}</cbc:InstructionNote>` : "";
+  let prepaid = "0.00"; let payable = a.gross; let prepaymentLine = "";
+  if (doc.typeCode === "388") {
+    const pp = doc.prepayment;
+    if (!pp || parseMoney(pp.gross) !== parseMoney(a.prepaid)) fail("EINV_TOTALS_INVALID", "prepayment");
+    // The ZATCA SDK reports BR-KSA-79/80 only as warnings, so enforce them here: KSA-31 + KSA-32 = BT-113 exactly, and
+    // KSA-32 = KSA-31 x rate within the rule's own +/-0.01 tolerance (line-by-line VAT rounding can differ by a halala).
+    const ppNet = parseMoney(pp.net); const ppVat = parseMoney(pp.vat);
+    if (ppNet + ppVat !== parseMoney(pp.gross)) fail("EINV_TOTALS_INVALID", "prepayment split");
+    const basisPoints = BigInt(Math.round(Number(percent) * 100));
+    const scaled = ppNet * basisPoints; const expectedVat = (scaled + (scaled >= 0n ? 5000n : -5000n)) / 10000n;
+    const gap = ppVat - expectedVat;
+    if (gap > 1n || gap < -1n) fail("EINV_TOTALS_INVALID", "prepayment vat");
+    prepaid = a.prepaid; payable = a.payable;
+    if (parseMoney(a.gross) - parseMoney(prepaid) !== parseMoney(payable)) fail("EINV_TOTALS_INVALID", "payable");
+    prepaymentLine = "\n" + prepaymentLineXml(doc.lines.length + 1, pp, original, percent, requestRef);
+  }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2">
@@ -130,9 +222,9 @@ export function buildSimplifiedInvoiceXml(p) {
   <cbc:IssueDate>${p.issueDate}</cbc:IssueDate>
   <cbc:IssueTime>${p.issueTime}</cbc:IssueTime>
   <cbc:InvoiceTypeCode name="${doc.subtype}">${doc.typeCode}</cbc:InvoiceTypeCode>
-  <cbc:Note languageID="ar">${escapeXml(`دفعة مقدمة عن طلب الأعمال الإضافية ${doc.key.split(":")[0]}`)}</cbc:Note>
+  <cbc:Note languageID="ar">${escapeXml(note)}</cbc:Note>
   <cbc:DocumentCurrencyCode>SAR</cbc:DocumentCurrencyCode>
-  <cbc:TaxCurrencyCode>SAR</cbc:TaxCurrencyCode>
+  <cbc:TaxCurrencyCode>SAR</cbc:TaxCurrencyCode>${billingReference}
   <cac:AdditionalDocumentReference>
     <cbc:ID>ICV</cbc:ID>
     <cbc:UUID>${p.icv}</cbc:UUID>
@@ -149,9 +241,9 @@ export function buildSimplifiedInvoiceXml(p) {
   </cac:Signature>
 ${sellerXml(p.seller)}
   <cac:AccountingCustomerParty>
-  </cac:AccountingCustomerParty>
+  </cac:AccountingCustomerParty>${delivery}
   <cac:PaymentMeans>
-    <cbc:PaymentMeansCode>${p.paymentMeansCode || "10"}</cbc:PaymentMeansCode>
+    <cbc:PaymentMeansCode>${p.paymentMeansCode || "10"}</cbc:PaymentMeansCode>${instruction}
   </cac:PaymentMeans>
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="SAR">${a.vat}</cbc:TaxAmount>
@@ -169,10 +261,10 @@ ${taxCategory(percent, "      ")}
     <cbc:TaxExclusiveAmount currencyID="SAR">${a.net}</cbc:TaxExclusiveAmount>
     <cbc:TaxInclusiveAmount currencyID="SAR">${a.gross}</cbc:TaxInclusiveAmount>
     <cbc:AllowanceTotalAmount currencyID="SAR">0.00</cbc:AllowanceTotalAmount>
-    <cbc:PrepaidAmount currencyID="SAR">0.00</cbc:PrepaidAmount>
-    <cbc:PayableAmount currencyID="SAR">${a.gross}</cbc:PayableAmount>
+    <cbc:PrepaidAmount currencyID="SAR">${prepaid}</cbc:PrepaidAmount>
+    <cbc:PayableAmount currencyID="SAR">${payable}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
-${doc.lines.map((line) => lineXml(line, percent)).join("\n")}
+${doc.lines.map((line) => lineXml(line, percent)).join("\n")}${prepaymentLine}
 </Invoice>
 `;
 }

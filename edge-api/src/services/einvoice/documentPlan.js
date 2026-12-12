@@ -114,6 +114,8 @@ export function planIndividualDocuments(input) {
       documents.push({
         key: `${ref}:388`, typeCode: "388", subtype: "0200000", reason: "final_settlement", references: prepaymentKey,
         amounts: { ...asMoney(retained), prepaid: money(retained.gross), payable: "0.00" },
+        // The part of the 386 still held after the credit notes, applied in full (BT-113, KSA-31/32).
+        prepayment: asMoney(retained),
         lines: lines.filter((l) => l.retained.gross > 0n).map((l) => ({ lineNo: l.lineNo, label: l.label, unit: l.unit, unitPrice: l.unitPrice, quantity: l.executedQuantity, ...asMoney(l.retained) })),
       });
     }

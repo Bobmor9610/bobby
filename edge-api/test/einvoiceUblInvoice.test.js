@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { planIndividualDocuments } from "../src/services/einvoice/documentPlan.js";
 import { buildSimplifiedInvoiceXml } from "../src/services/einvoice/ublInvoice.js";
-import { INITIAL_PIH, SAMPLE_REQUEST, SAMPLE_SELLER, sampleXml } from "../scripts/einvoice-local-sample.mjs";
+import { INITIAL_PIH, SAMPLE_PREPAYMENT_REF, SAMPLE_REQUEST, SAMPLE_SETTLED_REQUEST, SAMPLE_SELLER, sampleDocumentXml, sampleXml } from "../scripts/einvoice-local-sample.mjs";
 
 const fixed = { issueDate: "2026-12-12", issueTime: "10:15:00" };
 const tag = (xml, name) => [...xml.matchAll(new RegExp(`<cbc:${name}[^>]*>([^<]*)</cbc:${name}>`, "g"))].map((m) => m[1]);
@@ -42,21 +42,75 @@ test("text is XML-escaped", () => {
 test("refuses unsupported documents and invalid seller or header data", () => {
   const plan = planIndividualDocuments({ ...SAMPLE_REQUEST, lines: SAMPLE_REQUEST.lines.map((l) => ({ ...l, state: "canceled", executedQuantity: undefined })) });
   const ok = { document: plan.documents[0], seller: SAMPLE_SELLER, invoiceNumber: "INV-1", uuid: "3cf5ee18-ee25-44ea-a444-2c37ba7f28be", ...fixed, icv: 1, pih: INITIAL_PIH };
-  assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, document: plan.documents[1] }), { code: "EINV_DOCUMENT_UNSUPPORTED" });
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, document: { ...plan.documents[0], typeCode: "383" } }), { code: "EINV_DOCUMENT_UNSUPPORTED" });
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, document: plan.documents[1] }), { code: "EINV_REFERENCE_INVALID" });
   assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, uuid: "x" }), { code: "EINV_UUID_INVALID" });
   assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, icv: 0 }), { code: "EINV_ICV_INVALID" });
   assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, seller: { ...SAMPLE_SELLER, vatNumber: "123" } }), { code: "EINV_SELLER_INVALID" });
   assert.throws(() => buildSimplifiedInvoiceXml({ ...ok, seller: { ...SAMPLE_SELLER, address: { ...SAMPLE_SELLER.address, postalCode: "3245" } } }), { code: "EINV_SELLER_ADDRESS_INVALID" });
 });
 
+test("381 credit notes reference the 386 and state their reason", () => {
+  const line2 = sampleDocumentXml(1, fixed);
+  assert.match(line2, /<cbc:InvoiceTypeCode name="0200000">381<\/cbc:InvoiceTypeCode>/);
+  assert.match(line2, /<cac:BillingReference>\s*<cac:InvoiceDocumentReference>\s*<cbc:ID>INV-2026-000001<\/cbc:ID>/);
+  assert.match(line2, /<cbc:InstructionNote>إلغاء بند قبل بدء التنفيذ/);
+  assert.deepEqual(tag(line2, "TaxInclusiveAmount"), ["155.25"]);
+  const line3 = sampleDocumentXml(2, fixed);
+  assert.match(line3, /<cbc:InstructionNote>تنفيذ جزئي للبند/);
+  assert.deepEqual(tag(line3, "TaxInclusiveAmount"), ["31.05"]);
+  assert.match(line3, /<cbc:InvoicedQuantity unitCode="MTR">3<\/cbc:InvoicedQuantity>/);
+  assert.deepEqual(tag(line3, "Amount"), ["3.00"]); // the canceled share of the 10.00 discount
+});
+
+test("388 deducts the prepayment with a consistent split (BR-KSA-79/80 are only SDK warnings)", () => {
+  const xml = sampleDocumentXml(3, fixed);
+  assert.match(xml, /<cbc:InvoiceTypeCode name="0200000">388<\/cbc:InvoiceTypeCode>/);
+  assert.match(xml, /<cbc:ActualDeliveryDate>2026-12-12<\/cbc:ActualDeliveryDate>/);
+  assert.deepEqual(tag(xml, "TaxInclusiveAmount"), ["302.45"]);
+  assert.deepEqual(tag(xml, "PrepaidAmount"), ["302.45"]);
+  assert.deepEqual(tag(xml, "PayableAmount"), ["0.00"]);
+  assert.match(xml, /<cbc:DocumentTypeCode>386<\/cbc:DocumentTypeCode>/);
+  assert.match(xml, new RegExp(`<cbc:UUID>${SAMPLE_PREPAYMENT_REF.uuid}</cbc:UUID>`));
+  // KSA-31 + KSA-32 = BT-113 and KSA-32 = KSA-31 x 15%: taxable subtotals are 263.00 (document) and 263.00 (prepayment line).
+  assert.deepEqual(tag(xml, "TaxableAmount"), ["263.00", "263.00"]);
+  const vats = tag(xml, "TaxAmount");
+  assert.equal(vats.filter((v) => v === "39.45").length >= 3, true);
+  assert.equal(Math.round(263.00 * 15) / 100, 39.45);
+});
+
+test("388 refuses a prepayment split the SDK would only warn about", () => {
+  const plan = planIndividualDocuments(SAMPLE_SETTLED_REQUEST);
+  const doc388 = plan.documents.find((d) => d.typeCode === "388");
+  const base = { seller: SAMPLE_SELLER, invoiceNumber: "INV-2026-000002", uuid: "3cf5ee18-ee25-44ea-a444-2c37ba7f28be", issueDate: "2026-12-12", issueTime: "10:00:00", icv: 4, pih: INITIAL_PIH, original: SAMPLE_PREPAYMENT_REF, supplyDate: "2026-12-12" };
+  assert.doesNotThrow(() => buildSimplifiedInvoiceXml({ ...base, document: doc388 }));
+  const vat = (v) => ({ ...doc388, prepayment: { ...doc388.prepayment, vat: v } });
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: vat("39.40") }), { code: "EINV_TOTALS_INVALID" });
+  // A one-halala rounding gap is inside BR-KSA-79's own tolerance and must not block the invoice.
+  const oneHalala = { ...doc388, amounts: { ...doc388.amounts, vat: "39.46", gross: "302.46", prepaid: "302.46" }, prepayment: { net: "263.00", vat: "39.46", gross: "302.46" } };
+  assert.doesNotThrow(() => buildSimplifiedInvoiceXml({ ...base, document: oneHalala }));
+  const shifted = { ...doc388, prepayment: { ...doc388.prepayment, net: "263.05", vat: "39.40" } };
+  assert.throws(() => buildSimplifiedInvoiceXml({ ...base, document: shifted }), { code: "EINV_TOTALS_INVALID" });
+});
+
 // Optional: the official ZATCA SDK on this machine (docs/einvoice/README.md). Skipped when absent (CI).
 const fatoora = join(homedir(), ".local/share/rentit-zatca/fatoora-local");
-test("ZATCA SDK: signed 386 sample passes every check", { skip: !existsSync(fatoora) && "local ZATCA SDK not installed", timeout: 120000 }, () => {
+const sdkConfig = join(homedir(), ".local/share/rentit-zatca/sdk/Configuration/config.local-test.json");
+test("ZATCA SDK: 386 -> 381 -> 381 -> 388 chain passes every check with zero warnings", { skip: !existsSync(fatoora) && "local ZATCA SDK not installed", timeout: 300000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), "einv-"));
-  writeFileSync(join(dir, "in.xml"), sampleXml(fixed));
-  execFileSync(fatoora, ["-sign", "-invoice", "in.xml", "-signedInvoice", "signed.xml"], { cwd: dir, stdio: "pipe" });
-  const out = execFileSync(fatoora, ["-validate", "-invoice", "signed.xml"], { cwd: dir, stdio: "pipe" }).toString();
-  for (const check of ["XSD", "EN", "KSA", "QR", "SIGNATURE", "PIH"]) assert.match(out, new RegExp(`\\[${check}\\] validation result : PASSED`), check);
-  assert.match(out, /GLOBAL VALIDATION RESULT = PASSED/);
-  assert.ok(readFileSync(join(dir, "signed.xml"), "utf8").includes("<cbc:ID>QR</cbc:ID>"));
+  const config = JSON.parse(readFileSync(sdkConfig, "utf8"));
+  let pih = INITIAL_PIH;
+  for (const index of [0, 1, 2, 3]) {
+    writeFileSync(join(dir, `pih${index}.txt`), pih);
+    writeFileSync(join(dir, `config${index}.json`), JSON.stringify({ ...config, pihPath: join(dir, `pih${index}.txt`) }));
+    writeFileSync(join(dir, `in${index}.xml`), sampleDocumentXml(index, { ...fixed, pih }));
+    const env = { ...process.env, SDK_CONFIG: join(dir, `config${index}.json`) };
+    const run = (args) => execFileSync("bash", ["-c", `export PATH="$HOME/.local/share/rentit-zatca/jdk11/bin:$PATH" FATOORA_HOME="$HOME/.local/share/rentit-zatca/sdk/Apps"; exec bash "$FATOORA_HOME/fatoora" "$@"`, "fatoora", ...args], { cwd: dir, env, stdio: "pipe" }).toString();
+    const signed = run(["-sign", "-invoice", `in${index}.xml`, "-signedInvoice", `signed${index}.xml`]);
+    const out = run(["-validate", "-invoice", `signed${index}.xml`]);
+    for (const check of ["XSD", "EN", "KSA", "QR", "SIGNATURE", "PIH"]) assert.match(out, new RegExp(`\\[${check}\\] validation result : PASSED`), `doc ${index} ${check}`);
+    assert.match(out, /GLOBAL VALIDATION RESULT = PASSED/, `doc ${index}`);
+    assert.doesNotMatch(out, /\[WARN\]/, `doc ${index} warnings`);
+    pih = signed.match(/INVOICE HASH = ([A-Za-z0-9+/=]+)/)[1];
+  }
 });
