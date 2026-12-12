@@ -102,8 +102,54 @@ Before signing is activated (no CSID secret set), jobs simply stay
 4. A cron every 30 minutes alerts the accountant for any document not
    reported after 12 hours, which leaves 12 hours before the 24-hour limit.
 
-Tax invoices for businesses (B2B, clearance before handing to the customer)
-are out of scope until the accountant confirms whether we sell to businesses.
+## 5b. Tax invoices for companies (B2B), owner confirmed 2026-12-12
+
+The owner confirmed RentIT sells to companies. A company request
+(`buyer_kind = company`) goes `awaiting_company_approval` → `ready_to_execute`
+with no prepayment, and is invoiced after execution on its payment terms.
+Today that invoice is issued in Daftra and only its number is recorded
+(`aw_external_invoices`).
+
+What changes for these documents:
+
+| | Simplified (individuals) | Standard (companies) |
+|---|---|---|
+| Subtype (KSA-2) | `0200000` | `0100000` |
+| Sent to ZATCA | reporting, within 24 h after giving it to the customer | **clearance, before** giving it to the customer |
+| Documents | 386, 381, 388 | 388 after execution; 381 for a later correction or refund |
+| Buyer data | none required | VAT number (BT-48), or CR number (BT-46, `CRN`) if not VAT-registered; full national address |
+
+Clearance flow:
+
+1. Same chain, same unit, same commit step as section 3 (one ICV/PIH chain
+   per unit for both kinds).
+2. The issue-jobs consumer sends the document to the clearance API right
+   after commit and stores the XML that ZATCA returns (cleared copy) next to
+   the one we sent. **Only the cleared copy is given to the customer.**
+3. Rejected by ZATCA: the invoice does not exist for the customer. The
+   accountant fixes the data (usually the buyer's address or VAT number) and
+   a new document is issued. The used ICV is not reused. How a rejected
+   document affects the next PIH is verified in the ZATCA sandbox before
+   this is built.
+4. ZATCA unavailable: the job stays `pending` and is retried. The company
+   invoice is late but never issued without clearance.
+
+Data gaps found (read-only check, 2026-12-12):
+
+- `customer_accounts.address` is free JSON. BR-KSA-63 (SDK 3.4.9) requires,
+  for a Saudi buyer: street (BT-50), building number (KSA-18), postal code
+  (BT-53), city (BT-52), district (KSA-4), country (BT-55). The account form
+  needs these fields as required inputs. Production has no customer accounts
+  yet, so nothing needs migrating.
+- The seller profile (`finance_supplier_profiles`) has address line, city and
+  postal code only; it needs street, building number and district as well.
+- `ublInvoice.js` builds simplified documents only; a standard 388/381 needs
+  the buyer party and the `0100000` subtype.
+
+**One issuer per request.** While Daftra is still in use, a request must be
+invoiced either in Daftra or in RentIT, never both. The proposal: the switch
+happens on a fixed date per buyer kind; requests created before it stay in
+Daftra to the end.
 
 ## 6. Archive and access
 
@@ -123,8 +169,9 @@ are out of scope until the accountant confirms whether we sell to businesses.
 2. Issue-jobs consumer with the sandbox CSID, then Staging tests including
    two consumers racing (the commit check must refuse one).
 3. Reporting consumer and the 12-hour alert, against the ZATCA sandbox.
-4. Accountant read routes and the printable copy.
-5. Connect the triggers (receipt → 386; line changes → 381/388).
+4. Clearance for company invoices (standard 388/381), structured buyer and seller address fields.
+5. Accountant read routes and the printable copy.
+6. Connect the triggers (receipt → 386; line changes → 381/388; company execution → 388).
 
 ## 8. Decisions needed
 
@@ -135,3 +182,8 @@ are out of scope until the accountant confirms whether we sell to businesses.
   matches the remittance? Needs the accountant.
 - **D3, retention period:** the number of years documents are kept. Needs
   the accountant.
+- **D4, switch from Daftra:** the date from which RentIT, not Daftra, issues
+  invoices, for individuals and for companies (may differ). Owner and
+  accountant.
+- **D5, company invoice timing:** one invoice per request after execution, or
+  a periodic (e.g. monthly) invoice per company. Needs the accountant.
