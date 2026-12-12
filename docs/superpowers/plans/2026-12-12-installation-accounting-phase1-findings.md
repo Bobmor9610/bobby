@@ -56,3 +56,8 @@ outside the ledger (or an opening balance entered by the accountant).
 4. Contractor captured at accrual (recommended), so later team changes do not move earned pay.
 5. Entity register: Zamil and other entities as company `customer_accounts` (recommended, reuses AW parties) or a
    separate installation entity table.
+
+## 6. Owner decisions (2026-12-12)
+
+All five recommendations approved: start date 2026-12-01; Zamil claim and contractor accrual at Zamil closure;
+Delivery has its own price lists; contractor captured at accrual; entities are company `customer_accounts`.
