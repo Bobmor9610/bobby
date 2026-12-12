@@ -804,3 +804,14 @@ Migration `20261201100000_day_close_notifications.sql` adds `day_close_notificat
   System owners are read from `system_authority_grants` (`authority = 'system_owner'`, `revoked_at is null`) joined to
   active `users`.
 
+
+### E-invoice persistence, step 1 (local candidate, 2026-12-12)
+
+`20261212150000_einvoice_persistence.sql` (design: `docs/einvoice/persistence-design.md`) adds four tables, RLS on, no browser grants, no delete grant for `service_role`:
+
+- `einvoice_units`: one signing unit (EGS) per row with its chain head (`last_icv`, `last_hash`; the first PIH is the SDK constant, base64 of hex sha256("0")). One active unit per environment (`sandbox|simulation|production`). A trigger lets the head move only one step onto an existing document whose PIH is the old head; identity fields are fixed; retiring is final. No deletes.
+- `einvoice_issue_jobs`: one row per document key from `documentPlan.js` (`AWR-…:386` etc.); status `pending → issued|failed|blocked`, `failed|blocked → pending`; `issued` is final and needs the matching document. No deletes.
+- `einvoice_documents`: insert only (update, delete and truncate refused, also for the superuser). A trigger checks the unit is active, `icv = last_icv + 1` and `pih = last_hash`, the job is pending with the same request and type, `xml_sha256` is the SHA-256 of `signed_xml`, and a 381 references a 386/388 of the same request (a 388 may reference only a 386, or nothing for a company invoice).
+- `einvoice_submissions`: insert only, one row per reporting or clearance attempt; the result must match the kind; the cleared XML is stored only for `CLEARED*`.
+
+Functions (`security invoker`, empty `search_path`, `service_role` only): `einv_open_unit`, `einv_read_chain_head`, `einv_enqueue_issue_job` (idempotent per key) and `einv_commit_document` (locks unit then job; refuses a moved head with `PT409 EINV_CHAIN_HEAD_MOVED` and stores nothing; a retry of an issued key with the same hash returns `replayed: true`). Checks: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/einvoice_persistence.sql` (as `service_role`, rolled back) and race `einvoice_chain` in `supabase/tests/aw_finance_concurrency.sh`. Not applied to Staging or Production.
