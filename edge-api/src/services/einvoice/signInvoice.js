@@ -115,6 +115,11 @@ export function parsePrivateKey(key) {
   return secret;
 }
 
+/** Refuses (EINV_KEY_CERT_MISMATCH) a private key whose public key is not the certificate's. */
+export function assertKeyMatchesCertificate(secret, cert) {
+  if (bytesToHex(secp256k1.getPublicKey(secret, false)) !== bytesToHex(cert.publicKey)) fail("EINV_KEY_CERT_MISMATCH");
+}
+
 // ---------- invoice text ----------
 const SIGNATURE_RE = /<cac:Signature>[\s\S]*?<\/cac:Signature>/;
 const QR_RE = /<cac:AdditionalDocumentReference>\s*<cbc:ID>QR<\/cbc:ID>[\s\S]*?<\/cac:AdditionalDocumentReference>/;
@@ -254,7 +259,7 @@ export function signSimplifiedInvoice(p) {
   if (!SIGNATURE_RE.test(xml)) fail("EINV_XML_NOT_CANONICAL", "cac:Signature");
   const secret = parsePrivateKey(p.privateKey);
   const cert = parseCertificate(p.certificate);
-  if (bytesToHex(secp256k1.getPublicKey(secret, false)) !== bytesToHex(cert.publicKey)) fail("EINV_KEY_CERT_MISMATCH");
+  assertKeyMatchesCertificate(secret, cert);
 
   // Final layout first: the QR reference before cac:Signature and UBLExtensions as the first child.
   // Their own markup is excluded from the hash, but the whitespace around them is not, so the hash is

@@ -60,10 +60,33 @@ Stage 3 results on 2026-12-12 (signing by `signInvoice.js`, validation by the SD
 - In workerd (Miniflare, `nodejs_compat`), the bundled signer gives the same hash and a byte-identical signed document to Node.
 - Found on the way: the builder wrote `schemeID` before `schemeAgencyID`. C14N sorts attributes, so the hash differed from the SDK's. The builder now sorts them, and the signer refuses unsorted attributes.
 
+## Key custody (owner decision 2026-12-12: Worker secret)
+
+`edge-api/src/services/einvoice/signingCredentials.js` reads the CSID from the Worker environment:
+
+| Name | Kind | Value |
+|---|---|---|
+| `ZATCA_CSID_PRIVATE_KEY` | secret | secp256k1 key, SEC1 (`EC PRIVATE KEY`) or PKCS#8 |
+| `ZATCA_CSID_CERTIFICATE` | secret | the CSID certificate issued for that key |
+| `ZATCA_ENVIRONMENT` | var | `sandbox`, `simulation` or `production` |
+
+- The module refuses, by error code and without printing any value:
+  - missing configuration (`EINV_SIGNING_NOT_CONFIGURED`);
+  - a key that does not belong to the certificate (`EINV_KEY_CERT_MISMATCH`, at load);
+  - a production CSID on any Worker other than Production, and a sandbox or simulation CSID on Production (`EINV_SIGNING_ENVIRONMENT_MISMATCH`). Production is the Worker without `ENVIRONMENT`, as in `supabaseTargetGuard.js`.
+- The returned signer is frozen and exposes only the environment, the certificate serial and the issuer. The key stays inside a closure.
+- Nothing is configured yet. Activation, per environment and each step only with the owner's approval for that exact action:
+  1. Onboard with ZATCA (sandbox, then simulation, then production). The private key and CSR are generated on the owner's machine and never pass through chat, Git or command arguments.
+  2. Load each secret from a mode-600 file through standard input, for example `wrangler secret put ZATCA_CSID_PRIVATE_KEY --env staging < key-file`. Staging receives only a simulation CSID.
+  3. Add `ZATCA_ENVIRONMENT` to that environment's `[vars]`. Add the two secret names to its `secrets.required` list in the same change, not before, because listing them earlier would block every deployment until they exist.
+  4. Delete the local key file once the secret is confirmed by `wrangler secret list` (the list shows names only).
+- Rotation: when a CSID is renewed, replace both secrets together. Documents already signed keep their old signature and are never re-signed.
+- A leaked key is handled like any other leaked credential: revoke the CSID with ZATCA, onboard again, replace the secrets.
+
 ## Not done yet (each a later stage)
 
 1. The accountant confirms the per-line deduction on the 388 and the document order (credit notes before the final invoice).
-2. Key custody for production signing: where the CSID private key lives (a Worker secret or a separate signing service), rotation, and who may trigger signing. The signing code itself exists (stage 3).
+2. Who may trigger signing (role and route), once persistence exists. The key custody code is ready (Worker secret, above); no secret is set.
 3. Persistence: immutable documents, a per-unit counter (ICV) and hash chain (PIH), the reporting queue (simplified invoices within 24 hours), and archive.
 4. Operational gaps from the 2026-12-12 review: line-level cancellation by a supervisor, the customer approval link for partial execution, Moyasar, and structured seller address fields in `finance_supplier_profiles`.
 5. The ZATCA simulation portal, then compliance onboarding (CSID), then production. Each needs a separate owner approval.
