@@ -26,6 +26,8 @@
     "wrangler": "^4.118.0"
   },
   "dependencies": {
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
     "@supabase/server": "^1.4.0",
     "fflate": "^0.8.3",
     "jspdf": "4.2.1",

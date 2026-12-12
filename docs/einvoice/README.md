@@ -1,4 +1,4 @@
-# E-invoicing (ZATCA), local stages 1 and 2
+# E-invoicing (ZATCA), local stages 1 to 3
 
 Status: local only. Nothing here is wired to a Worker route, a migration or a deployment. RentIT keeps recording external (Daftra) invoice references (`aw_external_invoices`) until the owner approves a cut-over. Owner decision of 2026-12-12: RentIT issues the invoices itself only after it is proven compliant and able to issue.
 
@@ -14,8 +14,14 @@ Status: local only. Nothing here is wired to a Worker route, a migration or a de
 - `edge-api/src/services/einvoice/ublInvoice.js`: unsigned UBL 2.1 XML (simplified, `name="0200000"`) for all three types.
   - 381: `BillingReference` to the 386 and the reason in `InstructionNote` (KSA-10).
   - 388: `ActualDeliveryDate`, plus one quantity-0 prepayment line per retained original line, each referencing the 386 and carrying that line's KSA-31/KSA-32. `PrepaidAmount` (BT-113) equals the 386 gross minus the credit notes, so `PayableAmount` is 0.00.
+- `edge-api/src/services/einvoice/signInvoice.js`: signs the builder's XML in plain JavaScript (`@noble/curves` secp256k1, `@noble/hashes` SHA-256; no Java, no Web Crypto). It adds the XAdES block, the QR (tags 1–9) and the hash. The caller supplies the key, the CSID certificate and the signing time. It stores nothing and is not wired to a route.
+  - Recipes, each confirmed against SDK 3.4.9 output:
+    - Invoice hash: the SDK applies its own `invoice.xsl` (identity copy minus UBLExtensions, cac:Signature and the QR reference), then C14N 1.1, then SHA-256 in base64. The builder writes canonical text (sorted attributes, `& < >` escaping only, no self-closing tags), so the signer cuts the three elements and hashes the text. It refuses (`EINV_XML_NOT_CANONICAL`) anything that is not canonical.
+    - Signature: ECDSA secp256k1 with SHA-256 over the 32 hash bytes, DER, base64.
+    - Certificate digest and signed-properties digest: base64 of the hex SHA-256. For the signed properties, the hashed text is the embedded element with `xmlns:xades` on it and `xmlns:ds` on each `ds:` element.
+    - QR tag 4 is the amount due (BT-115): 0.00 on the 388.
 - `edge-api/scripts/einvoice-local-sample.mjs`: writes document 0–3 of the three-line test example (386, 381 canceled line, 381 partial line, 388). It uses the owner-provided seller data and no customer data.
-- Tests: `edge-api/test/einvoiceDocumentPlan.test.js` and `edge-api/test/einvoiceUblInvoice.test.js`. The last test signs and validates the full 386 → 381 → 381 → 388 chain with the official SDK, chaining PIH, when the SDK is installed locally; otherwise it is skipped.
+- Tests: `einvoiceDocumentPlan.test.js`, `einvoiceUblInvoice.test.js` and `einvoiceSignInvoice.test.js` in `edge-api/test/`. The signing tests generate a fresh key and a self-signed certificate on each run; no key is stored in the repository. They pin the sample 386 hash to the SDK's value. Two optional tests run the full 386 → 381 → 381 → 388 chain with the PIH chained. One is signed by the SDK, the other by `signInvoice.js`, and the SDK validates both, matching its hash to ours. They run only when the SDK and the local test key are installed; otherwise they are skipped.
 
 The provisional invoice reference is the request number (`AWR-…`). Orders imported from Zamil also carry an SO ID, but other orders do not, so the reference used in production is still an open owner decision.
 
@@ -47,10 +53,17 @@ Results on 2026-12-12:
 - Rounding finding and fix: VAT is rounded per line (as in the ledger), so the summed VAT can differ by several halalas from VAT on the total. The SDK tolerates that on document totals (BR-S-09 allows 0.01 per invoice line), but BR-KSA-79 allows only ±0.01 per deduction line. A single deduction line was therefore off for some requests, mostly ones where every line is completed. The 388 now deducts per original line instead. BR-KSA-80 sums the deduction lines, and each line meets BR-KSA-79 exactly. No amount or refund changes. In random tests of 39,008 settled requests with up to 20 lines, every 388 was accepted by the builder. The SDK passed hard cases with zero warnings: 13 completed lines 3 halalas off on the total, and 17 lines with 10 credit notes.
 - An earlier option (move the halala difference into the last credit note) was dropped: it cannot help when every line is completed and no credit note exists.
 
+Stage 3 results on 2026-12-12 (signing by `signInvoice.js`, validation by the SDK):
+- The four chained documents pass XSD, EN, KSA, QR, SIGNATURE and PIH with zero warnings. The SDK's `-generateHash` equals our hash for unsigned and signed documents.
+- These also pass: a seller name and a line label containing `& ' " <`, and a 13-line 388 with 13 deduction lines.
+- A document changed after signing fails QR and SIGNATURE (`wrong invoice hashing`).
+- In workerd (Miniflare, `nodejs_compat`), the bundled signer gives the same hash and a byte-identical signed document to Node.
+- Found on the way: the builder wrote `schemeID` before `schemeAgencyID`. C14N sorts attributes, so the hash differed from the SDK's. The builder now sorts them, and the signer refuses unsorted attributes.
+
 ## Not done yet (each a later stage)
 
 1. The accountant confirms the per-line deduction on the 388 and the document order (credit notes before the final invoice).
-2. Production signing in the Worker. The Worker cannot run Java, and Web Crypto has no secp256k1, so this needs a JavaScript implementation (ECDSA secp256k1, C14N 1.1, XAdES) or a separate signing service.
+2. Key custody for production signing: where the CSID private key lives (a Worker secret or a separate signing service), rotation, and who may trigger signing. The signing code itself exists (stage 3).
 3. Persistence: immutable documents, a per-unit counter (ICV) and hash chain (PIH), the reporting queue (simplified invoices within 24 hours), and archive.
 4. Operational gaps from the 2026-12-12 review: line-level cancellation by a supervisor, the customer approval link for partial execution, Moyasar, and structured seller address fields in `finance_supplier_profiles`.
 5. The ZATCA simulation portal, then compliance onboarding (CSID), then production. Each needs a separate owner approval.

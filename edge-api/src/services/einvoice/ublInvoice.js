@@ -1,14 +1,16 @@
 // E-invoicing, local stage 1: unsigned UBL 2.1 XML for a simplified (KSA-2 "02") document planned
-// by documentPlan.js. Signing, the QR code and the UBLExtensions block are added by the ZATCA SDK
-// in local tests only; production signing is a later, separately approved stage. Not wired to any
+// by documentPlan.js. Signing, the QR code and the UBLExtensions block are added by signInvoice.js
+// (or by the ZATCA SDK in local cross-checks). Not wired to any
 // route. Field names follow the ZATCA XML implementation standard (see docs/einvoice/README.md).
 
 import { formatMoney, parseMoney, parseQuantity, roundDiv } from "../awMoney.js";
 
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code }); };
 
+// Text content only (no dynamic attribute values here), escaped exactly as C14N 1.1 writes it, so the
+// document is already in canonical form and signInvoice.js can hash it without a full XML parser.
 const escapeXml = (value) => String(value)
-  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r/g, "&#xD;");
 
 const UNIT_CODES = Object.freeze({ "متر": "MTR", "م": "MTR", "متر طولي": "MTR" });
 const unitCode = (unit) => UNIT_CODES[String(unit || "").trim()] || "PCE";
@@ -58,10 +60,10 @@ function sellerXml(seller) {
 }
 
 const taxCategory = (percent, indent) => `${indent}<cac:TaxCategory>
-${indent}  <cbc:ID schemeID="UN/ECE 5305" schemeAgencyID="6">S</cbc:ID>
+${indent}  <cbc:ID schemeAgencyID="6" schemeID="UN/ECE 5305">S</cbc:ID>
 ${indent}  <cbc:Percent>${percent}</cbc:Percent>
 ${indent}  <cac:TaxScheme>
-${indent}    <cbc:ID schemeID="UN/ECE 5153" schemeAgencyID="6">VAT</cbc:ID>
+${indent}    <cbc:ID schemeAgencyID="6" schemeID="UN/ECE 5153">VAT</cbc:ID>
 ${indent}  </cac:TaxScheme>
 ${indent}</cac:TaxCategory>`;
 

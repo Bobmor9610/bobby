@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { planIndividualDocuments } from "../src/services/einvoice/documentPlan.js";
 import { buildSimplifiedInvoiceXml } from "../src/services/einvoice/ublInvoice.js";
+import { signSimplifiedInvoice } from "../src/services/einvoice/signInvoice.js";
 import { INITIAL_PIH, SAMPLE_PREPAYMENT_REF, SAMPLE_REQUEST, SAMPLE_SETTLED_REQUEST, SAMPLE_SELLER, sampleDocumentXml, sampleXml } from "../scripts/einvoice-local-sample.mjs";
 
 const fixed = { issueDate: "2026-12-12", issueTime: "10:15:00" };
@@ -103,21 +104,35 @@ test("388 refuses a prepayment split the SDK would only warn about", () => {
 // Optional: the official ZATCA SDK on this machine (docs/einvoice/README.md). Skipped when absent (CI).
 const fatoora = join(homedir(), ".local/share/rentit-zatca/fatoora-local");
 const sdkConfig = join(homedir(), ".local/share/rentit-zatca/sdk/Configuration/config.local-test.json");
-test("ZATCA SDK: 386 -> 381 -> 381 -> 388 chain passes every check with zero warnings", { skip: !existsSync(fatoora) && "local ZATCA SDK not installed", timeout: 300000 }, () => {
-  const dir = mkdtempSync(join(tmpdir(), "einv-"));
-  const config = JSON.parse(readFileSync(sdkConfig, "utf8"));
-  let pih = INITIAL_PIH;
-  for (const index of [0, 1, 2, 3]) {
-    writeFileSync(join(dir, `pih${index}.txt`), pih);
-    writeFileSync(join(dir, `config${index}.json`), JSON.stringify({ ...config, pihPath: join(dir, `pih${index}.txt`) }));
-    writeFileSync(join(dir, `in${index}.xml`), sampleDocumentXml(index, { ...fixed, pih }));
-    const env = { ...process.env, SDK_CONFIG: join(dir, `config${index}.json`) };
-    const run = (args) => execFileSync("bash", ["-c", `export PATH="$HOME/.local/share/rentit-zatca/jdk11/bin:$PATH" FATOORA_HOME="$HOME/.local/share/rentit-zatca/sdk/Apps"; exec bash "$FATOORA_HOME/fatoora" "$@"`, "fatoora", ...args], { cwd: dir, env, stdio: "pipe" }).toString();
-    const signed = run(["-sign", "-invoice", `in${index}.xml`, "-signedInvoice", `signed${index}.xml`]);
-    const out = run(["-validate", "-invoice", `signed${index}.xml`]);
-    for (const check of ["XSD", "EN", "KSA", "QR", "SIGNATURE", "PIH"]) assert.match(out, new RegExp(`\\[${check}\\] validation result : PASSED`), `doc ${index} ${check}`);
-    assert.match(out, /GLOBAL VALIDATION RESULT = PASSED/, `doc ${index}`);
-    assert.doesNotMatch(out, /\[WARN\]/, `doc ${index} warnings`);
-    pih = signed.match(/INVOICE HASH = ([A-Za-z0-9+/=]+)/)[1];
-  }
-});
+const testKeys = join(homedir(), ".local/share/rentit-zatca/testkeys");
+const sdkRun = (dir, configFile, args) => execFileSync("bash", ["-c", `export PATH="$HOME/.local/share/rentit-zatca/jdk11/bin:$PATH" FATOORA_HOME="$HOME/.local/share/rentit-zatca/sdk/Apps"; exec bash "$FATOORA_HOME/fatoora" "$@"`, "fatoora", ...args], { cwd: dir, env: { ...process.env, SDK_CONFIG: configFile }, stdio: "pipe" }).toString();
+const assertAllPassed = (out, label) => {
+  for (const check of ["XSD", "EN", "KSA", "QR", "SIGNATURE", "PIH"]) assert.match(out, new RegExp(`\\[${check}\\] validation result : PASSED`), `${label} ${check}`);
+  assert.match(out, /GLOBAL VALIDATION RESULT = PASSED/, label);
+  assert.doesNotMatch(out, /\[WARN\]/, `${label} warnings`);
+};
+
+for (const signer of ["sdk", "rentit"]) {
+  test(`ZATCA SDK validates the 386 -> 381 -> 381 -> 388 chain signed by ${signer === "sdk" ? "the SDK" : "RentIT (signInvoice.js)"} with zero warnings`, { skip: (!existsSync(fatoora) || !existsSync(join(testKeys, "key.pem"))) && "local ZATCA SDK or test key not installed", timeout: 300000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "einv-"));
+    const config = JSON.parse(readFileSync(sdkConfig, "utf8"));
+    const privateKey = readFileSync(join(testKeys, "key.pem"), "utf8"); const certificate = readFileSync(join(testKeys, "cert.pem"), "utf8");
+    let pih = INITIAL_PIH;
+    for (const index of [0, 1, 2, 3]) {
+      writeFileSync(join(dir, `pih${index}.txt`), pih);
+      const configFile = join(dir, `config${index}.json`);
+      writeFileSync(configFile, JSON.stringify({ ...config, pihPath: join(dir, `pih${index}.txt`) }));
+      const xml = sampleDocumentXml(index, { ...fixed, pih });
+      if (signer === "sdk") {
+        writeFileSync(join(dir, `in${index}.xml`), xml);
+        pih = sdkRun(dir, configFile, ["-sign", "-invoice", `in${index}.xml`, "-signedInvoice", `signed${index}.xml`]).match(/INVOICE HASH = ([A-Za-z0-9+/=]+)/)[1];
+      } else {
+        const r = signSimplifiedInvoice({ xml, privateKey, certificate, signingTime: `2026-12-12T10:2${index}:00` });
+        writeFileSync(join(dir, `signed${index}.xml`), r.xml);
+        assert.match(sdkRun(dir, configFile, ["-generateHash", "-invoice", `signed${index}.xml`]), new RegExp(`INVOICE HASH = ${r.invoiceHash.replace(/[+/]/g, "\\$&")}`), `doc ${index} hash`);
+        pih = r.invoiceHash;
+      }
+      assertAllPassed(sdkRun(dir, configFile, ["-validate", "-invoice", `signed${index}.xml`]), `${signer} doc ${index}`);
+    }
+  });
+}
