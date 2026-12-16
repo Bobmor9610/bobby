@@ -582,6 +582,8 @@ Four independent flags, all `"false"` in Production and Staging `wrangler.toml` 
 - `FINANCE_HTTP_ENABLED`: finance, report, file, supplier-profile and settings routes (`503 FINANCE_DISABLED`).
 - `FINANCE_WRITES_ENABLED`: finance mutations (`503 FINANCE_WRITES_DISABLED`); the refund-proof upload needs both write flags.
 
+Installation accounting routes (`/api/accounting/installations/*`, `installationRoutes.js`, area `installation` in `awV2Common.js`) need `AW_V2_HTTP_ENABLED`, `FINANCE_HTTP_ENABLED` and a fifth switch, `INSTALLATION_HTTP_ENABLED` (`503 INSTALLATION_DISABLED`), and their commands need `FINANCE_WRITES_ENABLED`. `INSTALLATION_HTTP_ENABLED` is absent from `wrangler.toml` (owner decision 2026-12-16; a test keeps it out) and is reported by `GET /api/aw/status` as `installationHttp`. Creating a price rule there starts one `inst_capture_accruals` in `ctx.waitUntil` only when `INSTALLATION_ACCRUALS_ENABLED` is `"true"`; the route never turns capture on.
+
 `npm run staging:gate` fails if the four differ in Production (`aw_finance_flags_together_in_production`; all four are `"true"` there since 2026-12-12) or not declared in Staging (`aw_finance_flags_declared_in_staging`). `GET /api/aw/status` reports the four flags and whether the caller is the system owner so the frontend renders v2 screens only when the Worker serves them.
 
 ### November read-only cutover
