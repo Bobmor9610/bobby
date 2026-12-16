@@ -200,6 +200,7 @@ import { createFieldGuideService } from "./fieldGuideService.js";
 import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
+import { scheduleInstallationCapture } from "./installationAccrualCapture.js";
 import { createDayCloseNotifications, isDayCloseNotificationsEnabled } from "./dayCloseNotifications.js";
 import {
   buildAssignmentRequestContext,
@@ -381,6 +382,8 @@ export default {
     // Accountant alerts: only on the dedicated alert cron and only with AW HTTP, AW writes and finance HTTP on
     // (claims every 10 minutes, invariants once at 03:02 Riyadh). Never throws into the jobs below.
     scheduleAwFinanceAlerts(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
+    // Installation accruals: same alert cron, only with INSTALLATION_ACCRUALS_ENABLED="true". Never throws.
+    scheduleInstallationCapture(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
     // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close and accountant-alert
     // checks above), never the other scheduled jobs.
     if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {

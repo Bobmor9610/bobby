@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
-import { AW_V2_RPC, FINANCE_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
+import { AW_V2_RPC, FINANCE_RPC, INSTALLATION_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
 
 const dir = new URL("../../supabase/migrations/", import.meta.url);
-const names = (await readdir(dir)).filter((n) => /^202612(09|12)\d{6}_(aw|fin)_/.test(n)).sort();
+const names = (await readdir(dir)).filter((n) => /^202612(09|12)\d{6}_(aw|fin|installation)_/.test(n)).sort();
 const sql = (await Promise.all(names.map((n) => readFile(new URL(n, dir), "utf8")))).join("\n");
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
@@ -51,7 +51,7 @@ export function signatureIn(text, fn) {
 
 const signature = (fn) => signatureIn(sql, fn);
 
-const groups = [["awV2", AW_V2_RPC], ["finance", FINANCE_RPC]];
+const groups = [["awV2", AW_V2_RPC], ["finance", FINANCE_RPC], ["installation", INSTALLATION_RPC]];
 
 test("every adapter method maps onto its RPC parameter names in SQL order", () => {
   for (const [group, specs] of groups) {
@@ -67,6 +67,7 @@ test("no two adapter methods share an RPC and the method sets are exact", () => 
   const fns = groups.flatMap(([, specs]) => Object.values(specs).map((spec) => spec.fn));
   assert.equal(new Set(fns).size, fns.length);
   assert.deepEqual(Object.keys(AW_V2_RPC).sort(), ["quoteContext", "submit", "confirmCustomerPrice", "decidePricing", "assignBuyer", "recordCompanyApproval", "requestCancellation", "declineCancellation", "cancel", "collect", "verifyDirectTransfer", "reportExecution", "reviewExecution", "recordExternalInvoice", "recordQuantityCorrection", "close", "recordRefundProof", "list", "counts", "get", "orderSummary", "contractorStatement"].sort());
+  assert.deepEqual(Object.keys(INSTALLATION_RPC).sort(), ["captureAccruals", "saveEntitySource", "createPriceRule", "updatePriceRule", "approveAccruals", "setManualPrice", "exceptionGroups"].sort());
   assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts", "knownFileKeys"].sort());
 });
 

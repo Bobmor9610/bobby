@@ -1,4 +1,4 @@
-import { AW_V2_RPC, FINANCE_RPC, buildRpcBody } from "./awFinanceRpc.js";
+import { AW_V2_RPC, FINANCE_RPC, INSTALLATION_RPC, buildRpcBody } from "./awFinanceRpc.js";
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
 import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
 import { isZamilAwaitingOtpStatus } from "../services/zamilClosureEngine.js";
@@ -2585,6 +2585,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return first('finance_files', { id: `eq.${id}`, select: 'id,purpose,object_key,content_type,file_name,uploaded_by_user_id' });
       },
     },
+    // Installation accounting phase 2: service-role RPCs only (supabase/migrations/20261212160000_*.sql).
+    installation: Object.fromEntries(Object.entries(INSTALLATION_RPC).map(([method, rpc]) => [method,
+      async (args = {}) => (await request(`rpc/${rpc.fn}`, { method: 'POST', body: buildRpcBody(rpc, args) })).body])),
     projectExecution: {
       getDashboard: async ({
         projectId,

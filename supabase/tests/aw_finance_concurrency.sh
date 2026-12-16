@@ -200,6 +200,16 @@ loser einvoice_chain 'PT409: EINV_CHAIN_HEAD_MOVED'
 [ "$(q -c "select status from public.einvoice_issue_jobs where document_key = 'race:386:b'")" = "pending" ] || fail einvoice_chain "loser job changed"
 echo "race einvoice_chain: ok"
 
+# 9. Installation capture: two capture runs at once over the same closed Zamil order. The second waits on the first's
+# insert (unique order+side) and adds nothing: exactly one claim and one pay accrual, one capture event each.
+inst_order="$(q -c "set session_replication_role = replica; insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type, provider_id, order_source_code, zamil_closure_status, zamil_closed_at, completed_at) values ('[CONC] inst', '0500000000', 'addr', 'Riyadh', 'riyadh', 'completed', $tm, 'split', 2, 'Installation', 'zamil', 'zamil', 'closed', '2026-12-05T10:00:00+03:00', '2026-12-05T09:00:00+03:00') returning id;" | grep -E '^[0-9]+$' | head -1)"
+[ -n "$inst_order" ] || { echo "race installation_capture: FAIL (fixture order)" >&2; exit 1; }
+race installation_capture "select public.inst_capture_accruals();" "select public.inst_capture_accruals();"
+grep -q '^{' "$tmp/installation_capture.b" && ! grep -q 'ERROR' "$tmp/installation_capture.b" || fail installation_capture "second capture failed"
+[ "$(q -c "select count(*) from public.installation_accruals where service_order_id = $inst_order")" = "2" ] || fail installation_capture "accrual count is not 2"
+[ "$(q -c "select count(*) from public.installation_accrual_events e join public.installation_accruals a on a.id = e.accrual_id where a.service_order_id = $inst_order and e.kind = 'captured'")" = "2" ] || fail installation_capture "capture events are not 2"
+echo "race installation_capture: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3
