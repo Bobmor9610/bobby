@@ -221,6 +221,56 @@ begin
 end;
 $$;
 
+-- D. Preview a price rule. The rule is inserted by inst_create_price_rule itself (same validation) inside a
+--    subtransaction; the open accruals of that side and work type are evaluated with inst_evaluate (what the sweep
+--    uses), the result is kept in variables, and a private exception rolls the subtransaction back. Nothing persists,
+--    including the idempotency record. Evaluates the stored accrual inputs; the sweep refreshes them from the order.
+create or replace function public.inst_preview_price_rule(p_rule jsonb, p_actor_user_id bigint)
+returns jsonb language plpgsql volatile security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare result jsonb; open_count integer; a public.installation_accruals; e public.installation_accruals;
+  res_n integer := 0; res_t numeric := 0; chg_n integer := 0; chg_old numeric := 0; chg_new numeric := 0; same integer := 0;
+  sample jsonb := '[]'::jsonb; ref text;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  if p_rule is null or jsonb_typeof(p_rule) <> 'object' or coalesce(p_rule->>'side', '') not in ('claim', 'pay')
+     or coalesce(p_rule->>'workType', '') not in ('Installation', 'Delivery') then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  select count(*) into open_count from public.installation_accruals x
+    where x.status in ('blocked', 'suggested') and x.side = p_rule->>'side' and x.work_type = p_rule->>'workType';
+  if open_count > 5000 then raise exception 'INST_PREVIEW_TOO_LARGE' using errcode = 'PT409'; end if;
+  begin
+    perform public.inst_create_price_rule(p_rule, gen_random_uuid(), repeat('0', 64), p_actor_user_id, 'preview');
+    for a in select x.* from public.installation_accruals x
+      where x.status in ('blocked', 'suggested') and x.side = p_rule->>'side' and x.work_type = p_rule->>'workType' order by x.id loop
+      e := public.inst_evaluate(a);
+      if a.status = 'blocked' and e.status = 'suggested' then res_n := res_n + 1; res_t := res_t + e.amount;
+      elsif a.status = 'suggested' and e.status = 'suggested' and e.amount is distinct from a.amount then
+        chg_n := chg_n + 1; chg_old := chg_old + a.amount; chg_new := chg_new + e.amount;
+      else same := same + 1; continue;
+      end if;
+      if jsonb_array_length(sample) < 20 then
+        select coalesce(so.external_order_id::text, '') into ref from public.service_orders so where so.id = a.service_order_id;
+        sample := sample || jsonb_build_object('accrualId', a.id, 'orderReference', ref, 'status', a.status,
+          'oldAmount', case when a.amount is null then null else public.inst_money(a.amount) end, 'newAmount', public.inst_money(e.amount));
+      end if;
+    end loop;
+    result := jsonb_build_object('duplicate', false, 'resolves', jsonb_build_object('count', res_n, 'total', public.inst_money(res_t)),
+      'changes', jsonb_build_object('count', chg_n, 'oldTotal', public.inst_money(chg_old), 'newTotal', public.inst_money(chg_new)),
+      'unchanged', same, 'sample', sample);
+    raise exception 'INST_PREVIEW_ROLLBACK' using errcode = 'P0001';
+  exception
+    when raise_exception then   -- P0001: the rollback marker, or a validation error from inst_create_price_rule
+      if sqlerrm = 'INST_PREVIEW_ROLLBACK' then null; else raise; end if;
+    when sqlstate 'PT409' then  -- INST_RULE_DUPLICATE is raised with PT409
+      if sqlerrm = 'INST_RULE_DUPLICATE' then
+        result := jsonb_build_object('duplicate', true, 'resolves', null, 'changes', null, 'unchanged', null, 'sample', '[]'::jsonb);
+      else raise;
+      end if;
+  end;
+  return result;
+end;
+$$;
+
 -- Z. Grants: service_role only.
 do $$
 declare f text;
@@ -228,7 +278,7 @@ begin
   foreach f in array array['public.inst_settings_json(public.installation_settings)', 'public.inst_read_settings(bigint)',
     'public.inst_save_settings(integer, jsonb, bigint)', 'public.inst_list_price_rules(bigint, text, text, bigint, integer)',
     'public.inst_list_accruals(bigint, jsonb, bigint, integer)', 'public.inst_read_lookups(bigint)', 'public.inst_read_exception_box(bigint)',
-    'public.inst_read_summary(bigint, date, date)'] loop
+    'public.inst_read_summary(bigint, date, date)', 'public.inst_preview_price_rule(jsonb, bigint)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;

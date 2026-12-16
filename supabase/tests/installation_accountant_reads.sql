@@ -5,7 +5,7 @@
 begin;
 create temp table fx (name text primary key, id bigint not null) on commit drop;
 grant select, insert on fx to service_role;
-grant select on public.users, public.user_workspace_roles, public.technicians, public.service_orders to service_role;
+grant select on public.users, public.user_workspace_roles, public.technicians, public.service_orders, public.aw_command_log to service_role;
 
 create function pg_temp.expect(p_sql text, p_code text) returns void language plpgsql as $$
 declare caught text := '';
@@ -273,7 +273,66 @@ select pg_temp.expect(format('select public.inst_read_summary(%s, date ''2026-12
 select pg_temp.expect(format('select public.inst_read_summary(%s, date ''2025-01-01'', date ''2026-12-01'')', pg_temp.id('acc')), 'INST_PAYLOAD_INVALID');
 select pg_temp.expect(format('select public.inst_read_exception_box(%s)', pg_temp.id('tech')), 'AW_ACTOR_INVALID');
 
--- @@TASK3@@
+-- 9. Rule preview: forty Gamma orders blocked for a missing price are resolved by one rule; nothing persists.
+reset role;
+set local session_replication_role = replica;
+do $$
+declare acc bigint := pg_temp.id('acc'); g bigint; o bigint; i integer; tu bigint;
+begin
+  insert into public.customer_accounts (kind, legal_name, vat_status, vat_number, cr_number, address, created_by_user_id, updated_by_user_id)
+    values ('company', '[CHECK] Gamma', 'registered', '300000000000023', '1010000003', '{"city": "Jeddah"}', acc, acc) returning id into g;
+  insert into fx values ('a3', g);
+  for i in 1 .. 40 loop
+    insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+      provider_id, order_source_code, zamil_closure_status, completed_at, external_order_id)
+      values ('[CHECK] p6 g' || i, '0500000000', 'addr', 'Jeddah', 'jeddah', 'completed', pg_temp.id('m1'), 'split', 2, 'Installation',
+        'p6gamma', 'p6gamma', 'none', timestamptz '2026-12-06 09:00:00+03' + make_interval(mins => i), 'SO-G-' || lpad(i::text, 2, '0'));
+  end loop;
+end;
+$$;
+set local session_replication_role = origin;
+set local role service_role;
+select public.inst_save_entity_source('p6gamma', pg_temp.id('a3'), pg_temp.id('acc'));
+select public.inst_capture_accruals();
+do $$
+declare p jsonb; rule jsonb := jsonb_build_object('side', 'claim', 'workType', 'Installation', 'customerAccountId', pg_temp.id('a3'),
+  'basis', 'per_unit', 'amount', '150.00', 'effectiveFrom', '2026-12-01', 'sourceReference', 'gamma contract');
+  rules_before bigint; acc_hash text; idem_before bigint;
+begin
+  if (select count(*) from public.installation_accruals where side = 'claim' and customer_account_id = pg_temp.id('a3') and block_reason = 'PRICE_MISSING') <> 40 then
+    raise exception 'fixture: 40 blocked'; end if;
+  select count(*) into rules_before from public.installation_price_rules;
+  select md5(string_agg(a::text, ',' order by a.id)) into acc_hash from public.installation_accruals a;
+  select count(*) into idem_before from public.aw_command_log;
+  p := public.inst_preview_price_rule(rule, pg_temp.id('acc'));
+  if p->'resolves' <> '{"count": 40, "total": "12000.00"}'::jsonb or (p->>'duplicate')::boolean or (p->'changes'->>'count')::int <> 0 then
+    raise exception 'preview %', p; end if;
+  if jsonb_array_length(p->'sample') <> 20 or p->'sample'->0->>'orderReference' <> 'SO-G-01' or p->'sample'->0->>'newAmount' <> '300.00'
+     or p->'sample'->0->'oldAmount' <> 'null'::jsonb then raise exception 'sample %', p->'sample'->0; end if;
+  if (select count(*) from public.installation_price_rules) <> rules_before
+     or (select md5(string_agg(a::text, ',' order by a.id)) from public.installation_accruals a) <> acc_hash
+     or (select count(*) from public.aw_command_log) <> idem_before then
+    raise exception 'preview persisted something'; end if;
+  -- The real rule and one capture agree with the preview.
+  perform public.inst_create_price_rule(rule, gen_random_uuid(), repeat('a', 64), pg_temp.id('acc'));
+  perform public.inst_capture_accruals(500);
+  if (select (count(*), sum(amount)) from public.installation_accruals where side = 'claim' and customer_account_id = pg_temp.id('a3')
+      and status = 'suggested') is distinct from (40::bigint, 12000.00::numeric) then raise exception 'capture differs from preview'; end if;
+  -- Same scope and date again: reported as a duplicate, no counts.
+  p := public.inst_preview_price_rule(rule, pg_temp.id('acc'));
+  if not (p->>'duplicate')::boolean or p->'resolves' <> 'null'::jsonb then raise exception 'duplicate %', p; end if;
+  -- A more specific pay rule (contractor + city) changes the three Riyadh pay prices from 120.00 to 140.00 each.
+  p := public.inst_preview_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'contractorTechnicianId', pg_temp.id('m1'),
+    'cityCode', 'riyadh', 'basis', 'per_unit', 'amount', '70.00', 'effectiveFrom', '2026-12-01', 'sourceReference', 'riyadh rate'), pg_temp.id('acc'));
+  if p->'changes' <> '{"count": 3, "oldTotal": "360.00", "newTotal": "420.00"}'::jsonb or (p->'resolves'->>'count')::int <> 0 then
+    raise exception 'changes %', p; end if;
+end;
+$$;
+select pg_temp.expect(format('select public.inst_preview_price_rule(''{"side":"claim"}'', %s)', pg_temp.id('acc')), 'INST_PAYLOAD_INVALID');
+select pg_temp.expect(format('select public.inst_preview_price_rule(%L, %s)', jsonb_build_object('side', 'claim', 'workType', 'Installation',
+  'customerAccountId', pg_temp.id('a3'), 'basis', 'per_unit', 'amount', '-5.00', 'effectiveFrom', '2026-12-01', 'sourceReference', 'x y'), pg_temp.id('acc')),
+  'AW_MONEY_FORMAT_INVALID');   -- the same refusal as inst_create_price_rule
+select pg_temp.expect(format('select public.inst_preview_price_rule(''{}'', %s)', pg_temp.id('adm')), 'AW_ACTOR_INVALID');
 
 select 'installation_accountant_reads ok';
 rollback;
