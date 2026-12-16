@@ -876,3 +876,35 @@ Functions (`security invoker`, empty `search_path`, `service_role` only): `inst_
 Rules: a pay is ready when its accrual is approved, its order's live claim charge is `collected` (`inst_order_collection_status`, phase 4) or it was released, and no active line covers it (a line whose approval no longer holds keeps covering it until its suggested deduction is approved; a dismissed suggestion means the earlier payment stands). Deductions: one linked to an order goes to that order's line first; then each remaining deduction, oldest first, goes to the lines, oldest approval first; any excess stays open for the next settlement. AW receivables share one balance with AW batches: `fin_receivable_remaining` and `fin_refresh_receivable` are redefined (same signatures) to count installation shares (consumed while reserved, applied once paid or offset-settled). An outgoing transfer pays one thing: `inst_confirm_settlement_transfer` refuses one used by an AW batch, and a trigger on `contractor_payout_batches` refuses one used by a settlement; `fin_read_bank_transactions` (same signature) no longer lists it as open. Confirmation follows AW payout rule 7 (a second accountant with two or more; the system owner above `payout_owner_threshold` with one).
 
 Functions (`security invoker`, empty `search_path`, `service_role` only): `inst_prepare_settlement_drafts()` (system: suggested deductions, then drafts for the last completed cycle), `inst_set_settlement_cycle`, `inst_reserve_settlement` (needs the line count and net the accountant previewed, else `PT409 INST_SETTLEMENT_CHANGED`; refuses an open period; idempotent per key), `inst_confirm_settlement_transfer`, `inst_cancel_settlement`, `inst_record_deduction`, `inst_decide_deduction`, `inst_adjust_deduction`, `inst_release_pay`, `inst_read_settlement` (draft computed live, net per work type, transfer candidates with a number hit), `inst_read_contractor_pay` (each pay's status: `awaiting_collection`, `ready`, `reserved`, `paid`, `covered`) and `inst_read_settlement_overview`. Lock order: settlement, contractor advisory lock, pay accruals, deductions, AW receivables; confirmation: bank transaction, settlement, receivables. Checks: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/installation_settlements.sql` and race `settlement_reserve` in `supabase/tests/aw_finance_concurrency.sh`. Not applied to Staging or Production.
+
+### Installation accountant reads, phase 6 (local candidate, 2026-12-16)
+
+`20261216160000_installation_accountant_reads.sql` (owner approval 2026-12-16) adds what the accountant screens read. No table holding money changes and no claim, collection or payout rule changes.
+
+- Admin reads: the ten phase 2-5 read functions (`inst_read_exception_groups`, `inst_read_claim_overview`, `inst_read_claim_statement`, `inst_read_statement_collection`, `inst_read_open_receipts`, `inst_read_bank_imports`, `inst_suggest_collection_matches`, `inst_read_settlement`, `inst_read_contractor_pay`, `inst_read_settlement_overview`) accept `accountant` or `admin`. The migration redefines each from its own current definition with only the actor check widened, and stops if a function does not hold exactly one such check. Every command still accepts the accountant only.
+- `installation_settings` gains `alert_reserved_days` (default 3), `alert_bank_gap_days` (7), `alert_exception_days` (7) and `alert_claim_overdue_days` (2), each 1-60. `service_role` may update only these columns, `version` and `updated_at`. `inst_read_settings(p_actor_user_id)` (accountant, admin) and `inst_save_settings(p_expected_version, p_settings, p_actor_user_id)` (accountant; any subset of the four keys as whole numbers; version-checked, `INST_VERSION_CONFLICT`). The start date and VAT rate stay migration decisions.
+- Reads (accountant, admin):
+  - `inst_list_price_rules(actor, side, status, after_id, limit)`: id descending, with `usedCount` (suggested and approved accruals priced by the rule).
+  - `inst_list_accruals(actor, filter, after_id, limit)`: open accruals only (`blocked` or `suggested`). The filter keys are `side`, `status`, `reason`, `workType`, `sourceKey`, `cityCode` (null = no city) and `contractorTechnicianId`; an unknown key is `INST_PAYLOAD_INVALID`. Results come with the order reference (SO); limit 500.
+  - `inst_read_lookups(actor)`: active company accounts, top-level contractors (technicians without a manager) and the saved bank import profiles with their mapping. The Worker's CSV parser uses the mapping.
+  - `inst_read_exception_box(actor)`: six kinds, always present, each with its count, oldest Riyadh date and age in days:
+    - blocked accruals;
+    - suggested deductions;
+    - inbound bank money not yet allocated;
+    - settlements reserved for at least `alert_reserved_days`;
+    - issued statements with pending corrections;
+    - statements whose last delivery failed.
+  - `inst_read_summary(actor, from, to)`: covers the last 7 Riyadh days by default, at most 366 days. It returns:
+    - claimed (issued gross), collected (allocations net of releases), paid (net of paid settlements) and deducted, all within the period;
+    - the unallocated inbound money;
+    - the bank coverage, from the earliest `period_from` to the latest `period_to`, with the gaps between imports;
+    - the imports whose `balance_check` is `mismatch`, with their difference (opening + movements − closing);
+    - the oldest exception's age.
+- `inst_preview_price_rule(p_rule, p_actor_user_id)` (accountant):
+  - It calls `inst_create_price_rule` with the same validation and duplicate check, inside a subtransaction.
+  - It evaluates the open accruals of that side and work type with `inst_evaluate`, the function the sweep uses, so the preview and the sweep cannot disagree. It reads the stored accrual inputs; the sweep refreshes them from the order.
+  - It keeps the counts in variables and rolls the subtransaction back with a private exception. Nothing persists, not even the idempotency record.
+  - It returns `resolves` (blocked accruals that would be priced: count and total), `changes` (suggested accruals whose price would change: count, old and new totals), `unchanged`, and up to 20 sample orders.
+  - A rule with the same scope and date returns `duplicate: true` and no counts. Above 5000 open accruals it refuses with `INST_PREVIEW_TOO_LARGE`.
+
+All new functions are `security invoker`, have an empty `search_path`, and are executable by `service_role` only. The Worker routes are listed in API.md, "Installation accounting (phase 6)".

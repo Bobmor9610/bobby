@@ -188,3 +188,30 @@ test("isoDate accepts real calendar dates only", async () => {
   for (const bad of ["2026-02-31", "2026-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "2026-1-01", 20261209, null]) assert.throws(() => isoDate(bad), (e) => e.status === 400, String(bad));
   assert.equal(isoDate(undefined, { required: false }), null);
 });
+
+test("installation area needs the AW, finance and installation switches; writes need finance writes", async () => {
+  const actor = { sub: "5", role: "accountant" };
+  const rt = createAwRuntime({ getDatabase: () => ({ awV2: {}, finance: {}, installation: { marker: 1 } }), requireRoles: requireRolesFor(actor), json });
+  const base = { AW_V2_HTTP_ENABLED: "true", FINANCE_HTTP_ENABLED: "true", INSTALLATION_HTTP_ENABLED: "true" };
+  for (const off of Object.keys(base)) {
+    await assert.rejects(rt.access(new Request("https://t/x"), { ...base, [off]: "false" }, { area: "installation", roles: ["accountant"] }),
+      (e) => e.code === "INSTALLATION_DISABLED" && e.status === 503, off);
+  }
+  const a = await rt.access(new Request("https://t/x"), base, { area: "installation", roles: ["accountant"] });
+  assert.equal(a.installation.marker, 1);
+  await assert.rejects(rt.access(new Request("https://t/x"), base, { area: "installation", roles: ["accountant"], write: true }),
+    (e) => e.code === "FINANCE_WRITES_DISABLED" && e.status === 503);
+  await assert.rejects(createAwRuntime({ getDatabase: () => ({ awV2: {}, finance: {} }), requireRoles: requireRolesFor(actor), json })
+    .access(new Request("https://t/x"), base, { area: "installation", roles: ["accountant"] }), (e) => e.code === "AW_V2_UNAVAILABLE");
+});
+
+test("INST_ codes from SQL pass through with their status", async () => {
+  const rt = runtime({ sub: "5", role: "accountant" });
+  const send = async (error) => { const res = rt.failure(error, new Request("https://t/x"), {}); return [res.status, (await res.json()).code]; };
+  assert.deepEqual(await send({ code: "PT409", message: "INST_VERSION_CONFLICT" }), [409, "INST_VERSION_CONFLICT"]);
+  assert.deepEqual(await send({ code: "P0001", message: "INST_PAYLOAD_INVALID" }), [400, "INST_PAYLOAD_INVALID"]);
+  assert.deepEqual(await send({ code: "P0001", message: "INST_STATEMENT_NOT_FOUND" }), [404, "INST_STATEMENT_NOT_FOUND"]);
+  assert.equal(databaseErrorCode({ message: "INST_RULE_DUPLICATE" }), "INST_RULE_DUPLICATE");
+  assert.equal(statusForCode("INSTALLATION_DISABLED"), 503);
+  assert.equal(statusForCode("INST_STATEMENT_TOO_LARGE"), 413);
+});

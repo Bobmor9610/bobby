@@ -21,13 +21,14 @@ export const AW_V2_ROLES = Object.freeze({
 });
 
 const codes = (status, list) => list.map((code) => [code, status]);
-// Every AW_/FIN_ code the Worker or the PR 2 SQL can emit. Codes absent here fall back through
+// Every AW_/FIN_/INST_ code the Worker or the PR 2 SQL can emit. Codes absent here fall back through
 // statusForCode(): PT409 -> 409, anything else -> 400 (plain validation, e.g. AW_PAYLOAD_INVALID).
 export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
   ...codes(403, ["AW_ACTOR_INVALID", "AW_ACTOR_NOT_FOUND", "AW_SELF_DECISION_FORBIDDEN", "FIN_OWNER_REQUIRED"]),
   ...codes(404, ["AW_REQUEST_NOT_FOUND", "AW_ORDER_NOT_FOUND", "FIN_ACCOUNT_NOT_FOUND", "FIN_BRANCH_NOT_FOUND", "FIN_REFUND_NOT_FOUND",
     "FIN_BATCH_NOT_FOUND", "FIN_RECEIVABLE_NOT_FOUND", "FIN_INVOICE_NOT_FOUND", "FIN_FILE_NOT_FOUND", "FIN_BANK_TRANSACTION_NOT_FOUND",
-    "FIN_SOURCE_NOT_FOUND"]),
+    "FIN_SOURCE_NOT_FOUND", "INST_ACCRUAL_NOT_FOUND", "INST_DEDUCTION_NOT_FOUND", "INST_LINE_NOT_FOUND", "INST_RULE_NOT_FOUND",
+    "INST_SETTLEMENT_NOT_FOUND", "INST_SOURCE_NOT_FOUND", "INST_STATEMENT_NOT_FOUND", "INST_PROFILE_NOT_FOUND"]),
   ...codes(409, ["AW_VERSION_CONFLICT", "AW_INVALID_STATE", "AW_IDEMPOTENCY_KEY_REUSED", "AW_OPEN_REQUEST_EXISTS", "AW_ORDER_NOT_ELIGIBLE",
     "AW_PARENT_NOT_PAID", "AW_PRICE_LOCKED", "AW_COLLECTION_BLOCKED_PENDING_DECISION", "AW_ALREADY_PAID", "AW_BUYER_REQUIRED",
     "AW_EXECUTED_CANNOT_CANCEL", "AW_CANCELLATION_REQUESTED", "AW_QUANTITY_ALREADY_CORRECTED", "AW_EXTERNAL_INVOICE_EXISTS",
@@ -42,7 +43,7 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "FIN_CONTRACTOR_MISMATCH", "FIN_PAYABLE_NOT_READY", "FIN_OFFSET_EXCEEDS_RECEIVABLE", "FIN_SECOND_CONFIRMATION_REQUIRED",
     "FIN_OWNER_CONFIRMATION_REQUIRED", "FIN_SUPPLIER_PROFILE_REQUIRED",
     "ADDITIONAL_WORKS_LEGACY_READ_ONLY"]),
-  ...codes(413, ["AW_PAYLOAD_TOO_LARGE", "FIN_FILE_TOO_LARGE", "AW_QUERY_TOO_LARGE", "AW_EXPORT_LIMIT"]),
+  ...codes(413, ["INST_STATEMENT_TOO_LARGE", "AW_PAYLOAD_TOO_LARGE", "FIN_FILE_TOO_LARGE", "AW_QUERY_TOO_LARGE", "AW_EXPORT_LIMIT"]),
   ...codes(415, ["AW_CONTENT_TYPE_REQUIRED", "FIN_MULTIPART_REQUIRED"]),
   ...codes(422, ["AW_AMOUNT_MISMATCH", "AW_DISCOUNT_EXCEEDS_LINE", "AW_APPROVAL_BELOW_DUE", "AW_SHORTFALL_REASON_REQUIRED",
     "AW_DECISION_INCOMPLETE", "AW_DUE_DATE_REQUIRED", "AW_EXTERNAL_INVOICE_AMOUNT_MISMATCH", "AW_RECEIVED_AT_INVALID",
@@ -50,7 +51,7 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "FIN_BATCH_TOTAL_MISMATCH", "FIN_BATCH_TOTAL_INVALID", "FIN_VALUE_DATE_INVALID", "AW_TOTAL_INVALID", "AW_CORRECTION_ZERO",
     "AW_DISCOUNT_REASON_REQUIRED", "AW_REASON_REQUIRED", "AW_CATALOG_ITEM_UNAVAILABLE", "FIN_BANK_TRANSACTION_INVALID",
     "FIN_CONTRACTOR_INVALID", "FIN_REDUCTION_INVALID"]),
-  ...codes(503, ["AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE",
+  ...codes(503, ["INSTALLATION_DISABLED", "AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE",
     // P0001 in SQL: operator misconfiguration (finance settings row missing); logged, not a client error.
     "FIN_SETTINGS_MISSING"]),
 ]));
@@ -66,7 +67,7 @@ export class AwV2Error extends Error {
 }
 export const invalid = (code = "AW_PAYLOAD_INVALID") => { throw new AwV2Error(code, STATUS_BY_CODE[code] || 400); };
 export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-export const databaseErrorCode = (error) => String(error?.message || "").match(/\b(?:AW|FIN)_[A-Z0-9_]+\b/)?.[0] || "";
+export const databaseErrorCode = (error) => String(error?.message || "").match(/\b(?:AW|FIN|INST)_[A-Z0-9_]+\b/)?.[0] || "";
 
 export function onlyKeys(body, allowed, code = "AW_PAYLOAD_INVALID") {
   if (!isObject(body) || Object.keys(body).some((key) => !allowed.includes(key))) invalid(code);
@@ -154,16 +155,20 @@ export async function commandFingerprint(command, params) {
 const AREAS = Object.freeze({
   aw: { http: "AW_V2_HTTP_ENABLED", writes: "AW_V2_WRITES_ENABLED", off: "AW_V2_DISABLED", writesOff: "AW_V2_WRITES_DISABLED" },
   finance: { http: "FINANCE_HTTP_ENABLED", writes: "FINANCE_WRITES_ENABLED", off: "FINANCE_DISABLED", writesOff: "FINANCE_WRITES_DISABLED" },
+  // Installation screens (phase 6): the accounting switches plus their own, which is absent from wrangler.toml (the owner sets it).
+  installation: { http: ["AW_V2_HTTP_ENABLED", "FINANCE_HTTP_ENABLED", "INSTALLATION_HTTP_ENABLED"], writes: "FINANCE_WRITES_ENABLED",
+    off: "INSTALLATION_DISABLED", writesOff: "FINANCE_WRITES_DISABLED" },
 });
 export const flagState = (env = {}) => ({
   awHttp: env.AW_V2_HTTP_ENABLED === "true", awWrites: env.AW_V2_WRITES_ENABLED === "true",
   financeHttp: env.FINANCE_HTTP_ENABLED === "true", financeWrites: env.FINANCE_WRITES_ENABLED === "true",
+  installationHttp: env.INSTALLATION_HTTP_ENABLED === "true",
 });
 
 export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthority }) {
   async function access(request, env, { area, roles, write = false, ownerOnly = false, adminMustBeOwner = false }) {
     const flags = AREAS[area];
-    if (env?.[flags.http] !== "true") throw new AwV2Error(flags.off, 503);
+    if ([].concat(flags.http).some((name) => env?.[name] !== "true")) throw new AwV2Error(flags.off, 503);
     if (write && env?.[flags.writes] !== "true") throw new AwV2Error(flags.writesOff, 503);
     const actor = await requireRoles(request, env, roles);
     if (!actor || !roles.includes(actor.role)) throw new AwV2Error("AW_ACTOR_INVALID", 403);
@@ -172,8 +177,8 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     const isOwner = actor.role === "admin" && Boolean(await systemAuthority?.isSystemOwner(env, userId));
     if ((ownerOnly || (adminMustBeOwner && actor.role === "admin")) && !isOwner) throw new AwV2Error("FIN_OWNER_REQUIRED", 403);
     const db = getDatabase(env);
-    if (!db?.awV2 || !db?.finance) throw new AwV2Error("AW_V2_UNAVAILABLE", 503);
-    return { actor, userId, role: actor.role, isOwner, awV2: db.awV2, finance: db.finance };
+    if (!db?.awV2 || !db?.finance || (area === "installation" && !db?.installation)) throw new AwV2Error("AW_V2_UNAVAILABLE", 503);
+    return { actor, userId, role: actor.role, isOwner, awV2: db.awV2, finance: db.finance, installation: db.installation };
   }
   function failure(error, request, env) {
     if (error instanceof AwV2Error) return json({ code: error.code, message: error.code }, error.status, request, env);
@@ -192,17 +197,19 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     console.error("AW v2 request failed", { requestId: workerRequestId(request), sqlstate, code, message: String(error?.message || "").replace(/\s+/g, " ").slice(0, 120) });
     return json({ code: code || "AW_V2_UNAVAILABLE", message: code || "AW_V2_UNAVAILABLE" }, 503, request, env);
   }
-  const handle = (fn) => async (request, params, env) => {
-    try { return await fn(request, params || {}, env); } catch (error) { return failure(error, request, env); }
+  const handle = (fn) => async (request, params, env, ctx) => {
+    try { return await fn(request, params || {}, env, ctx); } catch (error) { return failure(error, request, env); }
   };
-  const command = ({ area, roles, store, method, command: name, normalize, creates = false, ownerOnly = false, adminMustBeOwner = false }) =>
-    handle(async (request, params, env) => {
+  // after(result, { env, ctx, a }): optional follow-up on success (e.g. background work); its return value is the response body.
+  const command = ({ area, roles, store, method, command: name, normalize, creates = false, ownerOnly = false, adminMustBeOwner = false, after = null }) =>
+    handle(async (request, params, env, ctx) => {
       const a = await access(request, env, { area, roles, write: true, ownerOnly, adminMustBeOwner });
       const key = idempotencyKey(request);
       const input = await normalize(await readBoundedJson(request), params, a);
       const fingerprint = await commandFingerprint(name, input);
       const result = await a[store][method]({ ...input, idempotencyKey: key, fingerprint, actorUserId: a.userId, workerRequestId: workerRequestId(request) });
-      return json(result, creates && result?.replayed === false ? 201 : 200, request, env);
+      const body = after ? await after(result, { env, ctx, a }) : result;
+      return json(body, creates && result?.replayed === false ? 201 : 200, request, env);
     });
   const read = ({ area, roles, call }) => handle(async (request, params, env) => {
     const a = await access(request, env, { area, roles });

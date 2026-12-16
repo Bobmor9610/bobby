@@ -2585,7 +2585,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return first('finance_files', { id: `eq.${id}`, select: 'id,purpose,object_key,content_type,file_name,uploaded_by_user_id' });
       },
     },
-    // Installation accounting phases 2-5: service-role RPCs only (supabase/migrations/20261212160000_*.sql, 20261216100000_*.sql, 20261216120000_*.sql, 20261216140000_*.sql).
+    // Installation accounting phases 2-6: service-role RPCs only (supabase/migrations/20261212160000_*.sql through 20261216160000_*.sql).
     installation: Object.fromEntries(Object.entries(INSTALLATION_RPC).map(([method, rpc]) => [method,
       async (args = {}) => (await request(`rpc/${rpc.fn}`, { method: 'POST', body: buildRpcBody(rpc, args) })).body])),
     projectExecution: {

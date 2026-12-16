@@ -99,3 +99,8 @@ test("the route parser turns patterns into documented templates", () => {
   ].join("\n"));
   assert.deepEqual(sample.map((r) => r.template), ["/api/technician/orders/:orderId/aw-requests", "/api/accounting/aw-reports/:report.xlsx", "/api/aw/status"]);
 });
+
+// Owner decision 2026-12-16: the installation switches are set by the owner, never committed.
+test("installation switches are absent from wrangler.toml", () => {
+  assert.doesNotMatch(toml, /INSTALLATION_HTTP_ENABLED|INSTALLATION_ACCRUALS_ENABLED/);
+});

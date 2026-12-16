@@ -105,6 +105,15 @@ export const INSTALLATION_RPC = Object.freeze({
   readSettlement: spec("inst_read_settlement", ["settlementId", "actorUserId"]),
   readContractorPay: spec("inst_read_contractor_pay", ["contractorTechnicianId", "actorUserId", "afterId", "limit"]),
   readSettlementOverview: spec("inst_read_settlement_overview", ["actorUserId"]),
+  // Phase 6 (20261216160000_installation_accountant_reads.sql): settings, screen reads and the price rule preview.
+  readSettings: spec("inst_read_settings", ["actorUserId"]),
+  saveSettings: spec("inst_save_settings", ["expectedVersion", "settings", "actorUserId"]),
+  listPriceRules: spec("inst_list_price_rules", ["actorUserId", "side", "status", "afterId", "limit"]),
+  listAccruals: spec("inst_list_accruals", ["actorUserId", "filter", "afterId", "limit"]),
+  readLookups: spec("inst_read_lookups", ["actorUserId"]),
+  readExceptionBox: spec("inst_read_exception_box", ["actorUserId"]),
+  readSummary: spec("inst_read_summary", ["actorUserId", "from", "to"]),
+  previewPriceRule: spec("inst_preview_price_rule", ["rule", "actorUserId"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
