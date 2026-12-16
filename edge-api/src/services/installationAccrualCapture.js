@@ -1,13 +1,16 @@
 // Installation accounting: the accrual capture sweep (inst_capture_accruals, phase 2) followed by the claim draft
-// preparation (inst_prepare_claim_drafts, phase 3). Capture creates one entity-claim and one contractor-pay accrual
+// preparation (inst_prepare_claim_drafts, phase 3) and the collection auto-match (inst_auto_match_collections, phase 4,
+// a no-op unless installation_settings.auto_match_enabled is on). Capture creates one entity-claim and one contractor-pay accrual
 // per qualifying order, re-prices open ones and reverses reopened ones; preparation opens the draft statement of a
-// completed cycle (it never issues one). Both are idempotent and safe to run concurrently, so a missed or repeated
+// completed cycle (it never issues one); auto-match allocates a receipt only on a single unambiguous number and amount
+// hit. All three are idempotent and safe to run concurrently, so a missed or repeated
 // firing changes nothing.
 // Runs on the dedicated monitoring-alert cron ("2-59/10 * * * *", present on Production and Staging), and only when
 // INSTALLATION_ACCRUALS_ENABLED is exactly "true". The flag is not in wrangler.toml: the owner turns it on.
 import { MONITORING_ALERT_CRON } from "./monitoringAlertService.js";
 
 export const INSTALLATION_CAPTURE_LIMIT = 500;
+export const INSTALLATION_AUTO_MATCH_LIMIT = 200;
 // Lock timeout and deadlock: another sweep holds the rows; the next firing continues.
 const SKIPPED_SQLSTATES = new Set(["55P03", "40P01"]);
 
@@ -20,16 +23,19 @@ function describeError(error) {
   return { code, status, error: code ? "" : String(error?.message || error || "").slice(0, 200) };
 }
 
-const COUNT_KEYS = ["created", "repriced", "reversed", "requalified", "autoApproved", "drafted"];
+const CAPTURE_KEYS = ["created", "repriced", "reversed", "requalified", "autoApproved"];
+const COUNT_KEYS = [...CAPTURE_KEYS, "drafted", "matched"];
 
 export async function runInstallationCapture(env, { getDatabase, logger = console } = {}) {
   const result = { ...Object.fromEntries(COUNT_KEYS.map((key) => [key, 0])), skipped: "", failed: false };
   try {
     const installation = getDatabase(env).installation;
-    const counts = await installation.captureAccruals({ limit: INSTALLATION_CAPTURE_LIMIT });
-    // Drafts follow the capture so an approval made before this firing is in the draft it opens.
-    const drafts = await installation.prepareClaimDrafts({});
-    for (const key of COUNT_KEYS) result[key] = Number((key === "drafted" ? drafts : counts)?.[key]) || 0;
+    const take = (body, keys) => { for (const key of keys) result[key] = Number(body?.[key]) || 0; };
+    take(await installation.captureAccruals({ limit: INSTALLATION_CAPTURE_LIMIT }), CAPTURE_KEYS);
+    // Drafts follow the capture so an approval made before this firing is in the draft it opens; matching follows
+    // the drafts. Counts are kept step by step, so a later failure still reports the earlier work.
+    take(await installation.prepareClaimDrafts({}), ["drafted"]);
+    take(await installation.autoMatchCollections({ limit: INSTALLATION_AUTO_MATCH_LIMIT }), ["matched"]);
   } catch (error) {
     const code = String(error?.code || "");
     if (SKIPPED_SQLSTATES.has(code)) {
