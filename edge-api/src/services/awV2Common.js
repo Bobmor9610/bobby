@@ -197,17 +197,19 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     console.error("AW v2 request failed", { requestId: workerRequestId(request), sqlstate, code, message: String(error?.message || "").replace(/\s+/g, " ").slice(0, 120) });
     return json({ code: code || "AW_V2_UNAVAILABLE", message: code || "AW_V2_UNAVAILABLE" }, 503, request, env);
   }
-  const handle = (fn) => async (request, params, env) => {
-    try { return await fn(request, params || {}, env); } catch (error) { return failure(error, request, env); }
+  const handle = (fn) => async (request, params, env, ctx) => {
+    try { return await fn(request, params || {}, env, ctx); } catch (error) { return failure(error, request, env); }
   };
-  const command = ({ area, roles, store, method, command: name, normalize, creates = false, ownerOnly = false, adminMustBeOwner = false }) =>
-    handle(async (request, params, env) => {
+  // after(result, { env, ctx, a }): optional follow-up on success (e.g. background work); its return value is the response body.
+  const command = ({ area, roles, store, method, command: name, normalize, creates = false, ownerOnly = false, adminMustBeOwner = false, after = null }) =>
+    handle(async (request, params, env, ctx) => {
       const a = await access(request, env, { area, roles, write: true, ownerOnly, adminMustBeOwner });
       const key = idempotencyKey(request);
       const input = await normalize(await readBoundedJson(request), params, a);
       const fingerprint = await commandFingerprint(name, input);
       const result = await a[store][method]({ ...input, idempotencyKey: key, fingerprint, actorUserId: a.userId, workerRequestId: workerRequestId(request) });
-      return json(result, creates && result?.replayed === false ? 201 : 200, request, env);
+      const body = after ? await after(result, { env, ctx, a }) : result;
+      return json(body, creates && result?.replayed === false ? 201 : 200, request, env);
     });
   const read = ({ area, roles, call }) => handle(async (request, params, env) => {
     const a = await access(request, env, { area, roles });

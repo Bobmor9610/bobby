@@ -784,6 +784,55 @@ Tarkib Pro (`com.tarkibpro.operations`) is controlled independently from the old
 
 The administrative endpoints require an active authenticated `admin` workspace role. The Worker is the authorization boundary; hiding a link in React is never sufficient. Every global switch or device-allowlist mutation records the authenticated administrator in the audit/event feed. A failed runtime-control read is fail-closed and returns `503`; it must never silently enable the Android application.
 
+### Installation accounting (phase 6)
+
+Source: `edge-api/src/services/installationRoutes.js`; SQL in `supabase/migrations/20261212160000_*.sql` through `20261216160000_installation_accountant_reads.sql`. Every route needs `AW_V2_HTTP_ENABLED`, `FINANCE_HTTP_ENABLED` and `INSTALLATION_HTTP_ENABLED` set to `"true"` (else `503 INSTALLATION_DISABLED`); commands also need `FINANCE_WRITES_ENABLED` (else `503 FINANCE_WRITES_DISABLED`). `INSTALLATION_HTTP_ENABLED` is not in `wrangler.toml`; the owner sets it. Reads accept accountant and admin; commands and the rule preview accept accountant only. Commands need an `Idempotency-Key` (UUID); the actor always comes from the session, never the body. Money is a two-decimal string. SQL codes (`INST_*`, `AW_*`, `FIN_*`) pass through: not found is `404`, conflicts `409`, validation `400`.
+
+| Method | Path | Roles | Contract |
+|---|---|---|---|
+| GET | `/api/accounting/installations/lookups` | accountant, admin | `inst_read_lookups`: company accounts and contractors by name, saved bank import profiles. |
+| GET | `/api/accounting/installations/summary` | accountant, admin | `inst_read_summary`; query `from`, `to` (ISO dates, default the last 7 Riyadh days, at most 366 days): claimed, collected, paid, deducted, unallocated, bank coverage and gaps, balance mismatches, oldest exception age. |
+| GET | `/api/accounting/installations/exceptions` | accountant, admin | `inst_read_exception_box`: six kinds with count, oldest date and age in days. |
+| GET | `/api/accounting/installations/exception-groups` | accountant, admin | `inst_read_exception_groups`: blocked accruals grouped by cause. |
+| GET | `/api/accounting/installations/accruals` | accountant, admin | `inst_list_accruals`; query `side`, `status` (`blocked` or `suggested`), `reason`, `workType`, `sourceKey`, `cityCode` (empty = no city), `contractorId`, `cursor`, `limit` (1-500, default 100). |
+| POST | `/api/accounting/installations/accruals/approve` | accountant | `inst_approve_accruals`; body `{ items: [{ id, version }] }` (1-500). Items that cannot be approved are returned in `skipped` with a reason; the rest are approved. |
+| POST | `/api/accounting/installations/accruals/:id/manual-price` | accountant | `inst_set_manual_price`; body `{ expectedVersion, basis, amount, reason }` (reason 3-500 characters). |
+| POST | `/api/accounting/installations/accruals/:id/release-pay` | accountant | `inst_release_pay`; body `{ reason }`. |
+| GET | `/api/accounting/installations/price-rules` | accountant, admin | `inst_list_price_rules`; query `side`, `status`, `cursor`, `limit`. |
+| POST | `/api/accounting/installations/price-rules/preview` | accountant | `inst_preview_price_rule`; body `{ rule }` (same keys as create). Persists nothing; no `Idempotency-Key`. `409 INST_PREVIEW_TOO_LARGE` above 5000 open accruals. |
+| POST | `/api/accounting/installations/price-rules` | accountant | `inst_create_price_rule`; body `{ rule: { side, workType, customerAccountId, contractorTechnicianId, cityCode, basis, amount, effectiveFrom, sourceReference, autoApprove } }`. `201`; `repriceAt` is `now` when `INSTALLATION_ACCRUALS_ENABLED` is `"true"` (one capture runs in the background), else `next_sweep`. |
+| POST | `/api/accounting/installations/price-rules/:id/actions` | accountant | `inst_update_price_rule`; body `{ expectedVersion, action }`: `retire`, `auto_approve_on`, `auto_approve_off`. |
+| POST | `/api/accounting/installations/entity-sources` | accountant | `inst_save_entity_source`; body `{ sourceKey (^[a-z0-9_]{2,40}$), customerAccountId }`. |
+| GET | `/api/accounting/installations/settings` | accountant, admin | `inst_read_settings`: start date and the four alert thresholds (days). |
+| PUT | `/api/accounting/installations/settings` | accountant | `inst_save_settings`; body `{ expectedVersion, settings: { alertReservedDays, alertBankGapDays, alertExceptionDays, alertClaimOverdueDays } }` (any subset, whole numbers 1-60). |
+| GET | `/api/accounting/installations/claims` | accountant, admin | `inst_read_claim_overview`. |
+| GET | `/api/accounting/installations/claims/:id` | accountant, admin | `inst_read_claim_statement`; query `cursor`, `limit`. |
+| GET | `/api/accounting/installations/claims/:id/collection` | accountant, admin | `inst_read_statement_collection`. |
+| POST | `/api/accounting/installations/claims/accounts/:id/cycle` | accountant | `inst_set_claim_cycle`; `:id` is the customer account; body `{ cycle }`. |
+| POST | `/api/accounting/installations/claims/:id/issue` | accountant | `inst_issue_claim_statement`; body `{ expectedVersion, expectedLineCount, expectedGross }`. |
+| POST | `/api/accounting/installations/claims/:id/correction` | accountant | `inst_issue_claim_correction`; body `{ expectedLineCount, expectedGross }`. `201`. |
+| POST | `/api/accounting/installations/claims/:id/invoice` | accountant | `inst_record_claim_invoice`; body `{ expectedVersion, invoiceNumber }`. |
+| POST | `/api/accounting/installations/claims/:id/delivery` | accountant | `inst_record_claim_delivery`; body `{ channel (email, whatsapp, portal, other), recipient, outcome (sent, failed), note }`. |
+| POST | `/api/accounting/installations/claim-lines/:id/adjustments` | accountant | `inst_record_line_adjustment`; body `{ kind (dispute, dispute_cleared, write_off), amount (not for dispute_cleared), reason }`. |
+| GET | `/api/accounting/installations/bank/imports` | accountant, admin | `inst_read_bank_imports`. |
+| POST | `/api/accounting/installations/bank/imports/preview` | accountant | Raw CSV bytes (`text/csv`), at most 5 MiB and 5000 lines; query `profileId`, `fileName`. Parsed in the Worker; nothing is written. |
+| POST | `/api/accounting/installations/bank/imports` | accountant | Same body; parsed, then `inst_import_bank_statement`. `400 INST_STATEMENT_INVALID` with `errors` when the file does not parse; `413 INST_STATEMENT_TOO_LARGE`. |
+| POST | `/api/accounting/installations/bank/profiles` | accountant | `inst_save_bank_profile`; body `{ name, bank (alrajhi, other), mapping }`. |
+| GET | `/api/accounting/installations/bank/receipts` | accountant, admin | `inst_read_open_receipts`; query `cursor`, `limit`. |
+| GET | `/api/accounting/installations/bank/receipts/:id/suggestions` | accountant, admin | `inst_suggest_collection_matches`. |
+| POST | `/api/accounting/installations/bank/transactions/:id/assign` | accountant | `inst_assign_bank_transaction`; body `{ customerAccountId }`. |
+| POST | `/api/accounting/installations/bank/transactions/:id/allocate` | accountant | `inst_allocate_collection`; body `{ statementId, lineIds (1-500), amount }`. |
+| GET | `/api/accounting/installations/settlements` | accountant, admin | `inst_read_settlement_overview`. |
+| GET | `/api/accounting/installations/settlements/:id` | accountant, admin | `inst_read_settlement` (a draft is computed live). |
+| GET | `/api/accounting/installations/contractors/:id/pay` | accountant, admin | `inst_read_contractor_pay`; query `cursor`, `limit`. |
+| POST | `/api/accounting/installations/settlements/contractors/:id/cycle` | accountant | `inst_set_settlement_cycle`; `:id` is the contractor; body `{ cycle }`. |
+| POST | `/api/accounting/installations/settlements/:id/reserve` | accountant | `inst_reserve_settlement`; body `{ expectedVersion, expectedLineCount, expectedNet }`. |
+| POST | `/api/accounting/installations/settlements/:id/confirm` | accountant | `inst_confirm_settlement_transfer`; body `{ expectedVersion, bankTransactionId }`. Rule 7 (four-eyes / owner threshold) applies in SQL. |
+| POST | `/api/accounting/installations/settlements/:id/cancel` | accountant | `inst_cancel_settlement`; body `{ expectedVersion, reason }`. |
+| POST | `/api/accounting/installations/deductions` | accountant | `inst_record_deduction`; body `{ contractorTechnicianId, serviceOrderId, amount, reason, reference }`. `201`. |
+| POST | `/api/accounting/installations/deductions/:id/decision` | accountant | `inst_decide_deduction`; body `{ expectedVersion, decision (approve, dismiss), note }` (a note of 3+ characters to dismiss). |
+| POST | `/api/accounting/installations/deductions/:id/adjust` | accountant | `inst_adjust_deduction`; body `{ amount, reason }`. |
+
 ## Desktop License Control
 
 - `GET /app-status` accepts the application password in `X-App-Password`.
