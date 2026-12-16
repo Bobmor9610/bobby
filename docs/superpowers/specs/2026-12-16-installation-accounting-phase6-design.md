@@ -32,7 +32,7 @@ No new money tables and no change to any claim, collection or payout rule.
 
 - `inst_list_price_rules(p_actor, p_side, p_status, p_after_id, p_limit)`: the rules, newest first, with their scope, amount, effective date, source reference, auto-approve, version, and how many accruals currently use each rule.
 - `inst_list_accruals(p_actor, p_filter jsonb, p_after_id, p_limit)`: open accruals (`blocked` or `suggested`) filtered by side, status, reason, work type, source key, city code and contractor. Returns the id, version, order reference (SO), execution date, quantity, amount and block reason. It feeds bulk approval and the details of an exception group.
-- `inst_read_lookups(p_actor)`: the ids and names of active company accounts and of contractors (technicians without a manager). The other reads return ids only.
+- `inst_read_lookups(p_actor)`: the ids and names of active company accounts and of contractors (technicians without a manager), and the saved bank import profiles (`bankProfiles`: id, name, bank, mapping). The other reads return ids only.
 - `inst_read_exception_box(p_actor)`: one list for the exceptions screen. Each category has a count and its oldest date:
   - blocked accrual groups (the same grouping as `inst_read_exception_groups`);
   - suggested deductions;
@@ -54,12 +54,12 @@ Because it uses the same `inst_evaluate`, the preview cannot disagree with what 
 
 ## 4. Worker routes (`edge-api/src/services/installationRoutes.js`)
 
-These follow the pattern of `financeRoutes.js`: `runtime.command` and `runtime.read`, `onlyKeys` on every body, `moneyText`, `isoDate` and `positiveId` on every value, a stable idempotency key, and the request id passed to SQL. Access requires `FINANCE_HTTP_ENABLED`, `AW_V2_HTTP_ENABLED` and `INSTALLATION_HTTP_ENABLED`. Writes also require `FINANCE_WRITES_ENABLED`. When `INSTALLATION_HTTP_ENABLED` is off, the routes answer 503 `INSTALLATION_DISABLED`. Reads accept `accountant` and `admin`; writes and the preview accept `accountant` only. The routes are added to `routeMatcher.js` and `routeHandlers.js`, and the RPC specs to `awFinanceRpc.js`.
+These follow the pattern of `financeRoutes.js`: `runtime.command` and `runtime.read`, `onlyKeys` on every body, `moneyText`, `isoDate` and `positiveId` on every value, a stable idempotency key, and the request id passed to SQL. Access requires `FINANCE_HTTP_ENABLED`, `AW_V2_HTTP_ENABLED` and `INSTALLATION_HTTP_ENABLED`. Writes also require `FINANCE_WRITES_ENABLED`. When `INSTALLATION_HTTP_ENABLED` is off, the routes answer 503 `INSTALLATION_DISABLED`. Reads accept `accountant` and `admin`; writes and the preview accept `accountant` only. Route ids start with `financeInst`, so the API.md drift guard in `awV2Flags.test.js` covers them. The routes are added to `routeMatcher.js` and `routeHandlers.js`, and the RPC specs to `awFinanceRpc.js`.
 
 Base path: `/api/accounting/installations`.
 
 | Method and path | RPC |
-|---|---|
+| --- | --- |
 | GET `/lookups` | `inst_read_lookups` |
 | GET `/summary?from&to` | `inst_read_summary` |
 | GET `/exceptions` | `inst_read_exception_box` |
@@ -81,8 +81,8 @@ Base path: `/api/accounting/installations`.
 | POST `/claims/:id/issue`, `/correction`, `/invoice`, `/delivery` | the four claim commands |
 | POST `/claim-lines/:id/adjustments` | `inst_record_line_adjustment` |
 | GET `/bank/imports` | `inst_read_bank_imports` |
-| POST `/bank/imports/preview` `{profileId, fileName, csvText}` | Worker-only parse (`prepareBankStatementImport`); no write |
-| POST `/bank/imports` (same body) | parse, then `inst_import_bank_statement` |
+| POST `/bank/imports/preview?profileId&fileName` (raw CSV bytes, `text/csv`) | Worker-only parse (`prepareBankStatementImport`); no write |
+| POST `/bank/imports?profileId&fileName` (same body) | parse, then `inst_import_bank_statement` |
 | POST `/bank/profiles` | `inst_save_bank_profile` |
 | GET `/bank/receipts?cursor&limit` | `inst_read_open_receipts` |
 | GET `/bank/receipts/:id/suggestions` | `inst_suggest_collection_matches` |
@@ -98,7 +98,7 @@ Base path: `/api/accounting/installations`.
 
 **After a rule is created.** If `INSTALLATION_ACCRUALS_ENABLED` is `"true"`, the route calls `inst_capture_accruals` once in the execution context, so the open accruals are priced again without waiting up to 10 minutes. If the flag is off, the response says the rule applies at the next sweep. The route never turns automatic capture on.
 
-**CSV body limit:** 2 MB of text and 5000 lines. The limits are checked before parsing.
+**CSV body:** the raw file bytes (the parser handles the encoding), at most `MAX_STATEMENT_BYTES` (5 MB) and `MAX_STATEMENT_LINES` (5000), read with `readBoundedBytes`. A saved profile's mapping comes from `inst_read_lookups` (`bankProfiles`); without `profileId` the Al Rajhi default profile is used.
 
 **Errors:** SQL error codes (`INST_*`, `AW_*`, `FIN_*`) pass through with their HTTP status. Database error messages are never returned or logged as text.
 
@@ -177,7 +177,7 @@ Base path: `/api/accounting/installations`.
 A new function, `inst_claim_installation_alerts(p_limit)`, uses the existing `finance_alert_claims` table and `create_operational_notification`. The migration extends the table's `kind` check with four kinds. Each kind is sent once per subject:
 
 | Kind | Subject | Condition |
-|---|---|---|
+| --- | --- | --- |
 | `inst_settlement_unconfirmed` | settlement id | reserved for longer than `alert_reserved_days` |
 | `inst_bank_gap` | id of the latest import (0 if none) | latest `period_to` older than `alert_bank_gap_days` |
 | `inst_exception_aged` | oldest blocked accrual id | blocked for longer than `alert_exception_days` |
