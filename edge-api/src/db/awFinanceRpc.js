@@ -71,6 +71,16 @@ export const INSTALLATION_RPC = Object.freeze({
   approveAccruals: spec("inst_approve_accruals", ["items", "actorUserId"]),
   setManualPrice: spec("inst_set_manual_price", ["accrualId", "expectedVersion", "basis", "amount", "reason", "actorUserId"]),
   exceptionGroups: spec("inst_read_exception_groups", ["actorUserId"]),
+  prepareClaimDrafts: spec("inst_prepare_claim_drafts", []),
+  setClaimCycle: spec("inst_set_claim_cycle", ["customerAccountId", "cycle", "actorUserId"]),
+  issueClaimStatement: spec("inst_issue_claim_statement", ["statementId", "expectedVersion", "expectedLineCount", "expectedGross",
+    "idempotencyKey", "fingerprint", "actorUserId", "workerRequestId"]),
+  issueClaimCorrection: spec("inst_issue_claim_correction", ["statementId", "expectedLineCount", "expectedGross", "idempotencyKey",
+    "fingerprint", "actorUserId", "workerRequestId"]),
+  recordClaimInvoice: spec("inst_record_claim_invoice", ["statementId", "expectedVersion", "invoiceNumber", "actorUserId"]),
+  recordClaimDelivery: spec("inst_record_claim_delivery", ["statementId", "channel", "recipient", "outcome", "note", "actorUserId"]),
+  readClaimStatement: spec("inst_read_claim_statement", ["statementId", "actorUserId", "afterAccrualId", "limit"]),
+  readClaimOverview: spec("inst_read_claim_overview", ["actorUserId"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);

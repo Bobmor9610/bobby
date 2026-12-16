@@ -235,6 +235,20 @@ begin
 end;
 $$;
 
+-- Reopening an order whose pay side is blocked reverses both sides and does not break the sweep (fixed in
+-- 20261216100000: the reversal clears block_reason).
+do $$
+declare v jsonb;
+begin
+  reset role;
+  update public.service_orders set status = 'in_transit', zamil_closure_status = 'requested', completed_at = null where id = pg_temp.id('o5');
+  set local role service_role;
+  v := public.inst_capture_accruals();
+  if (pg_temp.acc('o5', 'pay')).status <> 'reversed' or (pg_temp.acc('o5', 'pay')).block_reason is not null
+     or (pg_temp.acc('o5', 'claim')).status <> 'reversed' then raise exception 'blocked reversal: %', v; end if;
+end;
+$$;
+
 -- Tampering as the Worker role.
 do $$
 declare c public.installation_accruals := pg_temp.acc('o6', 'pay'); r bigint := (select id from public.installation_price_rules order by id limit 1);
