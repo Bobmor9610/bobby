@@ -25,6 +25,7 @@ function fakeSupabase({ captureStatus = 200 } = {}) {
     }
     if (parsed.pathname.endsWith('/rpc/inst_prepare_claim_drafts')) return Response.json({ drafted: 1 });
     if (parsed.pathname.endsWith('/rpc/inst_auto_match_collections')) return Response.json({ matched: 0, enabled: false });
+    if (parsed.pathname.endsWith('/rpc/inst_prepare_settlement_drafts')) return Response.json({ drafted: 1, suggested: 0 });
     if ((init.method || 'GET') !== 'GET') return new Response(null, { status: 204 });
     return Response.json([]);
   };
@@ -52,7 +53,7 @@ test('with the switch off the alert cron never calls the capture', async (t) => 
   assert.equal(calls.some((call) => call.path.startsWith('rpc/inst_')), false);
 });
 
-test('with the switch on the alert cron captures once with limit 500, prepares claim drafts, then auto-matches', async (t) => {
+test('with the switch on the alert cron captures once with limit 500, prepares claim drafts, auto-matches, then prepares settlements', async (t) => {
   quiet(t);
   mock.timers.enable({ apis: ['Date'], now: noon.scheduledTime });
   const calls = fakeSupabase();
@@ -61,6 +62,7 @@ test('with the switch on the alert cron captures once with limit 500, prepares c
     { method: 'POST', path: 'rpc/inst_capture_accruals', body: { p_limit: 500 } },
     { method: 'POST', path: 'rpc/inst_prepare_claim_drafts', body: {} },
     { method: 'POST', path: 'rpc/inst_auto_match_collections', body: { p_limit: 200 } },
+    { method: 'POST', path: 'rpc/inst_prepare_settlement_drafts', body: {} },
   ]);
 });
 
@@ -71,6 +73,7 @@ test('a failed capture does not prepare drafts', async (t) => {
   await runScheduled(noon, env({ INSTALLATION_ACCRUALS_ENABLED: 'true' }));
   assert.equal(calls.some((call) => call.path === 'rpc/inst_prepare_claim_drafts'), false);
   assert.equal(calls.some((call) => call.path === 'rpc/inst_auto_match_collections'), false);
+  assert.equal(calls.some((call) => call.path === 'rpc/inst_prepare_settlement_drafts'), false);
 });
 
 test('a failed auto-match keeps the capture and draft counts', async () => {
@@ -113,13 +116,18 @@ test('a failing capture is logged by code only and never rejects', async () => {
 test('counts are logged without ids, and a quiet sweep logs nothing', async () => {
   const logs = [];
   const logger = { info: (...a) => logs.push(a), warn: () => {}, error: () => {} };
-  const db = (counts, drafts = { drafted: 0 }, matches = { matched: 0 }) => ({ installation: { captureAccruals: async () => counts,
-    prepareClaimDrafts: async () => drafts, autoMatchCollections: async () => matches } });
+  const db = (counts, drafts = { drafted: 0 }, matches = { matched: 0 }, settlements = { drafted: 0, suggested: 0 }) => ({ installation: {
+    captureAccruals: async () => counts, prepareClaimDrafts: async () => drafts, autoMatchCollections: async () => matches,
+    prepareSettlementDrafts: async () => settlements } });
   await runInstallationCapture({}, { getDatabase: () => db({ created: 0, repriced: 0, reversed: 0, requalified: 0, autoApproved: 0 }), logger });
   assert.deepEqual(logs, []);
-  const result = await runInstallationCapture({}, { getDatabase: () => db({ created: 4, reversed: 1 }, { drafted: 2 }, { matched: 5 }), logger });
+  const result = await runInstallationCapture({}, { getDatabase: () => db({ created: 4, reversed: 1 }, { drafted: 2 }, { matched: 5 },
+    { drafted: 3, suggested: 1 }), logger });
   assert.equal(result.created, 4);
   assert.equal(result.drafted, 2);
   assert.equal(result.matched, 5);
-  assert.deepEqual(Object.keys(logs[0][1]).sort(), ['autoApproved', 'created', 'drafted', 'failed', 'matched', 'repriced', 'requalified', 'reversed', 'skipped']);
+  assert.equal(result.settlementsDrafted, 3);
+  assert.equal(result.deductionsSuggested, 1);
+  assert.deepEqual(Object.keys(logs[0][1]).sort(), ['autoApproved', 'created', 'deductionsSuggested', 'drafted', 'failed', 'matched', 'repriced',
+    'requalified', 'reversed', 'settlementsDrafted', 'skipped']);
 });

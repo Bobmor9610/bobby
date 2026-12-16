@@ -242,6 +242,25 @@ loser collection_allocate 'PT409: INST_ALLOCATION_EXCEEDS_SOURCE'
 [ "$(q -c "select public.fin_source_available('bank_transaction', $clm_txn)")" = "0.00" ] || fail collection_allocate "transfer not fully used once"
 echo "race collection_allocate: ok"
 
+# 12. Installation settlement: the order of races 9-11 is collected; its pay (100.00) and a 10.00 deduction are reserved by
+# two sessions at once. The second waits on the settlement's row lock and is refused once it sees it reserved: one
+# number, one live line, the deduction used once.
+stl_contractor="$(q -c "select contractor_technician_id from public.installation_accruals where service_order_id = $inst_order and side = 'pay'")"
+q -c "select public.inst_create_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'basis', 'per_order', 'amount', '100.00', 'effectiveFrom', '2026-12-01', 'sourceReference', 'race'), gen_random_uuid(), repeat('a', 64), $acc); select public.inst_capture_accruals();" > /dev/null
+stl_acc="$(q -c "select id || ':' || version from public.installation_accruals where service_order_id = $inst_order and side = 'pay' and status = 'suggested'")"
+[ -n "$stl_acc" ] && [ -n "$stl_contractor" ] || { echo "race settlement_reserve: FAIL (fixture pay)" >&2; exit 1; }
+q -c "select public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', ${stl_acc%%:*}, 'version', ${stl_acc##*:})), $acc); select public.inst_record_deduction($stl_contractor, null, '10.00', 'race deduction', '', gen_random_uuid(), repeat('a', 64), $acc);" > /dev/null
+stl_draft="$(q -c "insert into public.installation_settlements (contractor_technician_id, period_start, period_end) values ($stl_contractor, '2026-12-01', '2026-12-13') returning id;" | grep -E '^[0-9]+$' | head -1)"
+[ "$(q -c "select public.inst_read_settlement($stl_draft, $acc)->>'netTotal'")" = "90.00" ] || { echo "race settlement_reserve: FAIL (preview)" >&2; exit 1; }
+race settlement_reserve \
+  "select public.inst_reserve_settlement($stl_draft, 1, 1, '90.00', gen_random_uuid(), repeat('a', 64), $acc);" \
+  "select public.inst_reserve_settlement($stl_draft, 1, 1, '90.00', gen_random_uuid(), repeat('b', 64), $acc);"
+loser settlement_reserve 'PT409: INST_SETTLEMENT_STATE'
+[ "$(q -c "select count(*) from public.installation_settlement_lines where accrual_id = ${stl_acc%%:*} and active")" = "1" ] || fail settlement_reserve "live lines are not 1"
+[ "$(q -c "select count(*) from public.installation_settlement_deductions where settlement_id = $stl_draft")" = "1" ] || fail settlement_reserve "deduction shares are not 1"
+[ "$(q -c "select last_number from public.installation_claim_counters where series = 'STL'")" = "1" ] || fail settlement_reserve "number counter moved twice"
+echo "race settlement_reserve: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3
