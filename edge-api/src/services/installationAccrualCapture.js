@@ -1,6 +1,8 @@
-// Installation accounting phase 2: the accrual capture sweep (inst_capture_accruals). It creates one entity-claim
-// and one contractor-pay accrual per qualifying order, re-prices open ones and reverses reopened ones; the SQL is
-// idempotent and safe to run concurrently, so a missed or repeated firing changes nothing.
+// Installation accounting: the accrual capture sweep (inst_capture_accruals, phase 2) followed by the claim draft
+// preparation (inst_prepare_claim_drafts, phase 3). Capture creates one entity-claim and one contractor-pay accrual
+// per qualifying order, re-prices open ones and reverses reopened ones; preparation opens the draft statement of a
+// completed cycle (it never issues one). Both are idempotent and safe to run concurrently, so a missed or repeated
+// firing changes nothing.
 // Runs on the dedicated monitoring-alert cron ("2-59/10 * * * *", present on Production and Staging), and only when
 // INSTALLATION_ACCRUALS_ENABLED is exactly "true". The flag is not in wrangler.toml: the owner turns it on.
 import { MONITORING_ALERT_CRON } from "./monitoringAlertService.js";
@@ -18,13 +20,16 @@ function describeError(error) {
   return { code, status, error: code ? "" : String(error?.message || error || "").slice(0, 200) };
 }
 
-const COUNT_KEYS = ["created", "repriced", "reversed", "requalified", "autoApproved"];
+const COUNT_KEYS = ["created", "repriced", "reversed", "requalified", "autoApproved", "drafted"];
 
 export async function runInstallationCapture(env, { getDatabase, logger = console } = {}) {
   const result = { ...Object.fromEntries(COUNT_KEYS.map((key) => [key, 0])), skipped: "", failed: false };
   try {
-    const counts = await getDatabase(env).installation.captureAccruals({ limit: INSTALLATION_CAPTURE_LIMIT });
-    for (const key of COUNT_KEYS) result[key] = Number(counts?.[key]) || 0;
+    const installation = getDatabase(env).installation;
+    const counts = await installation.captureAccruals({ limit: INSTALLATION_CAPTURE_LIMIT });
+    // Drafts follow the capture so an approval made before this firing is in the draft it opens.
+    const drafts = await installation.prepareClaimDrafts({});
+    for (const key of COUNT_KEYS) result[key] = Number((key === "drafted" ? drafts : counts)?.[key]) || 0;
   } catch (error) {
     const code = String(error?.code || "");
     if (SKIPPED_SQLSTATES.has(code)) {

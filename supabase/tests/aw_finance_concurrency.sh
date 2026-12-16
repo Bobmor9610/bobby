@@ -210,6 +210,25 @@ grep -q '^{' "$tmp/installation_capture.b" && ! grep -q 'ERROR' "$tmp/installati
 [ "$(q -c "select count(*) from public.installation_accrual_events e join public.installation_accruals a on a.id = e.accrual_id where a.service_order_id = $inst_order and e.kind = 'captured'")" = "2" ] || fail installation_capture "capture events are not 2"
 echo "race installation_capture: ok"
 
+# 10. Installation claim statement: two sessions issue the same draft. The second waits on the draft's row lock and is
+# refused once it sees it issued: one statement number, one charge line for the accrual.
+clm_acct="$(q -c "insert into public.customer_accounts (kind, legal_name, vat_status, vat_number, cr_number, address, created_by_user_id, updated_by_user_id) values ('company', '[CONC] Zamil', 'registered', '300000000000093', '1010000093', '{\"city\": \"Dammam\"}', $acc, $acc) returning id;" | grep -E '^[0-9]+$' | head -1)"
+q -c "select public.inst_save_entity_source('zamil', $clm_acct, $acc); select public.inst_create_price_rule(jsonb_build_object('side', 'claim', 'workType', 'Installation', 'customerAccountId', $clm_acct, 'basis', 'per_unit', 'amount', '100.00', 'effectiveFrom', '2026-12-01', 'sourceReference', 'race'), gen_random_uuid(), repeat('a', 64), $acc); select public.inst_capture_accruals(); select public.inst_set_claim_cycle($clm_acct, 'weekly', $acc);" > /dev/null
+clm_acc="$(q -c "select id || ':' || version from public.installation_accruals where service_order_id = $inst_order and side = 'claim' and status = 'suggested'")"
+[ -n "$clm_acc" ] || { echo "race claim_issue: FAIL (fixture accrual)" >&2; exit 1; }
+q -c "select public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', ${clm_acc%%:*}, 'version', ${clm_acc##*:})), $acc); select public.inst_prepare_claim_drafts();" > /dev/null
+clm_draft="$(q -c "select id from public.installation_claim_statements where customer_account_id = $clm_acct and status = 'draft'")"
+[ -n "$clm_draft" ] || { echo "race claim_issue: FAIL (no draft)" >&2; exit 1; }
+clm_gross="$(q -c "select public.inst_read_claim_statement($clm_draft, $acc)->'totals'->>'grossTotal'")"
+race claim_issue \
+  "select public.inst_issue_claim_statement($clm_draft, 1, 1, '$clm_gross', gen_random_uuid(), repeat('a', 64), $acc);" \
+  "select public.inst_issue_claim_statement($clm_draft, 1, 1, '$clm_gross', gen_random_uuid(), repeat('b', 64), $acc);"
+loser claim_issue 'PT409: INST_STATEMENT_ISSUED'
+[ "$(q -c "select count(*) from public.installation_claim_statements where customer_account_id = $clm_acct and status = 'issued'")" = "1" ] || fail claim_issue "issued statements are not 1"
+[ "$(q -c "select count(*) from public.installation_claim_lines where accrual_id = ${clm_acc%%:*}")" = "1" ] || fail claim_issue "charge lines are not 1"
+[ "$(q -c "select last_number from public.installation_claim_counters where series = 'CLM'")" = "1" ] || fail claim_issue "number counter moved twice"
+echo "race claim_issue: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3
