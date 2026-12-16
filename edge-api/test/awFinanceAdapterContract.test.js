@@ -69,7 +69,8 @@ test("no two adapter methods share an RPC and the method sets are exact", () => 
   assert.deepEqual(Object.keys(AW_V2_RPC).sort(), ["quoteContext", "submit", "confirmCustomerPrice", "decidePricing", "assignBuyer", "recordCompanyApproval", "requestCancellation", "declineCancellation", "cancel", "collect", "verifyDirectTransfer", "reportExecution", "reviewExecution", "recordExternalInvoice", "recordQuantityCorrection", "close", "recordRefundProof", "list", "counts", "get", "orderSummary", "contractorStatement"].sort());
   assert.deepEqual(Object.keys(INSTALLATION_RPC).sort(), ["captureAccruals", "saveEntitySource", "createPriceRule", "updatePriceRule", "approveAccruals", "setManualPrice", "exceptionGroups",
     "prepareClaimDrafts", "setClaimCycle", "issueClaimStatement", "issueClaimCorrection", "recordClaimInvoice", "recordClaimDelivery",
-    "readClaimStatement", "readClaimOverview"].sort());
+    "readClaimStatement", "readClaimOverview", "saveBankProfile", "importBankStatement", "assignBankTransaction", "allocateCollection",
+    "recordLineAdjustment", "suggestCollectionMatches", "autoMatchCollections", "readStatementCollection", "readOpenReceipts", "readBankImports"].sort());
   assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts", "knownFileKeys"].sort());
 });
 

@@ -229,6 +229,19 @@ loser claim_issue 'PT409: INST_STATEMENT_ISSUED'
 [ "$(q -c "select last_number from public.installation_claim_counters where series = 'CLM'")" = "1" ] || fail claim_issue "number counter moved twice"
 echo "race claim_issue: ok"
 
+# 11. Installation collection: two sessions allocate the same transfer in full to the claim statement of race 10. The
+# second waits on the transfer's row lock and is refused once it sees nothing left: the money is used once.
+clm_stmt="$(q -c "select id from public.installation_claim_statements where customer_account_id = $clm_acct and status = 'issued'")"
+clm_txn="$(q -c "select (public.inst_import_bank_statement(jsonb_build_object('fileSha256', repeat('9', 64), 'fileName', 'race.csv', 'lines', jsonb_build_array(jsonb_build_object('lineNo', 1, 'direction', 'in', 'valueDate', '2026-12-13', 'amount', '$clm_gross', 'reference', 'RACE-COL-1'))), gen_random_uuid(), repeat('a', 64), $acc)->>'importId')" > /dev/null; q -c "select id from public.finance_bank_transactions where bank_reference = 'RACECOL1'")"
+[ -n "$clm_txn" ] || { echo "race collection_allocate: FAIL (fixture transfer)" >&2; exit 1; }
+race collection_allocate \
+  "select public.inst_allocate_collection($clm_txn, $clm_stmt, null, '$clm_gross', gen_random_uuid(), repeat('a', 64), $acc);" \
+  "select public.inst_allocate_collection($clm_txn, $clm_stmt, null, '$clm_gross', gen_random_uuid(), repeat('b', 64), $acc);"
+loser collection_allocate 'PT409: INST_ALLOCATION_EXCEEDS_SOURCE'
+[ "$(q -c "select count(*) from public.installation_collection_allocations where bank_transaction_id = $clm_txn")" = "1" ] || fail collection_allocate "allocations are not 1"
+[ "$(q -c "select public.fin_source_available('bank_transaction', $clm_txn)")" = "0.00" ] || fail collection_allocate "transfer not fully used once"
+echo "race collection_allocate: ok"
+
 [ "$(q -c "select (public.fin_read_invariants()->>'ok')")" = "true" ] || { echo "invariants failed after races" >&2; exit 1; }
 # Prove the original database is untouched (cleanup repeats this on every failure path).
 guard_check || exit 3

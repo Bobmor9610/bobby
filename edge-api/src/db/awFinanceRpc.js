@@ -81,6 +81,17 @@ export const INSTALLATION_RPC = Object.freeze({
   recordClaimDelivery: spec("inst_record_claim_delivery", ["statementId", "channel", "recipient", "outcome", "note", "actorUserId"]),
   readClaimStatement: spec("inst_read_claim_statement", ["statementId", "actorUserId", "afterAccrualId", "limit"]),
   readClaimOverview: spec("inst_read_claim_overview", ["actorUserId"]),
+  // Phase 4 (20261216120000_installation_collections.sql): bank statement import and proof of collection.
+  saveBankProfile: spec("inst_save_bank_profile", ["name", "bank", "mapping", "actorUserId"]),
+  importBankStatement: spec("inst_import_bank_statement", ["import", ...K]),
+  assignBankTransaction: spec("inst_assign_bank_transaction", ["bankTransactionId", "customerAccountId", "actorUserId"]),
+  allocateCollection: spec("inst_allocate_collection", ["bankTransactionId", "statementId", "lineIds", "amount", ...K]),
+  recordLineAdjustment: spec("inst_record_line_adjustment", ["claimLineId", "kind", "amount", "reason", "actorUserId"]),
+  suggestCollectionMatches: spec("inst_suggest_collection_matches", ["bankTransactionId", "actorUserId"]),
+  autoMatchCollections: spec("inst_auto_match_collections", ["limit"]),
+  readStatementCollection: spec("inst_read_statement_collection", ["statementId", "actorUserId"]),
+  readOpenReceipts: spec("inst_read_open_receipts", ["actorUserId", "afterId", "limit"]),
+  readBankImports: spec("inst_read_bank_imports", ["actorUserId", "limit"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
