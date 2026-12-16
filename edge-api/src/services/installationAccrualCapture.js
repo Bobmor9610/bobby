@@ -1,9 +1,11 @@
 // Installation accounting: the accrual capture sweep (inst_capture_accruals, phase 2) followed by the claim draft
 // preparation (inst_prepare_claim_drafts, phase 3) and the collection auto-match (inst_auto_match_collections, phase 4,
-// a no-op unless installation_settings.auto_match_enabled is on). Capture creates one entity-claim and one contractor-pay accrual
+// a no-op unless installation_settings.auto_match_enabled is on) and the contractor settlement drafts
+// (inst_prepare_settlement_drafts, phase 5: suggested deductions for paid pay that was reversed, and a draft per contractor
+// with ready pay in a completed cycle; it never reserves or pays). Capture creates one entity-claim and one contractor-pay accrual
 // per qualifying order, re-prices open ones and reverses reopened ones; preparation opens the draft statement of a
 // completed cycle (it never issues one); auto-match allocates a receipt only on a single unambiguous number and amount
-// hit. All three are idempotent and safe to run concurrently, so a missed or repeated
+// hit. All four are idempotent and safe to run concurrently, so a missed or repeated
 // firing changes nothing.
 // Runs on the dedicated monitoring-alert cron ("2-59/10 * * * *", present on Production and Staging), and only when
 // INSTALLATION_ACCRUALS_ENABLED is exactly "true". The flag is not in wrangler.toml: the owner turns it on.
@@ -24,7 +26,7 @@ function describeError(error) {
 }
 
 const CAPTURE_KEYS = ["created", "repriced", "reversed", "requalified", "autoApproved"];
-const COUNT_KEYS = [...CAPTURE_KEYS, "drafted", "matched"];
+const COUNT_KEYS = [...CAPTURE_KEYS, "drafted", "matched", "settlementsDrafted", "deductionsSuggested"];
 
 export async function runInstallationCapture(env, { getDatabase, logger = console } = {}) {
   const result = { ...Object.fromEntries(COUNT_KEYS.map((key) => [key, 0])), skipped: "", failed: false };
@@ -36,6 +38,10 @@ export async function runInstallationCapture(env, { getDatabase, logger = consol
     // the drafts. Counts are kept step by step, so a later failure still reports the earlier work.
     take(await installation.prepareClaimDrafts({}), ["drafted"]);
     take(await installation.autoMatchCollections({ limit: INSTALLATION_AUTO_MATCH_LIMIT }), ["matched"]);
+    // Settlement drafts last: a pay becomes ready only once its order's collection is matched.
+    const settlements = await installation.prepareSettlementDrafts({});
+    result.settlementsDrafted = Number(settlements?.drafted) || 0;
+    result.deductionsSuggested = Number(settlements?.suggested) || 0;
   } catch (error) {
     const code = String(error?.code || "");
     if (SKIPPED_SQLSTATES.has(code)) {

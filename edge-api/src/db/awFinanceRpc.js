@@ -92,6 +92,19 @@ export const INSTALLATION_RPC = Object.freeze({
   readStatementCollection: spec("inst_read_statement_collection", ["statementId", "actorUserId"]),
   readOpenReceipts: spec("inst_read_open_receipts", ["actorUserId", "afterId", "limit"]),
   readBankImports: spec("inst_read_bank_imports", ["actorUserId", "limit"]),
+  // Phase 5 (20261216140000_installation_contractor_settlements.sql): contractor settlements and deductions.
+  prepareSettlementDrafts: spec("inst_prepare_settlement_drafts", []),
+  setSettlementCycle: spec("inst_set_settlement_cycle", ["contractorTechnicianId", "cycle", "actorUserId"]),
+  reserveSettlement: spec("inst_reserve_settlement", ["settlementId", "expectedVersion", "expectedLineCount", "expectedNet", ...K]),
+  confirmSettlementTransfer: spec("inst_confirm_settlement_transfer", ["settlementId", "expectedVersion", "bankTransactionId", ...K]),
+  cancelSettlement: spec("inst_cancel_settlement", ["settlementId", "expectedVersion", "reason", "actorUserId"]),
+  recordDeduction: spec("inst_record_deduction", ["contractorTechnicianId", "serviceOrderId", "amount", "reason", "reference", ...K]),
+  decideDeduction: spec("inst_decide_deduction", ["deductionId", "expectedVersion", "decision", "note", "actorUserId"]),
+  adjustDeduction: spec("inst_adjust_deduction", ["deductionId", "amount", "reason", ...K]),
+  releasePay: spec("inst_release_pay", ["accrualId", "reason", "actorUserId"]),
+  readSettlement: spec("inst_read_settlement", ["settlementId", "actorUserId"]),
+  readContractorPay: spec("inst_read_contractor_pay", ["contractorTechnicianId", "actorUserId", "afterId", "limit"]),
+  readSettlementOverview: spec("inst_read_settlement_overview", ["actorUserId"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
