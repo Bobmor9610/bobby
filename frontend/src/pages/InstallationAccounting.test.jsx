@@ -88,7 +88,7 @@ test('an unknown section falls back to exceptions; a known one is shown', async 
   expect(container.querySelector('[data-testid="section-exceptions"]')).not.toBeNull();
 });
 
-test('exceptions and rules render their sections with one lookups call; admin gets no action buttons', async () => {
+test('exceptions and rules render their sections with one lookups call; admin opens groups read-only', async () => {
   await render('/accountant/installations/exceptions');
   expect(container.querySelector('[data-testid="exc-card-blocked_accruals"] button')).not.toBeNull();
   await render('/accountant/installations/rules');
@@ -96,7 +96,7 @@ test('exceptions and rules render their sections with one lookups call; admin ge
   expect(repository.lookups).toHaveBeenCalledTimes(2); // once per render() (a fresh mount), not once per section component
   mockRole = 'admin';
   await render('/admin/accounting/installations/exceptions');
-  expect(container.querySelector('[data-testid="exc-card-blocked_accruals"] button')).toBeNull();
+  expect(container.querySelector('[data-testid="exc-card-blocked_accruals"] button')).not.toBeNull();
   await render('/admin/accounting/installations/rules');
   expect(container.querySelector('[data-testid="section-rules"] button')).toBeNull();
 });

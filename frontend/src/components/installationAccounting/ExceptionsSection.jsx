@@ -50,7 +50,7 @@ export default function ExceptionsSection({ lang = 'ar', readOnly = false, looku
           <h3>{word(KIND_WORDS, c.kind, lang)}</h3>
           <p className="aw2-stat-value">{num(c.count, lang)}</p>
           {c.ageDays !== null && c.ageDays !== undefined ? <p>{ar ? `منذ ${num(c.ageDays, lang)} يوم` : `${c.ageDays} day(s) ago`}</p> : null}
-          {c.kind === 'blocked_accruals' && !readOnly ? <button type="button" onClick={openGroups}>{ar ? 'عرض المجموعات' : 'Show groups'}</button> : null}
+          {c.kind === 'blocked_accruals' ? <button type="button" onClick={openGroups}>{ar ? 'عرض المجموعات' : 'Show groups'}</button> : null}
         </article>))}
     </div>
   );

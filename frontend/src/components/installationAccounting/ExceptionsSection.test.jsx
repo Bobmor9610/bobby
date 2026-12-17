@@ -55,9 +55,14 @@ test('the blocked-accruals card opens the groups; a group opens the accrual list
   expect(repository.accruals).toHaveBeenLastCalledWith(expect.objectContaining({ side: 'claim', reason: 'ENTITY_UNMAPPED', cityCode: '' }));
 });
 
-test('admin: the cards show but nothing opens and no action button exists', async () => {
+test('admin: opens the groups and the accrual list but sees no action button', async () => {
+  repository.accruals.mockResolvedValue({ items: [{ accrualId: 1, version: 2, side: 'pay', status: 'blocked', blockReason: 'ENTITY_UNMAPPED', workType: 'Installation',
+    sourceKey: 'zamil', cityCode: 'RUH', orderReference: 'O1', executionDate: '2026-12-01', quantity: '1', amount: null }], nextCursor: null });
   await show({ readOnly: true });
   expect(container.querySelectorAll('[data-testid^="exc-card-"]')).toHaveLength(6);
-  expect(container.querySelectorAll('button')).toHaveLength(0);
-  expect(repository.exceptionGroups).not.toHaveBeenCalled();
+  await click(container.querySelector('[data-testid="exc-card-blocked_accruals"] button'));
+  expect(repository.exceptionGroups).toHaveBeenCalledTimes(1);
+  await click(container.querySelector('[data-testid="exc-group"] button'));
+  expect(container.querySelector('[data-testid="accrual-row-1"]')).not.toBeNull();
+  expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['رجوع']);
 });

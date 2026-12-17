@@ -6,6 +6,8 @@ import PriceRuleForm from './PriceRuleForm';
 import { BASIS_WORDS, REASON_WORDS, SIDE_WORDS, WORK_WORDS, money, num, useSectionCtx, word } from './shared';
 
 // Open accruals of one exception group (or of the suggested ones), with the fixes: a price rule, a manual price, an entity link, and bulk approval.
+const SKIP_WORDS = { INST_VERSION_CONFLICT: ['تغيّر السجل', 'The record changed'], INST_ACCRUAL_NOT_FOUND: ['غير موجود', 'Not found'], INST_ACCRUAL_NOT_PRICEABLE: ['لم يعد مقترحًا', 'No longer suggested'] };
+
 export default function AccrualList({ lang = 'ar', readOnly = false, lookups, group, onBack }) {
   const ar = lang === 'ar';
   const [status, setStatus] = useState(group.status || 'blocked');
@@ -53,7 +55,7 @@ export default function AccrualList({ lang = 'ar', readOnly = false, lookups, gr
       {result ? (
         <div data-testid="approve-result" role="status">
           <p>{ar ? `اعتُمد ${num(result.approved, lang)}` : `Approved ${result.approved}`}</p>
-          {(result.skipped || []).length ? <ul>{result.skipped.map((s) => <li key={s.id}>{`#${num(s.id, lang)} — ${s.reason}`}</li>)}</ul> : null}
+          {(result.skipped || []).length ? <ul>{result.skipped.map((s) => <li key={s.id}>{`#${num(s.id, lang)} — ${word(SKIP_WORDS, s.reason, lang)}`}</li>)}</ul> : null}
         </div>) : null}
       {!readOnly && panel?.kind === 'rule' ? <PriceRuleForm lang={lang} ctx={ctx} lookups={lookups} initial={ruleInitial} onSaved={closeAndReload} onCancel={() => setPanel(null)} /> : null}
       {!readOnly && panel?.kind === 'manual' ? (

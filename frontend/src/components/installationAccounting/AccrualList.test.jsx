@@ -79,7 +79,7 @@ test('bulk approve (status suggested): select all, approve, then the result list
   const result = container.querySelector('[data-testid="approve-result"]');
   expect(result.textContent).toContain('اعتُمد ١');
   expect(result.textContent).toContain('#٢');
-  expect(result.textContent).toContain('INST_VERSION_CONFLICT');
+  expect(result.textContent).toContain('تغيّر السجل');
   // Skipped items stay visible in the reloaded list.
   expect(container.querySelector('[data-testid="accrual-row-2"]')).not.toBeNull();
 });
