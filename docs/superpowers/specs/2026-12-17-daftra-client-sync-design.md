@@ -70,7 +70,7 @@ reverse, enforced by unique constraints.
 2. Apply M1–M5 against `customer_accounts`.
 3. The accountant opens «مطابقة عملاء دفترة» and works three lists: suggested (M4),
    needs review (M3), Daftra companies with no RentIT account. For a Daftra company with no
-   account, the accountant can create the RentIT account from the Daftra data in one step
+   account, the accountant creates the RentIT account from the Daftra data in one step, with no owner approval (owner decision 2026-12-17)
    (the normal customer-account command, so validation and audit are unchanged).
 4. Individuals (type 2), including «cash customer», are mirrored but get no customer account.
    They are only linked later when an invoice needs them.
@@ -127,8 +127,8 @@ groups, missing CR, and Arabic name variants.
 ## 8. Open questions for the owner
 
 1. (Decided 2026-12-17: stub on Staging plus a free trial window, section 7.)
-2. Whether the accountant may create RentIT accounts from Daftra companies directly (5.1 step 3)
-   or only suggest them for owner approval.
+2. (Decided 2026-12-17: the accountant creates RentIT accounts from Daftra companies directly,
+   through the normal customer-account command, audited as usual.)
 3. Where to store the RentIT account id inside Daftra: a client custom field «RentIT ID» if
    the account has client custom fields, otherwise the client notes. To verify on the account.
 
