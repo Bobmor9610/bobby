@@ -41,6 +41,7 @@ create table public.installation_copper_claims (
   constraint installation_copper_claims_reason check (final_outcome is null or final_outcome = 'approved' or length(btrim(final_reason)) >= 3),
   constraint installation_copper_claims_submitted check (status in ('recorded', 'cancelled') or zamil_request_number is not null)
 );
+create unique index installation_copper_claims_one_receipt on public.installation_copper_claims (receipt_file_id) where status <> 'cancelled';
 create index installation_copper_claims_order on public.installation_copper_claims (service_order_id);
 create index installation_copper_claims_open on public.installation_copper_claims (status) where status not in ('final', 'cancelled');
 create index installation_copper_claims_contractor_final on public.installation_copper_claims (contractor_technician_id)
@@ -68,7 +69,7 @@ grant select, insert on public.installation_copper_claim_events to service_role;
 create or replace function public.inst_copper_order_parties(p_order_id bigint)
 returns table (contractor_technician_id bigint, customer_account_id bigint)
 language plpgsql stable security invoker set search_path = '' as $$
-declare o public.service_orders%rowtype; q record;
+declare o public.service_orders%rowtype;
 begin
   select * into o from public.service_orders where id = p_order_id;
   if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
@@ -79,9 +80,8 @@ begin
   customer_account_id := (select a.customer_account_id from public.installation_accruals a
     where a.service_order_id = o.id and a.side = 'claim');
   if customer_account_id is null then
-    select * into q from public.inst_order_qualification(o);
-    if found then select es.customer_account_id into customer_account_id from public.installation_entity_sources es
-      where es.source_key = q.source_key; end if;
+    -- Recorded at installation, before Zamil closes the order, so the order does not qualify yet; its source key is always 'zamil'.
+    select es.customer_account_id into customer_account_id from public.installation_entity_sources es where es.source_key = 'zamil';
   end if;
   return next;
 end;
@@ -107,7 +107,8 @@ begin
   select id into tech_id from public.technicians where user_id = p_actor_user_id order by id limit 1;
   if tech_id is null or o.technician_id is distinct from tech_id then raise exception 'INST_COPPER_NOT_YOURS' using errcode = 'P0001'; end if;
   select * into f from public.finance_files where id = p_receipt_file_id;
-  if not found or f.purpose <> 'copper_receipt' or f.uploaded_by_user_id <> p_actor_user_id then
+  if not found or f.purpose <> 'copper_receipt' or f.uploaded_by_user_id <> p_actor_user_id
+     or exists (select 1 from public.installation_copper_claims x where x.receipt_file_id = f.id and x.status <> 'cancelled') then
     raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   select x.contractor_technician_id, x.customer_account_id into pc, pa from public.inst_copper_order_parties(o.id) x;
   if pc is null then raise exception 'INST_COPPER_NO_CONTRACTOR' using errcode = 'P0001'; end if;

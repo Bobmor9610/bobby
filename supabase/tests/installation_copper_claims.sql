@@ -20,7 +20,7 @@ grant execute on function pg_temp.expect(text, text), pg_temp.id(text) to servic
 
 set local session_replication_role = replica;
 do $$
-declare acc bigint; adm bigint; tu bigint; tu2 bigint; m1 bigint; t1 bigint; t2 bigint; zacct bigint; z1 bigint; n1 bigint; rc bigint;
+declare acc bigint; adm bigint; tu bigint; tu2 bigint; m1 bigint; t1 bigint; t2 bigint; zacct bigint; z1 bigint; n1 bigint; rc bigint; z2 bigint; z3 bigint; rc2 bigint; rbad bigint; roth bigint; rc3 bigint;
 begin
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'cu.acc@local.test', 'x', 'accountant', 'active') returning id into acc;
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] adm', 'cu.adm@local.test', 'x', 'admin', 'active') returning id into adm;
@@ -43,6 +43,21 @@ begin
   insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
     values ('copper_receipt', 'finance/copper_receipt/1/' || gen_random_uuid() || '/' || repeat('a', 64) || '.jpg', 'receipt.jpg', 'image/jpeg', 1000,
       repeat('a', 64), tu) returning id into rc;
+  insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+    provider_id, order_source_code, zamil_closure_status, external_order_id)
+    values ('[CHECK] z2', '0500000000', 'addr', 'Riyadh', 'riyadh', 'in_progress', t1, 'split', 2, 'Installation', 'zamil', 'zamil', 'none', 'SO-CU-3') returning id into z2;
+  insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+    provider_id, order_source_code, zamil_closure_status, external_order_id)
+    values ('[CHECK] z3', '0500000000', 'addr', 'Riyadh', 'riyadh', 'in_progress', null, 'split', 2, 'Installation', 'zamil', 'zamil', 'none', 'SO-CU-4') returning id into z3;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/2/' || gen_random_uuid() || '/' || repeat('b', 64) || '.jpg', 'r2.jpg', 'image/jpeg', 1000, repeat('b', 64), tu) returning id into rc2;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('bank_proof', 'finance/bank_proof/3/' || gen_random_uuid() || '/' || repeat('c', 64) || '.jpg', 'r3.jpg', 'image/jpeg', 1000, repeat('c', 64), tu) returning id into rbad;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/4/' || gen_random_uuid() || '/' || repeat('d', 64) || '.jpg', 'r4.jpg', 'image/jpeg', 1000, repeat('d', 64), tu2) returning id into roth;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/5/' || gen_random_uuid() || '/' || repeat('e', 64) || '.jpg', 'r5.jpg', 'image/jpeg', 1000, repeat('e', 64), tu) returning id into rc3;
+  insert into fx values ('z2', z2), ('z3', z3), ('rcpt2', rc2), ('rbad', rbad), ('roth', roth), ('rcpt3', rc3);
   insert into fx values ('acc', acc), ('adm', adm), ('tech', tu), ('tech2', tu2), ('contractor', m1), ('zacct', zacct), ('z1', z1), ('n1', n1), ('rcpt', rc);
 end;
 $$;
@@ -58,6 +73,9 @@ begin
   if not (select relrowsecurity from pg_class where oid = 'public.installation_copper_claim_events'::regclass) then raise exception 'RLS off on events'; end if;
   if has_function_privilege('authenticated', 'public.inst_record_copper_claim(bigint, text, text, bigint, text, uuid, text, bigint, text)', 'execute') then
     raise exception 'browser executes inst_record_copper_claim'; end if;
+  if has_function_privilege('authenticated', 'public.inst_copper_order_parties(bigint)', 'execute') then raise exception 'browser executes inst_copper_order_parties'; end if;
+  if has_function_privilege('authenticated', 'public.inst_cancel_copper_claim(bigint, integer, text, bigint)', 'execute') then
+    raise exception 'browser executes inst_cancel_copper_claim'; end if;
 end;
 $$;
 
@@ -65,6 +83,9 @@ set local role service_role;
 do $$
 declare v jsonb; cid bigint; k uuid := gen_random_uuid(); c public.installation_copper_claims;
 begin
+  -- No 'zamil' entity source yet: no account to bill.
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''9'',64), %s)',
+    pg_temp.id('z2'), pg_temp.id('rcpt2'), pg_temp.id('tech')), 'INST_COPPER_NO_ACCOUNT');
   perform public.inst_save_entity_source('zamil', pg_temp.id('zacct'), pg_temp.id('acc'));
 
   v := public.inst_record_copper_claim(pg_temp.id('z1'), '12.50', '300.00', pg_temp.id('rcpt'), 'pipe 1/4+1/2', k, repeat('a', 64), pg_temp.id('tech'));
@@ -91,6 +112,26 @@ begin
     pg_temp.id('z1'), pg_temp.id('rcpt'), pg_temp.id('tech')), 'INST_PAYLOAD_INVALID');
   perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''e'',64), %s)',
     pg_temp.id('z1'), pg_temp.id('rcpt'), pg_temp.id('adm')), 'AW_ACTOR_INVALID');
+
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''8'',64), %s)',
+    pg_temp.id('z2'), pg_temp.id('rbad'), pg_temp.id('tech')), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''7'',64), %s)',
+    pg_temp.id('z2'), pg_temp.id('roth'), pg_temp.id('tech')), 'INST_PAYLOAD_INVALID');
+  -- the order's technician is null: the technician is not on it (NO_CONTRACTOR is unreachable through record; see parties below)
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''6'',64), %s)',
+    pg_temp.id('z3'), pg_temp.id('rcpt3'), pg_temp.id('tech')), 'INST_COPPER_NOT_YOURS');
+  if (select p.contractor_technician_id from public.inst_copper_order_parties(pg_temp.id('z3')) p) is not null then raise exception 'z3 has a contractor'; end if;
+  -- in-progress Zamil order (not closed, no accruals): recorded, account from the zamil entity source
+  v := public.inst_record_copper_claim(pg_temp.id('z2'), '3.00', '90.00', pg_temp.id('rcpt2'), '', gen_random_uuid(), repeat('5', 64), pg_temp.id('tech'));
+  insert into fx values ('c2', (v ->> 'claimId')::bigint);
+  if (select customer_account_id from public.installation_copper_claims where id = pg_temp.id('c2')) <> pg_temp.id('zacct') then raise exception 'in-progress account'; end if;
+  -- one receipt backs one live claim
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''4'',64), %s)',
+    pg_temp.id('z1'), pg_temp.id('rcpt2'), pg_temp.id('tech')), 'INST_PAYLOAD_INVALID');
+  -- another technician cannot cancel it; the accountant can
+  perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, 1, ''not mine to cancel'', %s)', pg_temp.id('c2'), pg_temp.id('tech2')), 'INST_COPPER_NOT_FOUND');
+  v := public.inst_cancel_copper_claim(pg_temp.id('c2'), 1, 'accountant cancels', pg_temp.id('acc'));
+  if v ->> 'status' <> 'cancelled' then raise exception 'accountant cancel failed: %', v; end if;
 
   -- cancel: wrong version refused, then by the technician while recorded, then again refused
   perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, 5, ''recorded by mistake'', %s)', cid, pg_temp.id('tech')), 'INST_VERSION_CONFLICT');
