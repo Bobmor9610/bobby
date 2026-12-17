@@ -1,0 +1,102 @@
+-- supabase/tests/installation_copper_claims.sql
+-- Rolled back by run_aw_finance_checks.sh. Commands run as service_role (the Worker's role).
+--   bash supabase/tests/run_aw_finance_checks.sh supabase/tests/installation_copper_claims.sql
+-- Task 1 (copper A): claim tables, record and cancel.
+begin;
+create temp table fx (name text primary key, id bigint not null) on commit drop;
+grant select, insert on fx to service_role;
+grant select on public.users, public.user_workspace_roles, public.technicians, public.service_orders to service_role;
+
+create function pg_temp.expect(p_sql text, p_code text) returns void language plpgsql as $$
+declare caught text := '';
+begin
+  begin execute p_sql; exception when others then caught := sqlerrm; end;
+  if caught = '' then raise exception 'expected % but the statement succeeded: %', p_code, p_sql; end if;
+  if position(p_code in caught) = 0 then raise exception 'expected %, got "%" for: %', p_code, caught, p_sql; end if;
+end;
+$$;
+create function pg_temp.id(p text) returns bigint language sql stable as $$ select id from fx where name = p $$;
+grant execute on function pg_temp.expect(text, text), pg_temp.id(text) to service_role;
+
+set local session_replication_role = replica;
+do $$
+declare acc bigint; adm bigint; tu bigint; tu2 bigint; m1 bigint; t1 bigint; t2 bigint; zacct bigint; z1 bigint; n1 bigint; rc bigint;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'cu.acc@local.test', 'x', 'accountant', 'active') returning id into acc;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] adm', 'cu.adm@local.test', 'x', 'admin', 'active') returning id into adm;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cm', 'cu.cm@local.test', 'x', 'technician', 'active') returning id into tu;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] contractor', tu, 'manager', '0500000000', 'E2E') returning id into m1;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech', 'cu.tech@local.test', 'x', 'technician', 'active') returning id into tu;
+  insert into public.technicians (name, user_id, team_role, phone, zone, manager_technician_id) values ('[CHECK] member', tu, 'member', '0500000001', 'E2E', m1) returning id into t1;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech2', 'cu.tech2@local.test', 'x', 'technician', 'active') returning id into tu2;
+  insert into public.technicians (name, user_id, team_role, phone, zone, manager_technician_id) values ('[CHECK] member2', tu2, 'member', '0500000002', 'E2E', m1) returning id into t2;
+  insert into public.customer_accounts (kind, legal_name, vat_status, vat_number, cr_number, address, created_by_user_id, updated_by_user_id)
+    values ('company', '[CHECK] Zamil', 'registered', '300000000000003', '1010000001', '{"city": "Dammam"}', acc, acc) returning id into zacct;
+  insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+    provider_id, order_source_code, zamil_closure_status, zamil_closed_at, completed_at, external_order_id)
+    values ('[CHECK] z1', '0500000000', 'addr', 'Riyadh', 'riyadh', 'completed', t1, 'split', 2, 'Installation', 'zamil', 'zamil', 'closed',
+      '2026-12-05T10:00:00+03:00'::timestamptz, '2026-12-05T09:00:00+03:00'::timestamptz, 'SO-CU-1') returning id into z1;
+  insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+    provider_id, order_source_code, zamil_closure_status, completed_at, external_order_id)
+    values ('[CHECK] n1', '0500000000', 'addr', 'Riyadh', 'riyadh', 'completed', t1, 'split', 2, 'Installation', 'acme', 'acme', 'none',
+      '2026-12-05T09:00:00+03:00'::timestamptz, 'SO-CU-2') returning id into n1;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/1/' || gen_random_uuid() || '/' || repeat('a', 64) || '.jpg', 'receipt.jpg', 'image/jpeg', 1000,
+      repeat('a', 64), tu) returning id into rc;
+  insert into fx values ('acc', acc), ('adm', adm), ('tech', tu), ('tech2', tu2), ('contractor', m1), ('zacct', zacct), ('z1', z1), ('n1', n1), ('rcpt', rc);
+end;
+$$;
+set local session_replication_role = origin;
+
+do $$
+begin
+  if has_table_privilege('anon', 'public.installation_copper_claims', 'select') or has_table_privilege('authenticated', 'public.installation_copper_claims', 'select') then
+    raise exception 'browser reads installation_copper_claims'; end if;
+  if has_table_privilege('service_role', 'public.installation_copper_claims', 'delete') then raise exception 'service_role deletes claims'; end if;
+  if has_table_privilege('service_role', 'public.installation_copper_claim_events', 'update') then raise exception 'service_role updates events'; end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.installation_copper_claims'::regclass) then raise exception 'RLS off on claims'; end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.installation_copper_claim_events'::regclass) then raise exception 'RLS off on events'; end if;
+  if has_function_privilege('authenticated', 'public.inst_record_copper_claim(bigint, text, text, bigint, text, uuid, text, bigint, text)', 'execute') then
+    raise exception 'browser executes inst_record_copper_claim'; end if;
+end;
+$$;
+
+set local role service_role;
+do $$
+declare v jsonb; cid bigint; k uuid := gen_random_uuid(); c public.installation_copper_claims;
+begin
+  perform public.inst_save_entity_source('zamil', pg_temp.id('zacct'), pg_temp.id('acc'));
+
+  v := public.inst_record_copper_claim(pg_temp.id('z1'), '12.50', '300.00', pg_temp.id('rcpt'), 'pipe 1/4+1/2', k, repeat('a', 64), pg_temp.id('tech'));
+  if v ->> 'status' <> 'recorded' or (v ->> 'version')::int <> 1 then raise exception 'record failed: %', v; end if;
+  cid := (v ->> 'claimId')::bigint;
+  insert into fx values ('c1', cid);
+  -- replay with the same key returns the same claim
+  v := public.inst_record_copper_claim(pg_temp.id('z1'), '12.50', '300.00', pg_temp.id('rcpt'), 'pipe 1/4+1/2', k, repeat('a', 64), pg_temp.id('tech'));
+  if (v ->> 'claimId')::bigint <> cid or not (v ->> 'replayed')::boolean then raise exception 'replay failed: %', v; end if;
+  if (select count(*) from public.installation_copper_claims) <> 1 then raise exception 'replay created a second claim'; end if;
+
+  select * into c from public.installation_copper_claims where id = cid;
+  if c.contractor_technician_id <> pg_temp.id('contractor') then raise exception 'contractor not resolved: %', c.contractor_technician_id; end if;
+  if c.customer_account_id <> pg_temp.id('zacct') then raise exception 'account not resolved: %', c.customer_account_id; end if;
+  if c.meters <> 12.50 or c.receipt_amount <> 300.00 or c.status <> 'recorded' or c.version <> 1 then raise exception 'claim row wrong'; end if;
+  if (select count(*) from public.installation_copper_claim_events where claim_id = cid and kind = 'recorded') <> 1 then raise exception 'recorded event missing'; end if;
+
+  -- refusals
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''b'',64), %s)',
+    pg_temp.id('n1'), pg_temp.id('rcpt'), pg_temp.id('tech')), 'INST_COPPER_NOT_ZAMIL');
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''c'',64), %s)',
+    pg_temp.id('z1'), pg_temp.id('rcpt'), pg_temp.id('tech2')), 'INST_COPPER_NOT_YOURS');
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''0.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''d'',64), %s)',
+    pg_temp.id('z1'), pg_temp.id('rcpt'), pg_temp.id('tech')), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''e'',64), %s)',
+    pg_temp.id('z1'), pg_temp.id('rcpt'), pg_temp.id('adm')), 'AW_ACTOR_INVALID');
+
+  -- cancel: wrong version refused, then by the technician while recorded, then again refused
+  perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, 5, ''recorded by mistake'', %s)', cid, pg_temp.id('tech')), 'INST_VERSION_CONFLICT');
+  v := public.inst_cancel_copper_claim(cid, 1, 'recorded by mistake', pg_temp.id('tech'));
+  if v ->> 'status' <> 'cancelled' or (v ->> 'version')::int <> 2 then raise exception 'cancel failed: %', v; end if;
+  perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, 2, ''again please'', %s)', cid, pg_temp.id('tech')), 'INST_COPPER_STATE');
+end;
+$$;
+rollback;
