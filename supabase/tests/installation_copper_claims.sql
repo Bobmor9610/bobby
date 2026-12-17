@@ -525,4 +525,249 @@ begin
   end loop;
 end;
 $$;
+-- Task 4: copper invoices to Zamil and the reads. Billable claims of the fixture (Zamil account): a 300, p 200, q 100, w 350
+-- (contractor 1, final), plus the contractor 2 and 3 claims; r and s are final with 0 approved (not billable).
+reset role;
+do $$
+declare u bigint; other bigint; rf bigint;
+begin
+  insert into public.customer_accounts (kind, legal_name, vat_status, vat_number, cr_number, address, created_by_user_id, updated_by_user_id)
+    values ('company', '[CHECK] Other', 'registered', '300000000100003', '1010000002', '{"city": "Riyadh"}', pg_temp.id('acc'), pg_temp.id('acc'))
+    returning id into other;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/4/' || gen_random_uuid() || '/' || repeat('4', 64) || '.jpg', 'r4.jpg', 'image/jpeg', 1000,
+      repeat('4', 64), pg_temp.id('tech')) returning id into rf;
+  insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id, meters,
+    receipt_amount, receipt_file_id, status, zamil_request_number, zamil_approved_amount)
+    values (pg_temp.id('z1'), pg_temp.id('contractor'), other, pg_temp.id('tech'), 2, 80, rf, 'zamil_approved', 'ZM-5001', 80) returning id into u;
+  insert into fx values ('other_acct_claim', u);
+end;
+$$;
+create function pg_temp.iver(p_id bigint) returns integer language sql stable as $$
+  select version from public.installation_copper_invoices where id = p_id $$;
+grant execute on function pg_temp.iver(bigint) to service_role;
+do $$
+declare t text; pr text; fn text;
+begin
+  foreach t in array array['installation_copper_invoices', 'installation_copper_invoice_lines'] loop
+    if not (select relrowsecurity from pg_class where oid = ('public.' || t)::regclass) then raise exception 'RLS off on %', t; end if;
+    foreach pr in array array['select', 'insert', 'update', 'delete'] loop
+      if has_table_privilege('anon', 'public.' || t, pr) or has_table_privilege('authenticated', 'public.' || t, pr) then
+        raise exception 'browser has % on %', pr, t; end if;
+    end loop;
+    foreach pr in array array['delete', 'truncate', 'references', 'trigger'] loop
+      if has_table_privilege('service_role', 'public.' || t, pr) then raise exception 'service_role has % on %', pr, t; end if;
+    end loop;
+    foreach pr in array array['select', 'insert', 'update'] loop
+      if not has_table_privilege('service_role', 'public.' || t, pr) then raise exception 'service_role lacks % on %', pr, t; end if;
+    end loop;
+  end loop;
+  foreach fn in array array['inst_create_copper_invoice(jsonb, text, uuid, text, bigint, text)',
+    'inst_record_copper_invoice_number(bigint, integer, text, uuid, text, bigint, text)',
+    'inst_cancel_copper_invoice(bigint, integer, text, bigint)', 'inst_read_copper_claims(bigint, jsonb, bigint, integer)',
+    'inst_read_copper_claim(bigint, bigint)', 'inst_read_technician_copper_claims(bigint, bigint)',
+    'inst_read_copper_invoices(bigint, bigint, integer)', 'inst_read_copper_invoice(bigint, bigint)'] loop
+    if has_function_privilege('authenticated', 'public.' || fn, 'execute') or has_function_privilege('anon', 'public.' || fn, 'execute') then
+      raise exception 'browser executes %', fn; end if;
+    if not has_function_privilege('service_role', 'public.' || fn, 'execute') then raise exception 'service_role cannot execute %', fn; end if;
+  end loop;
+end;
+$$;
+
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); adm bigint := pg_temp.id('adm'); f text := repeat('c', 64); k uuid := gen_random_uuid();
+  v jsonb; r jsonb; e jsonb; inv1 bigint; inv2 bigint; inv3 bigint; ids jsonb;
+begin
+  -- create from a (300) and p (200): net 500.00, VAT 75.00, gross 575.00
+  ids := jsonb_build_array(pg_temp.id('a'), pg_temp.id('p'));
+  v := public.inst_create_copper_invoice(ids, '500.00', k, f, acc);
+  if v->>'status' <> 'draft' or (v->>'lineCount')::int <> 2 or v->>'netTotal' <> '500.00' or v->>'vatTotal' <> '75.00'
+     or v->>'grossTotal' <> '575.00' or (v->>'version')::int <> 1 then raise exception 'create invoice: %', v; end if;
+  inv1 := (v->>'invoiceId')::bigint;
+  insert into fx values ('inv1', inv1);
+  v := public.inst_create_copper_invoice(ids, '500.00', k, f, acc);
+  if (v->>'invoiceId')::bigint <> inv1 or not (v->>'replayed')::boolean then raise exception 'create replay: %', v; end if;
+  if (select count(*) from public.installation_copper_invoices) <> 1 then raise exception 'replay created a second invoice'; end if;
+  if (select (count(*), sum(net_amount), sum(vat_amount), sum(gross_amount)) from public.installation_copper_invoice_lines where invoice_id = inv1 and active)
+     is distinct from (2::bigint, 500.00::numeric, 75.00::numeric, 575.00::numeric) then raise exception 'invoice lines'; end if;
+  if (select (net_amount, vat_amount, gross_amount) from public.installation_copper_invoice_lines where claim_id = pg_temp.id('p'))
+     is distinct from (200.00::numeric(12,2), 30.00::numeric(12,2), 230.00::numeric(12,2)) then raise exception 'line p'; end if;
+
+  -- refusals
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''400.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('a'), pg_temp.id('q')), acc), 'INST_COPPER_BILLED');
+  perform pg_temp.claim('k');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''300.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('k')), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''0.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('r')), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''100.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''200.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('q'), pg_temp.id('q')), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''100.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(999999999), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''180.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('q'), pg_temp.id('other_acct_claim')), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''99.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('q')), acc), 'INST_COPPER_CHANGED');
+
+  -- the number moves the invoice to issued; the same number on another invoice is refused
+  perform pg_temp.expect(format('select public.inst_record_copper_invoice_number(%s, 9, ''DFT-CU-1'', gen_random_uuid(), repeat(''c'',64), %s)', inv1, acc),
+    'INST_VERSION_CONFLICT');
+  perform pg_temp.expect(format('select public.inst_record_copper_invoice_number(%s, %s, ''  '', gen_random_uuid(), repeat(''c'',64), %s)', inv1, pg_temp.iver(inv1), acc),
+    'INST_PAYLOAD_INVALID');
+  v := public.inst_record_copper_invoice_number(inv1, pg_temp.iver(inv1), 'DFT-CU-1', gen_random_uuid(), f, acc);
+  if v->>'status' <> 'issued' or v->>'invoiceNumber' <> 'DFT-CU-1' or (v->>'version')::int <> 2 then raise exception 'record number: %', v; end if;
+  if (select issued_at is null or issued_by_user_id <> acc from public.installation_copper_invoices where id = inv1) then raise exception 'issued fields'; end if;
+  perform pg_temp.expect(format('select public.inst_record_copper_invoice_number(%s, %s, ''DFT-CU-9'', gen_random_uuid(), repeat(''c'',64), %s)', inv1, pg_temp.iver(inv1), acc),
+    'INST_COPPER_INVOICE_STATE');
+  perform pg_temp.expect(format('select public.inst_cancel_copper_invoice(%s, %s, ''issued already'', %s)', inv1, pg_temp.iver(inv1), acc), 'INST_COPPER_INVOICE_STATE');
+  v := public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('q')), '100.00', gen_random_uuid(), f, acc);
+  inv2 := (v->>'invoiceId')::bigint;
+  if v->>'vatTotal' <> '15.00' or v->>'grossTotal' <> '115.00' then raise exception 'invoice 2: %', v; end if;
+  perform pg_temp.expect(format('select public.inst_record_copper_invoice_number(%s, %s, ''DFT-CU-1'', gen_random_uuid(), repeat(''c'',64), %s)', inv2, pg_temp.iver(inv2), acc),
+    'INST_INVOICE_DUPLICATE');
+
+  -- cancelling a draft frees its claims
+  perform pg_temp.expect(format('select public.inst_cancel_copper_invoice(%s, %s, '' '', %s)', inv2, pg_temp.iver(inv2), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_cancel_copper_invoice(%s, 9, ''wrong claims'', %s)', inv2, acc), 'INST_VERSION_CONFLICT');
+  v := public.inst_cancel_copper_invoice(inv2, pg_temp.iver(inv2), 'wrong claims', acc);
+  if v->>'status' <> 'cancelled' or (v->>'version')::int <> 2 then raise exception 'cancel invoice: %', v; end if;
+  if (select cancel_reason <> 'wrong claims' or cancelled_at is null from public.installation_copper_invoices where id = inv2) then raise exception 'cancel fields'; end if;
+  if exists (select 1 from public.installation_copper_invoice_lines where invoice_id = inv2 and active) then raise exception 'cancelled lines stay active'; end if;
+  perform pg_temp.expect(format('select public.inst_cancel_copper_invoice(%s, %s, ''again please'', %s)', inv2, pg_temp.iver(inv2), acc), 'INST_COPPER_INVOICE_STATE');
+  v := public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('q')), '100.00', gen_random_uuid(), f, acc);
+  inv3 := (v->>'invoiceId')::bigint;
+  if v->>'status' <> 'draft' then raise exception 'rebill after cancel: %', v; end if;
+  insert into fx values ('inv2', inv2), ('inv3', inv3);
+
+  -- an admin reads but cannot write; a technician cannot bill
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''350.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('w')), adm), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''350.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('w')), pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.inst_record_copper_invoice_number(%s, %s, ''DFT-CU-3'', gen_random_uuid(), repeat(''c'',64), %s)', inv3, pg_temp.iver(inv3), adm),
+    'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.inst_cancel_copper_invoice(%s, %s, ''admin cancels'', %s)', inv3, pg_temp.iver(inv3), adm), 'AW_ACTOR_INVALID');
+  r := public.inst_read_copper_invoices(adm, null, 10);
+  if jsonb_array_length(r->'items') <> 3 or (r->'items'->0->>'invoiceId')::bigint <> inv3 or r->'nextCursor' <> 'null'::jsonb then raise exception 'admin invoices: %', r; end if;
+  r := public.inst_read_copper_invoice(inv1, adm);
+  if r->>'status' <> 'issued' or r->>'invoiceNumber' <> 'DFT-CU-1' or r->>'grossTotal' <> '575.00' or jsonb_array_length(r->'lines') <> 2 then
+    raise exception 'admin invoice: %', r; end if;
+  select x into e from jsonb_array_elements(r->'lines') x where (x->>'claimId')::bigint = pg_temp.id('a');
+  if e->>'netAmount' <> '300.00' or e->>'vatAmount' <> '45.00' or e->>'grossAmount' <> '345.00' or not (e->>'active')::boolean
+     or e->>'zamilRequestNumber' <> 'ZM-1001' or e->>'orderReference' <> 'SO-CU-1' then raise exception 'invoice line a: %', e; end if;
+  r := public.inst_read_copper_invoice(inv2, acc);
+  if r->>'status' <> 'cancelled' or r->>'cancelReason' <> 'wrong claims' or (r->'lines'->0->>'active')::boolean then raise exception 'cancelled invoice read: %', r; end if;
+  perform pg_temp.expect(format('select public.inst_read_copper_invoice(999999999, %s)', acc), 'INST_COPPER_INVOICE_NOT_FOUND');
+  perform pg_temp.expect(format('select public.inst_read_copper_invoices(%s, null, 10)', pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+end;
+$$;
+
+do $$
+declare acc bigint := pg_temp.id('acc'); adm bigint := pg_temp.id('adm'); r jsonb; e jsonb; p1 jsonb; p2 jsonb; ids bigint[]; okc bigint;
+begin
+  -- the list: admin reads; billable excludes billed claims (a, p in the issued invoice, q in the draft) and zero approvals
+  r := public.inst_read_copper_claims(adm, '{"billable": true}', null, 100);
+  select array_agg((x->>'claimId')::bigint) into ids from jsonb_array_elements(r->'items') x;
+  if pg_temp.id('a') = any(ids) or pg_temp.id('p') = any(ids) or pg_temp.id('q') = any(ids)
+     or pg_temp.id('r') = any(ids) or pg_temp.id('k') = any(ids) then raise exception 'billable filter: %', ids; end if;
+  if not (pg_temp.id('w') = any(ids)) then raise exception 'w is billable: %', ids; end if;
+  r := public.inst_read_copper_claims(acc, jsonb_build_object('billable', false, 'contractorTechnicianId', pg_temp.id('contractor')), null, 100);
+  select array_agg((x->>'claimId')::bigint) into ids from jsonb_array_elements(r->'items') x;
+  if not (pg_temp.id('a') = any(ids) and pg_temp.id('r') = any(ids) and pg_temp.id('k') = any(ids)) or pg_temp.id('w') = any(ids) then
+    raise exception 'not billable: %', ids; end if;
+  r := public.inst_read_copper_claims(acc, jsonb_build_object('status', 'final', 'serviceOrderId', pg_temp.id('z1')), null, 100);
+  select x into e from jsonb_array_elements(r->'items') x where (x->>'claimId')::bigint = pg_temp.id('a');
+  if (e->>'invoiceId')::bigint <> pg_temp.id('inv1') or e->>'approvedAmount' <> '300.00' or e->>'receiptAmount' <> '300.00' or e->>'meters' <> '10.00'
+     or e->>'status' <> 'final' or e->>'outcome' <> 'approved' or e->>'reimbursementAmount' <> '300.00' or e->>'bearer' <> 'none'
+     or e->>'zamilRequestNumber' <> 'ZM-1001' or e->>'orderReference' <> 'SO-CU-1' or (e->>'contractorTechnicianId')::bigint <> pg_temp.id('contractor')
+     or e->>'createdAt' is null or e->>'finalizedAt' is null or (e->>'version')::int <> pg_temp.v('a') then raise exception 'claim row a: %', e; end if;
+  if exists (select 1 from jsonb_array_elements(r->'items') x where x->>'status' <> 'final') then raise exception 'status filter'; end if;
+  r := public.inst_read_copper_claims(acc, '{"status": "open"}', null, 100);
+  if exists (select 1 from jsonb_array_elements(r->'items') x where x->>'status' in ('final', 'cancelled'))
+     or not exists (select 1 from jsonb_array_elements(r->'items') x where (x->>'claimId')::bigint = pg_temp.id('t')) then raise exception 'open filter: %', r; end if;
+  -- paging: id desc, the cursor continues below the last id
+  p1 := public.inst_read_copper_claims(acc, '{}', null, 2);
+  if jsonb_array_length(p1->'items') <> 2 or (p1->'items'->0->>'claimId')::bigint <= (p1->'items'->1->>'claimId')::bigint
+     or (p1->>'nextCursor')::bigint <> (p1->'items'->1->>'claimId')::bigint then raise exception 'page 1: %', p1; end if;
+  p2 := public.inst_read_copper_claims(acc, '{}', (p1->>'nextCursor')::bigint, 2);
+  if (p2->'items'->0->>'claimId')::bigint >= (p1->>'nextCursor')::bigint then raise exception 'page 2: %', p2; end if;
+  if jsonb_array_length(public.inst_read_copper_claims(acc, '{}', null, 1000)->'items') > 100 then raise exception 'limit not capped'; end if;
+  perform pg_temp.expect(format('select public.inst_read_copper_claims(%s, ''{"color": "red"}'', null, 10)', acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_read_copper_claims(%s, ''{"status": "bogus"}'', null, 10)', acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_read_copper_claims(%s, ''{"billable": "yes"}'', null, 10)', acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_read_copper_claims(%s, ''{}'', null, 10)', pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+
+  -- one claim: receipt file id (never the storage path), events, and the settlement of an active addition
+  r := public.inst_read_copper_claim(pg_temp.id('p'), adm);
+  if (r->>'receiptFileId')::bigint is distinct from (select receipt_file_id from public.installation_copper_claims where id = pg_temp.id('p'))
+     or (r->>'invoiceId')::bigint <> pg_temp.id('inv1') or r->>'approvedAmount' <> '200.00' or r->'settlementId' <> 'null'::jsonb then raise exception 'claim p: %', r; end if;
+  if position('finance/copper_receipt' in r::text) > 0 or r ? 'objectKey' then raise exception 'claim read leaks the storage path'; end if;
+  if (select array_agg(x->>'kind' order by (x->>'eventId')::bigint) from jsonb_array_elements(r->'events') x)
+     is distinct from array['recorded', 'submitted', 'decision', 'resubmitted', 'decision', 'final'] then raise exception 'claim p events: %', r->'events'; end if;
+  select copper_claim_id into okc from public.installation_settlement_additions where active order by id limit 1;
+  r := public.inst_read_copper_claim(okc, acc);
+  if (r->>'settlementId')::bigint is distinct from (select settlement_id from public.installation_settlement_additions where copper_claim_id = okc and active) then
+    raise exception 'claim settlement: %', r; end if;
+  perform pg_temp.expect(format('select public.inst_read_copper_claim(999999999, %s)', acc), 'INST_COPPER_NOT_FOUND');
+
+  -- the technician sees only the claims they recorded
+  r := public.inst_read_technician_copper_claims(pg_temp.id('tech'), null);
+  if jsonb_array_length(r->'items') <> (select count(*) from public.installation_copper_claims where recorded_by_user_id = pg_temp.id('tech'))
+     or jsonb_array_length(r->'items') < 10 then raise exception 'tech claims: %', jsonb_array_length(r->'items'); end if;
+  select x into e from jsonb_array_elements(r->'items') x where (x->>'claimId')::bigint = pg_temp.id('p');
+  if e->>'status' <> 'final' or e->>'outcome' <> 'partial' or e->>'reimbursementAmount' <> '200.00' or e->>'receiptAmount' <> '300.00'
+     or e->>'zamilRequestNumber' <> 'ZM-1002-B' or e->>'orderReference' <> 'SO-CU-1' or e ? 'receiptFileId' then raise exception 'tech row: %', e; end if;
+  r := public.inst_read_technician_copper_claims(pg_temp.id('tech'), pg_temp.id('z2'));
+  if jsonb_array_length(r->'items') <> 1 or (r->'items'->0->>'claimId')::bigint <> pg_temp.id('c2') then raise exception 'tech order filter: %', r; end if;
+  r := public.inst_read_technician_copper_claims(pg_temp.id('tech2'), null);
+  if jsonb_array_length(r->'items') <> 0 then raise exception 'tech2 sees claims: %', r; end if;
+  perform pg_temp.expect(format('select public.inst_read_technician_copper_claims(%s, null)', acc), 'AW_ACTOR_INVALID');
+end;
+$$;
+
+-- A billed claim cannot go back to Zamil: resubmitting would clear the approved amount the invoice carries.
+do $$
+declare acc bigint := pg_temp.id('acc'); a text := repeat('a', 64); v jsonb;
+begin
+  perform pg_temp.claim('pb');
+  perform public.inst_submit_copper_claim(pg_temp.id('pb'), pg_temp.v('pb'), 'ZM-1010', gen_random_uuid(), a, acc);
+  perform public.inst_record_copper_decision(pg_temp.id('pb'), pg_temp.v('pb'), 'partial', '150.00', '', gen_random_uuid(), a, acc);
+  v := public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('pb')), '150.00', gen_random_uuid(), a, acc);
+  insert into fx values ('inv4', (v->>'invoiceId')::bigint);
+  perform pg_temp.expect(format('select public.inst_submit_copper_claim(%s, %s, ''ZM-1010-B'', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('pb'), pg_temp.v('pb'), acc), 'INST_COPPER_BILLED');
+  -- after the draft is cancelled the claim can be resubmitted
+  perform public.inst_cancel_copper_invoice(pg_temp.id('inv4'), pg_temp.iver(pg_temp.id('inv4')), 'Zamil reviews again', acc);
+  v := public.inst_submit_copper_claim(pg_temp.id('pb'), pg_temp.v('pb'), 'ZM-1010-B', gen_random_uuid(), a, acc);
+  if v->>'status' <> 'submitted' then raise exception 'resubmit after cancel: %', v; end if;
+end;
+$$;
+
+-- The guards: totals are fixed at creation, only draft->issued and draft->cancelled, rows never deleted; lines only deactivate on cancel.
+reset role;
+do $$
+declare i1 bigint := pg_temp.id('inv1'); i3 bigint := pg_temp.id('inv3');
+begin
+  perform pg_temp.expect(format('update public.installation_copper_invoices set net_total = 1, version = version + 1 where id = %s', i3), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('update public.installation_copper_invoices set created_by_user_id = %s, version = version + 1 where id = %s',
+    pg_temp.id('adm'), i3), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('update public.installation_copper_invoices set status = ''draft'', invoice_number = null, issued_at = null,
+    issued_by_user_id = null, version = version + 1 where id = %s', i1), 'INST_TRANSITION_INVALID');
+  perform pg_temp.expect(format('update public.installation_copper_invoices set status = ''cancelled'', cancel_reason = ''late'', cancelled_at = now(),
+    version = version + 1 where id = %s', i1), 'INST_TRANSITION_INVALID');
+  perform pg_temp.expect(format('update public.installation_copper_invoices set invoice_number = ''X-1'', version = version + 1 where id = %s', i1), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('delete from public.installation_copper_invoices where id = %s', i3), 'never deleted');
+  perform pg_temp.expect(format('update public.installation_copper_invoice_lines set net_amount = 1 where invoice_id = %s', i3), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('update public.installation_copper_invoice_lines set active = false where invoice_id = %s', i1), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('delete from public.installation_copper_invoice_lines where invoice_id = %s', i3), 'never deleted');
+  perform pg_temp.expect(format('insert into public.installation_copper_invoice_lines (invoice_id, claim_id, net_amount, vat_amount, gross_amount)
+    values (%s, %s, 350, 52.50, 402.50)', i1, pg_temp.id('w')), 'INST_LINE_INVALID');
+  perform pg_temp.expect(format('insert into public.installation_copper_invoice_lines (invoice_id, claim_id, net_amount, vat_amount, gross_amount)
+    values (%s, %s, 1, 0.15, 1.15)', i3, pg_temp.id('w')), 'INST_LINE_INVALID');
+end;
+$$;
 rollback;

@@ -1,7 +1,8 @@
 -- supabase/migrations/20261218100000_installation_copper_claims.sql
 -- Zamil copper claims (docs/superpowers/specs/2026-12-17-zamil-copper-claims-design.md).
 -- Codes: INST_COPPER_NOT_ZAMIL, INST_COPPER_NOT_YOURS, INST_COPPER_NO_CONTRACTOR, INST_COPPER_NO_ACCOUNT, INST_COPPER_NOT_FOUND,
---   INST_COPPER_STATE, INST_COPPER_FINAL, INST_COPPER_BILLED, INST_COPPER_INVOICE_STATE, INST_PAYLOAD_INVALID, INST_VERSION_CONFLICT.
+--   INST_COPPER_STATE, INST_COPPER_FINAL, INST_COPPER_BILLED, INST_COPPER_INVOICE_STATE, INST_PAYLOAD_INVALID, INST_VERSION_CONFLICT,
+--   INST_COPPER_CHANGED, INST_COPPER_INVOICE_NOT_FOUND, INST_INVOICE_DUPLICATE, INST_FIELDS_IMMUTABLE, INST_TRANSITION_INVALID, INST_LINE_INVALID.
 set lock_timeout = '5s';
 
 alter table public.finance_files drop constraint finance_files_purpose_check;
@@ -156,6 +157,9 @@ begin
   if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
   if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
   if c.status not in ('recorded', 'zamil_partial', 'zamil_rejected') then raise exception 'INST_COPPER_STATE' using errcode = 'PT409'; end if;
+  -- A billed partial claim keeps the approved amount its invoice carries: cancel the draft invoice first (Task 4).
+  if exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = c.id and l.active) then
+    raise exception 'INST_COPPER_BILLED' using errcode = 'PT409'; end if;
   k := case when c.status = 'recorded' then 'submitted' else 'resubmitted' end;
   update public.installation_copper_claims set status = 'submitted', zamil_request_number = num, zamil_approved_amount = null,
     version = version + 1, updated_at = now() where id = c.id returning * into c;
@@ -576,6 +580,317 @@ begin
 end;
 $$;
 
+-- Task 4: copper invoices to Zamil. A separate invoice groups claims whose Zamil approved amount is > 0; each claim is billed
+-- once (one active line). The accountant issues the invoice in Daftra and records its number here (draft -> issued); a draft may
+-- be cancelled, which frees its claims. Each line's VAT is round(net x rate, 2) with installation_settings.vat_rate; the invoice
+-- totals are the sums of its lines and are fixed at creation.
+create table public.installation_copper_invoices (
+  id bigint generated always as identity primary key,
+  customer_account_id bigint not null references public.customer_accounts(id) on delete restrict,
+  status text not null default 'draft' check (status in ('draft', 'issued', 'cancelled')),
+  line_count integer not null check (line_count between 1 and 200),
+  net_total numeric(14,2) not null check (net_total > 0),
+  vat_rate numeric(5,4) not null check (vat_rate >= 0 and vat_rate < 1),
+  vat_total numeric(14,2) not null check (vat_total >= 0),
+  gross_total numeric(14,2) not null,
+  invoice_number text unique check (invoice_number is null or (invoice_number = btrim(invoice_number) and length(invoice_number) between 1 and 60)),
+  created_by_user_id bigint not null references public.users(id) on delete restrict,
+  issued_at timestamptz,
+  issued_by_user_id bigint references public.users(id) on delete restrict,
+  cancel_reason text not null default '' check (length(cancel_reason) <= 500),
+  cancelled_at timestamptz,
+  cancelled_by_user_id bigint references public.users(id) on delete restrict,
+  version integer not null default 1 check (version >= 1),
+  created_at timestamptz not null default now(),
+  constraint installation_copper_invoices_gross check (gross_total = net_total + vat_total),
+  constraint installation_copper_invoices_issued check (
+    (status = 'issued') = (invoice_number is not null and issued_at is not null and issued_by_user_id is not null)),
+  constraint installation_copper_invoices_cancelled check (
+    (status = 'cancelled') = (cancelled_at is not null and cancelled_by_user_id is not null and length(btrim(cancel_reason)) >= 3))
+);
+create index installation_copper_invoices_account on public.installation_copper_invoices (customer_account_id);
+
+create table public.installation_copper_invoice_lines (
+  id bigint generated always as identity primary key,
+  invoice_id bigint not null references public.installation_copper_invoices(id) on delete restrict,
+  claim_id bigint not null references public.installation_copper_claims(id) on delete restrict,
+  net_amount numeric(12,2) not null check (net_amount > 0),
+  vat_amount numeric(12,2) not null check (vat_amount >= 0),
+  gross_amount numeric(12,2) not null,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint installation_copper_invoice_lines_gross check (gross_amount = net_amount + vat_amount)
+);
+create unique index installation_copper_invoice_lines_one_active on public.installation_copper_invoice_lines (claim_id) where active;
+create index installation_copper_invoice_lines_invoice on public.installation_copper_invoice_lines (invoice_id);
+
+alter table public.installation_copper_invoices enable row level security;
+alter table public.installation_copper_invoice_lines enable row level security;
+revoke all on public.installation_copper_invoices, public.installation_copper_invoice_lines from public, anon, authenticated, service_role;
+grant select, insert, update on public.installation_copper_invoices, public.installation_copper_invoice_lines to service_role;
+
+-- Totals and parties never change after creation; only draft -> issued and draft -> cancelled; rows are never deleted.
+create or replace function public.guard_installation_copper_invoice()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if tg_op = 'DELETE' then raise exception 'installation_copper_invoices rows are never deleted' using errcode = 'P0001'; end if;
+  if (new.id, new.customer_account_id, new.line_count, new.net_total, new.vat_rate, new.vat_total, new.gross_total, new.created_by_user_id,
+      new.created_at)
+     is distinct from (old.id, old.customer_account_id, old.line_count, old.net_total, old.vat_rate, old.vat_total, old.gross_total,
+      old.created_by_user_id, old.created_at) then
+    raise exception 'INST_FIELDS_IMMUTABLE' using errcode = 'P0001'; end if;
+  if new.version <> old.version + 1 then raise exception 'installation_copper_invoices version must advance by one' using errcode = 'P0001'; end if;
+  if old.status <> 'draft' or new.status not in ('issued', 'cancelled') then
+    if old.status <> 'draft' and new.status = old.status then raise exception 'INST_FIELDS_IMMUTABLE' using errcode = 'P0001'; end if;
+    raise exception 'INST_TRANSITION_INVALID' using errcode = 'PT409'; end if;
+  return new;
+end;
+$$;
+create trigger installation_copper_invoices_guard before update or delete on public.installation_copper_invoices
+  for each row execute function public.guard_installation_copper_invoice();
+create trigger installation_copper_invoices_no_truncate before truncate on public.installation_copper_invoices
+  for each statement execute function public.guard_aw_finance_append_only();
+
+-- Lines are written only into a draft and must match a billable claim of the invoice's account; a cancel only deactivates them.
+create or replace function public.guard_installation_copper_invoice_line()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+declare i public.installation_copper_invoices%rowtype; c public.installation_copper_claims%rowtype;
+begin
+  if tg_op = 'DELETE' then raise exception 'installation_copper_invoice_lines rows are never deleted' using errcode = 'P0001'; end if;
+  select * into i from public.installation_copper_invoices where id = new.invoice_id;
+  if tg_op = 'UPDATE' then
+    if not (old.active and not new.active and i.status = 'cancelled')
+       or (to_jsonb(new) - 'active') is distinct from (to_jsonb(old) - 'active') then
+      raise exception 'INST_FIELDS_IMMUTABLE' using errcode = 'P0001'; end if;
+    return new;
+  end if;
+  select * into c from public.installation_copper_claims where id = new.claim_id;
+  if i.status is distinct from 'draft' or not new.active or c.customer_account_id is distinct from i.customer_account_id
+     or c.status not in ('zamil_approved', 'zamil_partial', 'final') or c.zamil_approved_amount is distinct from new.net_amount
+     or new.vat_amount is distinct from round(new.net_amount * i.vat_rate, 2) then
+    raise exception 'INST_LINE_INVALID' using errcode = 'P0001'; end if;
+  return new;
+end;
+$$;
+create trigger installation_copper_invoice_lines_guard before insert or update or delete on public.installation_copper_invoice_lines
+  for each row execute function public.guard_installation_copper_invoice_line();
+create trigger installation_copper_invoice_lines_no_truncate before truncate on public.installation_copper_invoice_lines
+  for each statement execute function public.guard_aw_finance_append_only();
+revoke all on function public.guard_installation_copper_invoice(), public.guard_installation_copper_invoice_line() from public, anon, authenticated;
+
+create or replace function public.inst_create_copper_invoice(p_claim_ids jsonb, p_expected_net text, p_idempotency_key uuid, p_fingerprint text,
+  p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare replay jsonb; expected numeric; ids bigint[]; n integer; rate numeric; acct bigint; inv public.installation_copper_invoices%rowtype;
+  net numeric; vat numeric;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_create_copper_invoice', p_fingerprint);
+  if replay is not null then return replay; end if;
+  if p_claim_ids is null or jsonb_typeof(p_claim_ids) <> 'array' or jsonb_array_length(p_claim_ids) not between 1 and 200
+     or exists (select 1 from jsonb_array_elements(p_claim_ids) e where jsonb_typeof(e) <> 'number' or e::text !~ '^[1-9][0-9]{0,17}$') then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  select array_agg(distinct e::text::bigint order by e::text::bigint) into ids from jsonb_array_elements(p_claim_ids) e;
+  n := cardinality(ids);
+  if n <> jsonb_array_length(p_claim_ids) then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  expected := public.aw_parse_money(p_expected_net, 1000000000);
+  -- Locked in id order; a concurrent create for the same claim waits here and then sees the first one's lines.
+  perform 1 from public.installation_copper_claims c where c.id = any(ids) order by c.id for update;
+  if (select count(*) from public.installation_copper_claims c where c.id = any(ids)
+        and c.status in ('zamil_approved', 'zamil_partial', 'final') and c.zamil_approved_amount > 0) <> n
+     or (select count(distinct c.customer_account_id) from public.installation_copper_claims c where c.id = any(ids)) <> 1 then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  if exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = any(ids) and l.active) then
+    raise exception 'INST_COPPER_BILLED' using errcode = 'PT409'; end if;
+  select x.vat_rate into rate from public.installation_settings x where x.id;
+  select min(c.customer_account_id), sum(c.zamil_approved_amount), sum(round(c.zamil_approved_amount * rate, 2)) into acct, net, vat
+    from public.installation_copper_claims c where c.id = any(ids);
+  if net <> expected then raise exception 'INST_COPPER_CHANGED' using errcode = 'PT409'; end if;
+  insert into public.installation_copper_invoices (customer_account_id, line_count, net_total, vat_rate, vat_total, gross_total, created_by_user_id)
+    values (acct, n, net, rate, vat, net + vat, p_actor_user_id) returning * into inv;
+  begin
+    insert into public.installation_copper_invoice_lines (invoice_id, claim_id, net_amount, vat_amount, gross_amount)
+    select inv.id, c.id, c.zamil_approved_amount, round(c.zamil_approved_amount * rate, 2),
+      c.zamil_approved_amount + round(c.zamil_approved_amount * rate, 2)
+    from public.installation_copper_claims c where c.id = any(ids) order by c.id;
+  exception when unique_violation then raise exception 'INST_COPPER_BILLED' using errcode = 'PT409';
+  end;
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'inst_create_copper_invoice', p_fingerprint,
+    jsonb_build_object('invoiceId', inv.id, 'status', inv.status, 'customerAccountId', inv.customer_account_id, 'lineCount', inv.line_count,
+      'netTotal', public.inst_money(inv.net_total), 'vatRate', inv.vat_rate::text, 'vatTotal', public.inst_money(inv.vat_total),
+      'grossTotal', public.inst_money(inv.gross_total), 'version', inv.version));
+end;
+$$;
+
+-- The number of the invoice the accountant issued in Daftra for this draft: draft -> issued.
+create or replace function public.inst_record_copper_invoice_number(p_invoice_id bigint, p_expected_version integer, p_invoice_number text,
+  p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare replay jsonb; i public.installation_copper_invoices%rowtype; num text := btrim(coalesce(p_invoice_number, ''));
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_record_copper_invoice_number', p_fingerprint);
+  if replay is not null then return replay; end if;
+  if length(num) not between 1 and 60 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  select * into i from public.installation_copper_invoices where id = p_invoice_id for update;
+  if not found then raise exception 'INST_COPPER_INVOICE_NOT_FOUND' using errcode = 'P0001'; end if;
+  if i.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if i.status <> 'draft' then raise exception 'INST_COPPER_INVOICE_STATE' using errcode = 'PT409'; end if;
+  begin
+    update public.installation_copper_invoices set status = 'issued', invoice_number = num, issued_at = now(), issued_by_user_id = p_actor_user_id,
+      version = version + 1 where id = i.id returning * into i;
+  exception when unique_violation then raise exception 'INST_INVOICE_DUPLICATE' using errcode = 'PT409';
+  end;
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'inst_record_copper_invoice_number', p_fingerprint,
+    jsonb_build_object('invoiceId', i.id, 'status', i.status, 'invoiceNumber', i.invoice_number, 'version', i.version));
+end;
+$$;
+
+create or replace function public.inst_cancel_copper_invoice(p_invoice_id bigint, p_expected_version integer, p_reason text, p_actor_user_id bigint)
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare i public.installation_copper_invoices%rowtype; why text := btrim(coalesce(p_reason, ''));
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  if length(why) not between 3 and 500 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  select * into i from public.installation_copper_invoices where id = p_invoice_id for update;
+  if not found then raise exception 'INST_COPPER_INVOICE_NOT_FOUND' using errcode = 'P0001'; end if;
+  if i.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if i.status <> 'draft' then raise exception 'INST_COPPER_INVOICE_STATE' using errcode = 'PT409'; end if;
+  update public.installation_copper_invoices set status = 'cancelled', cancel_reason = why, cancelled_at = now(),
+    cancelled_by_user_id = p_actor_user_id, version = version + 1 where id = i.id returning * into i;
+  update public.installation_copper_invoice_lines set active = false where invoice_id = i.id and active;
+  return jsonb_build_object('invoiceId', i.id, 'status', i.status, 'version', i.version);
+end;
+$$;
+
+-- One claim as the accounting screens see it. The receipt is returned by file id only, never by storage path.
+create or replace function public.inst_copper_claim_row(p_claim_id bigint)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select jsonb_build_object('claimId', c.id, 'version', c.version, 'serviceOrderId', c.service_order_id,
+    'orderReference', coalesce(so.external_order_id::text, ''), 'contractorTechnicianId', c.contractor_technician_id,
+    'contractorName', t.name, 'customerAccountId', c.customer_account_id, 'meters', c.meters::text,
+    'receiptAmount', public.inst_money(c.receipt_amount), 'status', c.status, 'zamilRequestNumber', c.zamil_request_number,
+    'approvedAmount', public.inst_money(c.zamil_approved_amount), 'outcome', c.final_outcome,
+    'reimbursementAmount', public.inst_money(c.reimbursement_amount), 'bearer', c.bearer,
+    'invoiceId', (select l.invoice_id from public.installation_copper_invoice_lines l where l.claim_id = c.id and l.active),
+    'createdAt', c.created_at, 'finalizedAt', c.finalized_at)
+  from public.installation_copper_claims c join public.service_orders so on so.id = c.service_order_id
+  join public.technicians t on t.id = c.contractor_technician_id
+  where c.id = p_claim_id;
+$$;
+
+-- Filters: status (one of the seven, or 'open' = not final or cancelled), contractorTechnicianId, serviceOrderId, billable (true:
+-- billable now, i.e. approved amount > 0 and not in an active invoice line; false: the rest). Newest first; p_after_id continues below.
+create or replace function public.inst_read_copper_claims(p_actor_user_id bigint, p_filter jsonb, p_after_id bigint, p_limit integer)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare lim integer := least(greatest(coalesce(p_limit, 100), 1), 100); f jsonb := coalesce(p_filter, '{}'::jsonb);
+  items jsonb; last_id bigint; more boolean; k text;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
+  if jsonb_typeof(f) <> 'object' then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  for k in select jsonb_object_keys(f) loop
+    if k not in ('status', 'contractorTechnicianId', 'serviceOrderId', 'billable') then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+    if jsonb_typeof(f->k) <> (case k when 'status' then 'string' when 'billable' then 'boolean' else 'number' end) then
+      raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  end loop;
+  if f ? 'status' and f->>'status' not in ('recorded', 'submitted', 'zamil_approved', 'zamil_partial', 'zamil_rejected', 'final', 'cancelled', 'open') then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  if (f ? 'contractorTechnicianId' and (f->>'contractorTechnicianId') !~ '^[1-9][0-9]{0,17}$')
+     or (f ? 'serviceOrderId' and (f->>'serviceOrderId') !~ '^[1-9][0-9]{0,17}$') then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  with page as (
+    select c.id, row_number() over (order by c.id desc) rn
+    from public.installation_copper_claims c
+    where (not f ? 'status' or (case when f->>'status' = 'open' then c.status not in ('final', 'cancelled') else c.status = f->>'status' end))
+      and (not f ? 'contractorTechnicianId' or c.contractor_technician_id = (f->>'contractorTechnicianId')::bigint)
+      and (not f ? 'serviceOrderId' or c.service_order_id = (f->>'serviceOrderId')::bigint)
+      and (not f ? 'billable' or (f->'billable')::boolean = (c.status in ('zamil_approved', 'zamil_partial', 'final')
+        and coalesce(c.zamil_approved_amount, 0) > 0
+        and not exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = c.id and l.active)))
+      and (p_after_id is null or c.id < p_after_id)
+    order by c.id desc limit lim + 1)
+  select coalesce(jsonb_agg(public.inst_copper_claim_row(p.id) order by p.id desc) filter (where p.rn <= lim), '[]'::jsonb),
+    min(p.id) filter (where p.rn <= lim), count(*) > lim
+    into items, last_id, more
+  from page p;
+  return jsonb_build_object('items', items, 'nextCursor', case when more then last_id end);
+end;
+$$;
+
+create or replace function public.inst_read_copper_claim(p_claim_id bigint, p_actor_user_id bigint)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare c public.installation_copper_claims%rowtype;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
+  select * into c from public.installation_copper_claims where id = p_claim_id;
+  if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
+  return public.inst_copper_claim_row(c.id) || jsonb_build_object('receiptFileId', c.receipt_file_id, 'note', c.note,
+    'finalReason', c.final_reason, 'cancelReason', c.cancel_reason, 'recordedByUserId', c.recorded_by_user_id,
+    'finalizedByUserId', c.finalized_by_user_id,
+    'settlementId', (select a.settlement_id from public.installation_settlement_additions a where a.copper_claim_id = c.id and a.active),
+    'events', coalesce((select jsonb_agg(jsonb_build_object('eventId', e.id, 'kind', e.kind, 'zamilRequestNumber', e.zamil_request_number,
+        'amount', public.inst_money(e.amount), 'note', e.note, 'actorUserId', e.actor_user_id, 'createdAt', e.created_at) order by e.id)
+      from public.installation_copper_claim_events e where e.claim_id = c.id), '[]'::jsonb));
+end;
+$$;
+
+-- The technician's own claims (recorded by them), optionally for one order. No receipt file, contractor or Zamil amounts.
+create or replace function public.inst_read_technician_copper_claims(p_actor_user_id bigint, p_service_order_id bigint)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['technician']);
+  return jsonb_build_object('items', coalesce((select jsonb_agg(jsonb_build_object('claimId', c.id, 'version', c.version,
+      'serviceOrderId', c.service_order_id, 'orderReference', coalesce(so.external_order_id::text, ''), 'meters', c.meters::text,
+      'receiptAmount', public.inst_money(c.receipt_amount), 'status', c.status, 'zamilRequestNumber', c.zamil_request_number,
+      'outcome', c.final_outcome, 'reimbursementAmount', public.inst_money(c.reimbursement_amount), 'createdAt', c.created_at)
+      order by c.id desc)
+    from public.installation_copper_claims c join public.service_orders so on so.id = c.service_order_id
+    where c.recorded_by_user_id = p_actor_user_id and (p_service_order_id is null or c.service_order_id = p_service_order_id)), '[]'::jsonb));
+end;
+$$;
+
+create or replace function public.inst_copper_invoice_row(p_invoice public.installation_copper_invoices)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select jsonb_build_object('invoiceId', p_invoice.id, 'customerAccountId', p_invoice.customer_account_id, 'status', p_invoice.status,
+    'lineCount', p_invoice.line_count, 'netTotal', public.inst_money(p_invoice.net_total), 'vatRate', p_invoice.vat_rate::text,
+    'vatTotal', public.inst_money(p_invoice.vat_total), 'grossTotal', public.inst_money(p_invoice.gross_total),
+    'invoiceNumber', p_invoice.invoice_number, 'createdAt', p_invoice.created_at, 'createdByUserId', p_invoice.created_by_user_id,
+    'issuedAt', p_invoice.issued_at, 'issuedByUserId', p_invoice.issued_by_user_id, 'cancelReason', p_invoice.cancel_reason,
+    'cancelledAt', p_invoice.cancelled_at, 'cancelledByUserId', p_invoice.cancelled_by_user_id, 'version', p_invoice.version);
+$$;
+
+create or replace function public.inst_read_copper_invoices(p_actor_user_id bigint, p_after_id bigint, p_limit integer)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare lim integer := least(greatest(coalesce(p_limit, 100), 1), 100); items jsonb; last_id bigint; more boolean;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
+  with page as (
+    select i, i.id, row_number() over (order by i.id desc) rn from public.installation_copper_invoices i
+    where p_after_id is null or i.id < p_after_id order by i.id desc limit lim + 1)
+  select coalesce(jsonb_agg(public.inst_copper_invoice_row(p.i) order by p.id desc) filter (where p.rn <= lim), '[]'::jsonb),
+    min(p.id) filter (where p.rn <= lim), count(*) > lim
+    into items, last_id, more
+  from page p;
+  return jsonb_build_object('items', items, 'nextCursor', case when more then last_id end);
+end;
+$$;
+
+create or replace function public.inst_read_copper_invoice(p_invoice_id bigint, p_actor_user_id bigint)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare i public.installation_copper_invoices%rowtype;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
+  select * into i from public.installation_copper_invoices where id = p_invoice_id;
+  if not found then raise exception 'INST_COPPER_INVOICE_NOT_FOUND' using errcode = 'P0001'; end if;
+  return public.inst_copper_invoice_row(i) || jsonb_build_object('lines', coalesce((select jsonb_agg(jsonb_build_object('lineId', l.id,
+      'claimId', l.claim_id, 'serviceOrderId', c.service_order_id, 'orderReference', coalesce(so.external_order_id::text, ''),
+      'zamilRequestNumber', c.zamil_request_number, 'netAmount', public.inst_money(l.net_amount), 'vatAmount', public.inst_money(l.vat_amount),
+      'grossAmount', public.inst_money(l.gross_amount), 'active', l.active) order by l.id)
+    from public.installation_copper_invoice_lines l join public.installation_copper_claims c on c.id = l.claim_id
+    join public.service_orders so on so.id = c.service_order_id where l.invoice_id = i.id), '[]'::jsonb));
+end;
+$$;
+
 -- Keep this block last: later copper tasks append their function signatures to the array.
 do $$
 declare fn text;
@@ -586,7 +901,17 @@ begin
     'inst_submit_copper_claim(bigint, integer, text, uuid, text, bigint, text)',
     'inst_record_copper_decision(bigint, integer, text, text, text, uuid, text, bigint, text)',
     'inst_finalize_copper_claim(bigint, integer, text, text, uuid, text, bigint, text)',
-    'inst_copper_additions_ready(bigint, date)'] loop
+    'inst_copper_additions_ready(bigint, date)',
+    'inst_create_copper_invoice(jsonb, text, uuid, text, bigint, text)',
+    'inst_record_copper_invoice_number(bigint, integer, text, uuid, text, bigint, text)',
+    'inst_cancel_copper_invoice(bigint, integer, text, bigint)',
+    'inst_copper_claim_row(bigint)',
+    'inst_read_copper_claims(bigint, jsonb, bigint, integer)',
+    'inst_read_copper_claim(bigint, bigint)',
+    'inst_read_technician_copper_claims(bigint, bigint)',
+    'inst_copper_invoice_row(public.installation_copper_invoices)',
+    'inst_read_copper_invoices(bigint, bigint, integer)',
+    'inst_read_copper_invoice(bigint, bigint)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', fn);
     execute format('grant execute on function public.%s to service_role', fn);
   end loop;
