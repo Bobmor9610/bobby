@@ -109,18 +109,24 @@ reverse, enforced by unique constraints.
 
 ## 7. Staging and testing
 
-Daftra has no sandbox. Staging must never write to the production Daftra account.
-Options for the owner:
+Daftra has no sandbox. Staging must never write to the production Daftra account, and must
+not hold production client data (copying production data to Staging needs a sanitized export
+approved by the owner). Owner decision 2026-12-17: no paid second account.
 
-- A. A separate Daftra trial account for Staging (recommended): real API, no risk.
-- B. Staging runs pull only against production Daftra and the outbox against a stub.
+- Staging always talks to a stub Daftra server (a small fake in the Worker test harness that
+  answers the client endpoints from fictional fixtures). No Daftra key is set on Staging.
+- Before D2 writes are switched on in Production, one end-to-end check runs against a free
+  14-day Daftra trial account (no subscription, no card), created by the owner for that test
+  window only and closed afterwards. It needs its own API key, never the production one.
+- The first production pull (D1) is read-only; the first production write (D2) is one client,
+  approved by the owner, then checked in Daftra before the outbox is opened for the rest.
 
-Unit tests use recorded Daftra responses. Matching rules get table tests, including VAT
+Unit tests use recorded Daftra responses with fictional data. Matching rules get table tests, including VAT
 groups, missing CR, and Arabic name variants.
 
 ## 8. Open questions for the owner
 
-1. Staging option A or B.
+1. (Decided 2026-12-17: stub on Staging plus a free trial window, section 7.)
 2. Whether the accountant may create RentIT accounts from Daftra companies directly (5.1 step 3)
    or only suggest them for owner approval.
 3. Where to store the RentIT account id inside Daftra: a client custom field «RentIT ID» if
