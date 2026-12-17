@@ -65,10 +65,4 @@ const repository = {
   deductionAdjust: (deductionId, body, key) => post(`/deductions/${deductionId}/adjust`, body, key),
 };
 
-// Names used in the plan; they point at the handler-key functions above.
-repository.approveAccruals = repository.accrualsApprove;
-repository.previewPriceRule = repository.priceRulePreview;
-repository.createPriceRule = repository.priceRuleCreate;
-repository.importStatement = repository.bankImport;
-
 export default repository;

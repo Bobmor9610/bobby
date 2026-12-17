@@ -75,10 +75,3 @@ test('the bank import sends the file as the body with text/csv, profileId and fi
   expect(api.post).toHaveBeenLastCalledWith(`${B}/bank/imports/preview`, file,
     { params: { fileName: 'alrajhi.csv' }, headers: { 'Content-Type': 'text/csv' } });
 });
-
-test('the plan names are aliases of the handler-key functions', () => {
-  expect(repository.approveAccruals).toBe(repository.accrualsApprove);
-  expect(repository.previewPriceRule).toBe(repository.priceRulePreview);
-  expect(repository.createPriceRule).toBe(repository.priceRuleCreate);
-  expect(repository.importStatement).toBe(repository.bankImport);
-});
