@@ -273,4 +273,146 @@ begin
     raise exception 'browser executes a copper command'; end if;
 end;
 $$;
+-- Task 3: final reimbursements enter the contractor's settlement as additions; net = pay + additions - deductions.
+-- Final claims of the contractor with reimbursement > 0 from Task 2: a 300, p 200, q 300, r 300, w 300 = 1400 (s is 0).
+-- Fixture: z1 (executed 2026-12-05) gets an approved pay of 500 (250 per unit x 2), released by hand so it is ready without
+-- collection; drafts are inserted directly for the week 2026-12-06..2026-12-12, as installation_settlements.sql does.
+-- Claims finalize "now", after that week: they are backdated to 2026-12-10 as postgres (no guard on claims).
+reset role;
+create function pg_temp.sdraft(p_contractor bigint, p_start date, p_end date) returns bigint language sql as $$
+  insert into public.installation_settlements (contractor_technician_id, period_start, period_end) values (p_contractor, p_start, p_end) returning id $$;
+create function pg_temp.sver(p_id bigint) returns integer language sql stable as $$
+  select version from public.installation_settlements where id = p_id $$;
+grant execute on function pg_temp.sdraft(bigint, date, date), pg_temp.sver(bigint) to service_role;
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); m1 bigint := pg_temp.id('contractor'); pa public.installation_accruals; sid bigint; r jsonb;
+begin
+  perform public.inst_create_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'basis', 'per_unit', 'amount', '250.00',
+    'effectiveFrom', '2026-12-01', 'sourceReference', 'contractor list'), gen_random_uuid(), repeat('a', 64), acc);
+  perform public.inst_capture_accruals();
+  select * into pa from public.installation_accruals where service_order_id = pg_temp.id('z1') and side = 'pay';
+  if pa.amount is distinct from 500 or pa.contractor_technician_id is distinct from m1 then raise exception 'fixture pay: %', to_jsonb(pa); end if;
+  perform public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', pa.id, 'version', pa.version)), acc);
+  perform public.inst_release_pay(pa.id, 'copper settlement fixture', acc);
+  sid := pg_temp.sdraft(m1, date '2026-12-06', date '2026-12-12');
+  insert into fx values ('sd1', sid);
+  -- Finalized after the period end: not an addition of this settlement yet.
+  r := public.inst_read_settlement(sid, acc);
+  if r->>'additionTotal' is distinct from '0.00' or jsonb_array_length(r->'additions') <> 0 or r->>'netTotal' <> '500.00' then
+    raise exception 'claims finalized after the period must wait: %', r; end if;
+end;
+$$;
+
+reset role;
+update public.installation_copper_claims set finalized_at = '2026-12-10T12:00:00+03:00'::timestamptz where status = 'final';
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); sid bigint := pg_temp.id('sd1'); r jsonb; v jsonb; e jsonb;
+begin
+  -- (a) the draft read shows the additions
+  r := public.inst_read_settlement(sid, acc);
+  if r->>'additionTotal' is distinct from '1400.00' or r->>'payTotal' <> '500.00' or r->>'deductionTotal' <> '0.00' or r->>'netTotal' <> '1900.00'
+     or (r->>'lineCount')::int <> 1 or jsonb_array_length(r->'additions') <> 5 then raise exception 'draft additions: %', r; end if;
+  select x into e from jsonb_array_elements(r->'additions') x where (x->>'claimId')::bigint = pg_temp.id('p');
+  if e->>'amount' <> '200.00' or e->>'additionId' is not null or not (e->>'active')::boolean or e->>'zamilRequestNumber' <> 'ZM-1002-B'
+     or (e->>'serviceOrderId')::bigint <> pg_temp.id('z1') or e->>'orderReference' <> 'SO-CU-1' then raise exception 'draft addition row: %', e; end if;
+  if exists (select 1 from jsonb_array_elements(r->'additions') x where (x->>'claimId')::bigint = pg_temp.id('s')) then
+    raise exception 'a zero reimbursement is not an addition'; end if;
+  -- (c) the old net without additions is refused
+  perform pg_temp.expect(format('select public.inst_reserve_settlement(%s, %s, 1, %L, gen_random_uuid(), repeat(''d'',64), %s)',
+    sid, pg_temp.sver(sid), '500.00', acc), 'INST_SETTLEMENT_CHANGED');
+  -- (b) reserve with pay + additions - deductions
+  v := public.inst_reserve_settlement(sid, pg_temp.sver(sid), 1, '1900.00', gen_random_uuid(), repeat('d', 64), acc);
+  if v->>'status' <> 'reserved' or v->>'netTotal' <> '1900.00' or v->>'additionTotal' is distinct from '1400.00' or (v->>'lineCount')::int <> 1 then
+    raise exception 'reserve with additions: %', v; end if;
+  if (select (net_total, addition_total, pay_total, line_count) from public.installation_settlements where id = sid)
+     is distinct from (1900.00::numeric(14,2), 1400.00::numeric(14,2), 500.00::numeric(14,2), 1) then raise exception 'reserved totals'; end if;
+  if (select count(*) from public.installation_settlement_additions where settlement_id = sid and active) <> 5 then raise exception 'addition rows'; end if;
+  if exists (select 1 from public.inst_copper_additions_ready(pg_temp.id('contractor'), date '2026-12-12')) then raise exception 'reserved additions still ready'; end if;
+  r := public.inst_read_settlement(sid, acc);
+  if r->>'additionTotal' is distinct from '1400.00' or r->>'netTotal' <> '1900.00' or jsonb_array_length(r->'additions') <> 5
+     or exists (select 1 from jsonb_array_elements(r->'additions') x where x->>'additionId' is null or not (x->>'active')::boolean) then
+    raise exception 'reserved read: %', r; end if;
+end;
+$$;
+
+-- (f) totals of a reserved settlement are immutable; addition rows only deactivate on cancel; none enter a non-draft.
+reset role;
+do $$
+declare sid bigint := pg_temp.id('sd1');
+begin
+  perform pg_temp.expect(format('update public.installation_settlements set addition_total = 0, version = version + 1 where id = %s', sid), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('update public.installation_settlement_additions set amount = 1 where settlement_id = %s', sid), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('update public.installation_settlement_additions set active = false where settlement_id = %s', sid), 'INST_FIELDS_IMMUTABLE');
+  perform pg_temp.expect(format('delete from public.installation_settlement_additions where settlement_id = %s', sid), 'never deleted');
+  perform pg_temp.expect(format('insert into public.installation_settlement_additions (settlement_id, copper_claim_id, amount) values (%s, %s, 1)',
+    sid, pg_temp.id('s')), 'INST_LINE_INVALID');
+  if has_table_privilege('authenticated', 'public.installation_settlement_additions', 'select') or has_table_privilege('anon', 'public.installation_settlement_additions', 'select')
+     or has_table_privilege('service_role', 'public.installation_settlement_additions', 'delete') then raise exception 'additions privileges'; end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.installation_settlement_additions'::regclass) then raise exception 'RLS off on additions'; end if;
+  if has_function_privilege('authenticated', 'public.inst_copper_additions_ready(bigint, date)', 'execute') then raise exception 'browser executes additions_ready'; end if;
+end;
+$$;
+
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); sid bigint := pg_temp.id('sd1'); r jsonb; v jsonb; sid2 bigint;
+begin
+  -- (d) cancel: the additions are released and the next draft shows them again
+  v := public.inst_cancel_settlement(sid, pg_temp.sver(sid), 'wrong copper amounts', acc);
+  if v->>'status' <> 'canceled' then raise exception 'cancel: %', v; end if;
+  if (select count(*) from public.installation_settlement_additions where settlement_id = sid and active) <> 0 then raise exception 'additions stay active'; end if;
+  r := public.inst_read_settlement(sid, acc);
+  if exists (select 1 from jsonb_array_elements(r->'additions') x where (x->>'active')::boolean) or r->>'additionTotal' is distinct from '1400.00' then
+    raise exception 'canceled read: %', r; end if;
+  sid2 := pg_temp.sdraft(pg_temp.id('contractor'), date '2026-12-06', date '2026-12-12');
+  r := public.inst_read_settlement(sid2, acc);
+  if r->>'additionTotal' is distinct from '1400.00' or r->>'netTotal' <> '1900.00' or jsonb_array_length(r->'additions') <> 5 then raise exception 'next draft: %', r; end if;
+end;
+$$;
+
+-- (e) a contractor with no pay and one final reimbursement of 150 reserves with lineCount 0.
+reset role;
+do $$
+declare u bigint; m2 bigint; rf bigint;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cm2', 'cu.cm2@local.test', 'x', 'technician', 'active') returning id into u;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] contractor 2', u, 'manager', '0500000003', 'E2E') returning id into m2;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/8/' || gen_random_uuid() || '/' || repeat('9', 64) || '.jpg', 'r8.jpg', 'image/jpeg', 1000,
+      repeat('9', 64), u) returning id into rf;
+  insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id, meters,
+    receipt_amount, receipt_file_id, status, zamil_request_number, zamil_approved_amount, final_outcome, reimbursement_amount, bearer,
+    finalized_at, finalized_by_user_id)
+    values (pg_temp.id('z1'), m2, pg_temp.id('zacct'), u, 5, 150, rf, 'final', 'ZM-2001', 150, 'approved', 150, 'none',
+      '2026-12-09T12:00:00+03:00', pg_temp.id('acc'));
+  insert into fx values ('contractor2', m2);
+  -- a second accountant confirms the transfer (AW payout rule 7)
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc2', 'cu.acc2@local.test', 'x', 'accountant', 'active') returning id into u;
+  insert into fx values ('acc2', u);
+end;
+$$;
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); m2 bigint := pg_temp.id('contractor2'); sid bigint; r jsonb; v jsonb; t bigint;
+begin
+  sid := pg_temp.sdraft(m2, date '2026-12-06', date '2026-12-12');
+  r := public.inst_read_settlement(sid, acc);
+  if (r->>'lineCount')::int <> 0 or r->>'payTotal' <> '0.00' or r->>'additionTotal' is distinct from '150.00' or r->>'netTotal' <> '150.00' then
+    raise exception 'additions-only draft: %', r; end if;
+  v := public.inst_reserve_settlement(sid, pg_temp.sver(sid), 0, '150.00', gen_random_uuid(), repeat('d', 64), acc);
+  if v->>'status' <> 'reserved' or (v->>'lineCount')::int <> 0 or v->>'payTotal' <> '0.00' or v->>'netTotal' <> '150.00' then
+    raise exception 'additions-only reserve: %', v; end if;
+  -- the transfer equals the net, additions included
+  t := (public.fin_record_bank_transaction('out', date '2026-12-14', '150.00', 'COPPER-150', 'contractor', 'contractor_payout', null,
+    m2, null, gen_random_uuid(), repeat('f', 64), acc)->>'id')::bigint;
+  v := public.inst_confirm_settlement_transfer(sid, pg_temp.sver(sid), t, gen_random_uuid(), repeat('e', 64), pg_temp.id('acc2'));
+  if v->>'status' <> 'paid' or v->>'netTotal' <> '150.00' then raise exception 'additions-only transfer: %', v; end if;
+  -- nothing left: empty when both pay and additions are zero
+  sid := pg_temp.sdraft(m2, date '2026-12-13', date '2026-12-13');
+  perform pg_temp.expect(format('select public.inst_reserve_settlement(%s, %s, 0, %L, gen_random_uuid(), repeat(''d'',64), %s)',
+    sid, pg_temp.sver(sid), '0.00', acc), 'INST_SETTLEMENT_EMPTY');
+end;
+$$;
 rollback;
