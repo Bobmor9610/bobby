@@ -28,7 +28,8 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
   ...codes(404, ["AW_REQUEST_NOT_FOUND", "AW_ORDER_NOT_FOUND", "FIN_ACCOUNT_NOT_FOUND", "FIN_BRANCH_NOT_FOUND", "FIN_REFUND_NOT_FOUND",
     "FIN_BATCH_NOT_FOUND", "FIN_RECEIVABLE_NOT_FOUND", "FIN_INVOICE_NOT_FOUND", "FIN_FILE_NOT_FOUND", "FIN_BANK_TRANSACTION_NOT_FOUND",
     "FIN_SOURCE_NOT_FOUND", "INST_ACCRUAL_NOT_FOUND", "INST_DEDUCTION_NOT_FOUND", "INST_LINE_NOT_FOUND", "INST_RULE_NOT_FOUND",
-    "INST_SETTLEMENT_NOT_FOUND", "INST_SOURCE_NOT_FOUND", "INST_STATEMENT_NOT_FOUND", "INST_PROFILE_NOT_FOUND"]),
+    "INST_SETTLEMENT_NOT_FOUND", "INST_SOURCE_NOT_FOUND", "INST_STATEMENT_NOT_FOUND", "INST_PROFILE_NOT_FOUND",
+    "DAFTRA_LINK_NOT_FOUND", "DAFTRA_CLIENT_NOT_FOUND"]),
   ...codes(409, ["AW_VERSION_CONFLICT", "AW_INVALID_STATE", "AW_IDEMPOTENCY_KEY_REUSED", "AW_OPEN_REQUEST_EXISTS", "AW_ORDER_NOT_ELIGIBLE",
     "AW_PARENT_NOT_PAID", "AW_PRICE_LOCKED", "AW_COLLECTION_BLOCKED_PENDING_DECISION", "AW_ALREADY_PAID", "AW_BUYER_REQUIRED",
     "AW_EXECUTED_CANNOT_CANCEL", "AW_CANCELLATION_REQUESTED", "AW_QUANTITY_ALREADY_CORRECTED", "AW_EXTERNAL_INVOICE_EXISTS",
@@ -51,7 +52,7 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "FIN_BATCH_TOTAL_MISMATCH", "FIN_BATCH_TOTAL_INVALID", "FIN_VALUE_DATE_INVALID", "AW_TOTAL_INVALID", "AW_CORRECTION_ZERO",
     "AW_DISCOUNT_REASON_REQUIRED", "AW_REASON_REQUIRED", "AW_CATALOG_ITEM_UNAVAILABLE", "FIN_BANK_TRANSACTION_INVALID",
     "FIN_CONTRACTOR_INVALID", "FIN_REDUCTION_INVALID"]),
-  ...codes(503, ["INSTALLATION_DISABLED", "AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE",
+  ...codes(503, ["DAFTRA_DISABLED", "DAFTRA_NOT_CONFIGURED", "INSTALLATION_DISABLED", "AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE",
     // P0001 in SQL: operator misconfiguration (finance settings row missing); logged, not a client error.
     "FIN_SETTINGS_MISSING"]),
 ]));
@@ -67,7 +68,7 @@ export class AwV2Error extends Error {
 }
 export const invalid = (code = "AW_PAYLOAD_INVALID") => { throw new AwV2Error(code, STATUS_BY_CODE[code] || 400); };
 export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-export const databaseErrorCode = (error) => String(error?.message || "").match(/\b(?:AW|FIN|INST)_[A-Z0-9_]+\b/)?.[0] || "";
+export const databaseErrorCode = (error) => String(error?.message || "").match(/\b(?:AW|FIN|INST|DAFTRA)_[A-Z0-9_]+\b/)?.[0] || "";
 
 export function onlyKeys(body, allowed, code = "AW_PAYLOAD_INVALID") {
   if (!isObject(body) || Object.keys(body).some((key) => !allowed.includes(key))) invalid(code);
@@ -158,11 +159,15 @@ const AREAS = Object.freeze({
   // Installation screens (phase 6): the accounting switches plus their own, which is absent from wrangler.toml (the owner sets it).
   installation: { http: ["AW_V2_HTTP_ENABLED", "FINANCE_HTTP_ENABLED", "INSTALLATION_HTTP_ENABLED"], writes: "FINANCE_WRITES_ENABLED",
     off: "INSTALLATION_DISABLED", writesOff: "FINANCE_WRITES_DISABLED" },
+  // Daftra client matching (D1): the accounting switches plus DAFTRA_SYNC_ENABLED, absent from wrangler.toml.
+  daftra: { http: ["AW_V2_HTTP_ENABLED", "FINANCE_HTTP_ENABLED", "DAFTRA_SYNC_ENABLED"], writes: "FINANCE_WRITES_ENABLED",
+    off: "DAFTRA_DISABLED", writesOff: "FINANCE_WRITES_DISABLED" },
 });
 export const flagState = (env = {}) => ({
   awHttp: env.AW_V2_HTTP_ENABLED === "true", awWrites: env.AW_V2_WRITES_ENABLED === "true",
   financeHttp: env.FINANCE_HTTP_ENABLED === "true", financeWrites: env.FINANCE_WRITES_ENABLED === "true",
   installationHttp: env.INSTALLATION_HTTP_ENABLED === "true",
+  daftraSync: env.DAFTRA_SYNC_ENABLED === "true",
 });
 
 export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthority }) {
@@ -177,8 +182,10 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     const isOwner = actor.role === "admin" && Boolean(await systemAuthority?.isSystemOwner(env, userId));
     if ((ownerOnly || (adminMustBeOwner && actor.role === "admin")) && !isOwner) throw new AwV2Error("FIN_OWNER_REQUIRED", 403);
     const db = getDatabase(env);
-    if (!db?.awV2 || !db?.finance || (area === "installation" && !db?.installation)) throw new AwV2Error("AW_V2_UNAVAILABLE", 503);
-    return { actor, userId, role: actor.role, isOwner, awV2: db.awV2, finance: db.finance, installation: db.installation };
+    if (!db?.awV2 || !db?.finance || (area === "installation" && !db?.installation) || (area === "daftra" && !db?.daftra)) {
+      throw new AwV2Error("AW_V2_UNAVAILABLE", 503);
+    }
+    return { actor, userId, role: actor.role, isOwner, awV2: db.awV2, finance: db.finance, installation: db.installation, daftra: db.daftra };
   }
   function failure(error, request, env) {
     if (error instanceof AwV2Error) return json({ code: error.code, message: error.code }, error.status, request, env);

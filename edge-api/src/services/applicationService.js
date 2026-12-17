@@ -201,6 +201,7 @@ import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
 import { scheduleInstallationCapture } from "./installationAccrualCapture.js";
+import { scheduleDaftraClientPull } from "./daftraClientSync.js";
 import { createDayCloseNotifications, isDayCloseNotificationsEnabled } from "./dayCloseNotifications.js";
 import {
   buildAssignmentRequestContext,
@@ -384,6 +385,9 @@ export default {
     scheduleAwFinanceAlerts(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
     // Installation accruals: same alert cron, only with INSTALLATION_ACCRUALS_ENABLED="true". Never throws.
     scheduleInstallationCapture(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
+    // Daftra client pull (D1): same alert cron, once per 6-hour Riyadh window, only with DAFTRA_SYNC_ENABLED="true"
+    // and the Daftra key set. Reads Daftra only. Never throws.
+    scheduleDaftraClientPull(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
     // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close and accountant-alert
     // checks above), never the other scheduled jobs.
     if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {

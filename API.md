@@ -833,6 +833,18 @@ Source: `edge-api/src/services/installationRoutes.js`; SQL in `supabase/migratio
 | POST | `/api/accounting/installations/deductions/:id/decision` | accountant | `inst_decide_deduction`; body `{ expectedVersion, decision (approve, dismiss), note }` (a note of 3+ characters to dismiss). |
 | POST | `/api/accounting/installations/deductions/:id/adjust` | accountant | `inst_adjust_deduction`; body `{ amount, reason }`. |
 
+### Daftra client matching (D1)
+
+Source: `edge-api/src/services/daftraRoutes.js`, `daftraClients.js` and `daftraClientSync.js`; SQL in `supabase/migrations/20261217100000_daftra_client_sync.sql`; design in `docs/superpowers/specs/2026-12-17-daftra-client-sync-design.md`. Every route needs `AW_V2_HTTP_ENABLED`, `FINANCE_HTTP_ENABLED` and `DAFTRA_SYNC_ENABLED` set to `"true"` (else `503 DAFTRA_DISABLED`); commands also need `FINANCE_WRITES_ENABLED`. The Worker secret `DAFTRA_API_KEY` and the variable `DAFTRA_SUBDOMAIN` hold the Daftra connection; none of the three is in `wrangler.toml`. D1 only reads Daftra (`GET /api2/clients.json`); nothing here writes to Daftra. Reads accept accountant and admin; commands accept accountant only and need an `Idempotency-Key` (UUID). A scheduled pull runs on the monitoring-alert cron once in each 6-hour Riyadh window (00:00, 06:00, 12:00, 18:00).
+
+| Method | Path | Roles | Contract |
+|---|---|---|---|
+| GET | `/api/accounting/daftra/status` | accountant, admin | `daftra_read_status`: the last run, the last complete pull time and a count per list; `configured` says whether the Daftra key and subdomain are set. |
+| GET | `/api/accounting/daftra/matches` | accountant, admin | `daftra_read_queue`; query `list` (`suggested` default, `needs_review`, `linked`, `conflict`, `unmatched`, `missing`), `cursor`, `limit` (1-100, default 50). |
+| POST | `/api/accounting/daftra/matches/:id/decision` | accountant | `daftra_decide_link`; body `{ expectedVersion, decision (confirm, reject, unlink, accept), reason }` (reason 3-500 characters, except for `confirm`). `409 DAFTRA_LINK_TAKEN` when either side is already linked. |
+| POST | `/api/accounting/daftra/clients/:id/account` | accountant | `daftra_create_account`; `:id` is the Daftra client; body `{ payload }` (the customer-account payload, `kind` must be `company`). Creates the RentIT account and links it. `201`. |
+| POST | `/api/accounting/daftra/pull` | accountant | `daftra_start_pull` now, then reads Daftra in the background. `202 { runId, status: "running" }`; `409 DAFTRA_PULL_RUNNING` or `DAFTRA_PULL_TOO_SOON` (5 minutes after the last manual run); `503 DAFTRA_NOT_CONFIGURED`. |
+
 ## Desktop License Control
 
 - `GET /app-status` accepts the application password in `X-App-Password`.

@@ -60,7 +60,7 @@ test("technician commands reach the store with actor and idempotency fields; acc
 test("status reports flags without requiring them", async () => {
   const { service } = setup("operations_manager");
   const body = await (await service.status(new Request("https://api.test/api/aw/status"), {}, {})).json();
-  assert.deepEqual(body, { awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, installationHttp: false, isSystemOwner: false });
+  assert.deepEqual(body, { awHttp: false, awWrites: false, daftraSync: false, financeHttp: false, financeWrites: false, installationHttp: false, isSystemOwner: false });
 });
 
 test("refund proof stores a private R2 object, attaches metadata, then records the proof", async () => {

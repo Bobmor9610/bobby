@@ -104,3 +104,7 @@ test("the route parser turns patterns into documented templates", () => {
 test("installation switches are absent from wrangler.toml", () => {
   assert.doesNotMatch(toml, /INSTALLATION_HTTP_ENABLED|INSTALLATION_ACCRUALS_ENABLED/);
 });
+
+test("Daftra switches and connection settings are absent from wrangler.toml", () => {
+  assert.doesNotMatch(toml, /DAFTRA_SYNC_ENABLED|DAFTRA_WRITES_ENABLED|DAFTRA_API_KEY|DAFTRA_SUBDOMAIN/);
+});
