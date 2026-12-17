@@ -25,8 +25,7 @@ export default function DeductionsPanel({ lang = 'ar', readOnly = false, lookups
   const decide = useFinanceCommand(ctx, 'deduction-decision', { onApplied: settle });
   const adjust = useFinanceCommand(ctx, 'deduction-adjust', { onApplied: settle });
   const amount = moneyField(form.amount, { ar });
-  const delta = text.adjustAmount.trim();
-  const deltaOk = /^-?\d{1,13}(\.\d{1,2})?$/.test(delta) && /[1-9]/.test(delta);
+  const reduction = moneyField(text.adjustAmount, { ar });
   const edit = (name) => (e) => { create.touch(); setForm((f) => ({ ...f, [name]: e.target.value })); };
   const editText = (name, cmd) => (e) => { cmd.touch(); setText((t) => ({ ...t, [name]: e.target.value })); };
   const choose = (kind, id) => { decide.touch(); adjust.touch(); setText({ note: '', adjustAmount: '', reason: '' }); setAction({ kind, id }); };
@@ -60,17 +59,18 @@ export default function DeductionsPanel({ lang = 'ar', readOnly = false, lookups
         <div className="panel" data-testid="dismiss-panel">
           <label className="aw2-field"><span>{ar ? 'ملاحظة' : 'Note'}</span><textarea name="note" value={text.note} onChange={editText('note', decide)} /></label>
           <button type="button" data-action="dismiss-submit" disabled={text.note.trim().length < 3 || decide.busy}
-            onClick={() => decide.run(() => ({ expectedVersion: state.items.find((d) => d.deductionId === action.id).version, decision: 'dismiss', note: text.note.trim() }),
+            onClick={() => decide.run(() => ({ expectedVersion: state.items.find((d) => d.deductionId === action.id)?.version, decision: 'dismiss', note: text.note.trim() }),
               (body, key) => repository.deductionDecision(action.id, body, key))}>{ar ? 'تأكيد الرفض' : 'Confirm dismiss'}</button>
           <button type="button" onClick={() => setAction(null)}>{ar ? 'إغلاق' : 'Close'}</button>
         </div>) : null}
       {!readOnly && action?.kind === 'adjust' ? (
         <div className="panel" data-testid="adjust-panel">
-          <label className="aw2-field"><span>{ar ? 'المبلغ (موجب أو سالب)' : 'Amount (signed)'}</span>
+          <label className="aw2-field"><span>{ar ? 'مبلغ التخفيض' : 'Reduction amount'}</span>
             <input name="adjustAmount" inputMode="decimal" value={text.adjustAmount} onChange={editText('adjustAmount', adjust)} /></label>
+          {text.adjustAmount && reduction.error ? <p role="alert" className="aw2-error">{reduction.error}</p> : null}
           <label className="aw2-field"><span>{ar ? 'السبب' : 'Reason'}</span><textarea name="reason" value={text.reason} onChange={editText('reason', adjust)} /></label>
-          <button type="button" data-action="adjust-submit" disabled={!deltaOk || text.reason.trim().length < 3 || adjust.busy}
-            onClick={() => adjust.run(() => ({ amount: delta, reason: text.reason.trim() }), (body, key) => repository.deductionAdjust(action.id, body, key))}>{ar ? 'حفظ التعديل' : 'Save adjustment'}</button>
+          <button type="button" data-action="adjust-submit" disabled={Boolean(reduction.error) || text.reason.trim().length < 3 || adjust.busy}
+            onClick={() => adjust.run(() => ({ amount: reduction.value, reason: text.reason.trim() }), (body, key) => repository.deductionAdjust(action.id, body, key))}>{ar ? 'حفظ التعديل' : 'Save adjustment'}</button>
           <button type="button" onClick={() => setAction(null)}>{ar ? 'إغلاق' : 'Close'}</button>
         </div>) : null}
       {!readOnly ? (

@@ -76,16 +76,18 @@ test('dismissing needs a note of at least three characters', async () => {
   expect(repository.deductionDecision).toHaveBeenCalledWith(9, { expectedVersion: 3, decision: 'dismiss', note: 'مكرر' }, 'k-1');
 });
 
-test('adjusting takes a signed amount and a reason', async () => {
+test('adjusting takes a positive reduction amount, normalised to two decimals, and a reason', async () => {
   repository.deductionAdjust.mockResolvedValue({});
   await show();
   await click(q('[data-testid="deduction-10"] [data-action="adjust"]'));
   const submit = q('[data-action="adjust-submit"]');
   await change(q('input[name="adjustAmount"]'), '-5.50');
   expect(submit.disabled).toBe(true);
+  await change(q('input[name="adjustAmount"]'), '5.5');
+  expect(submit.disabled).toBe(true);
   await change(q('textarea[name="reason"]'), 'تخفيض');
   await click(submit);
-  expect(repository.deductionAdjust).toHaveBeenCalledWith(10, { amount: '-5.50', reason: 'تخفيض' }, 'k-1');
+  expect(repository.deductionAdjust).toHaveBeenCalledWith(10, { amount: '5.50', reason: 'تخفيض' }, 'k-1');
 });
 
 test('admin: lists the deductions and shows no form or action', async () => {
