@@ -61,7 +61,7 @@ create index installation_copper_claim_events_claim on public.installation_coppe
 
 alter table public.installation_copper_claims enable row level security;
 alter table public.installation_copper_claim_events enable row level security;
-revoke all on public.installation_copper_claims, public.installation_copper_claim_events from public, anon, authenticated;
+revoke all on public.installation_copper_claims, public.installation_copper_claim_events from public, anon, authenticated, service_role;
 grant select, insert, update on public.installation_copper_claims to service_role;
 grant select, insert on public.installation_copper_claim_events to service_role;
 
@@ -252,7 +252,7 @@ create table public.installation_settlement_additions (
 create unique index installation_settlement_additions_one_active on public.installation_settlement_additions (copper_claim_id) where active;
 create index installation_settlement_additions_settlement on public.installation_settlement_additions (settlement_id);
 alter table public.installation_settlement_additions enable row level security;
-revoke all on public.installation_settlement_additions from public, anon, authenticated;
+revoke all on public.installation_settlement_additions from public, anon, authenticated, service_role;
 grant select, insert, update on public.installation_settlement_additions to service_role;
 
 alter table public.installation_settlements add column addition_total numeric(14,2) check (addition_total is null or addition_total >= 0);
@@ -369,7 +369,9 @@ begin
   perform 1 from public.contractor_receivables v where v.contractor_technician_id = s.contractor_technician_id
     and v.status <> 'settled' order by v.id for update;
   perform 1 from public.installation_copper_claims c where c.contractor_technician_id = s.contractor_technician_id
-    and c.status = 'final' order by c.id for update;
+    and c.status = 'final' and c.reimbursement_amount > 0
+    and not exists (select 1 from public.installation_settlement_additions a where a.copper_claim_id = c.id and a.active)
+    order by c.id for update;
   -- Computed once, after the locks.
   select coalesce(jsonb_agg(to_jsonb(p)), '[]'::jsonb) into plan from public.inst_settlement_plan(s.contractor_technician_id, s.period_end) p;
   select count(*) filter (where row_kind = 'line'), coalesce(sum(amount) filter (where row_kind = 'line'), 0),
@@ -527,6 +529,50 @@ begin
     'bankTransactionId', s.bank_transaction_id, 'reservedByUserId', s.reserved_by_user_id, 'closedByUserId', s.closed_by_user_id,
     'cancelReason', s.cancel_reason, 'version', s.version, 'lines', lines, 'deductions', shares, 'additions', adds,
     'transferCandidates', candidates);
+end;
+$$;
+
+-- Drafts at the end of a cycle, copied from 20261216140000 with copper contractors added (grants survive CREATE OR REPLACE).
+-- 1. A paid (or offset-settled) line whose approval no longer holds gets a suggested deduction of exactly its pay.
+-- 2. Each contractor with ready pay or ready copper additions in the last completed cycle and no draft gets one. Idempotent.
+create or replace function public.inst_prepare_settlement_drafts()
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare c bigint; cyc text; cur record; prev record; today date := public.inst_riyadh_today(); drafted integer := 0; suggested integer := 0; n integer;
+begin
+  insert into public.installation_contractor_deductions (contractor_technician_id, kind, status, service_order_id, source_line_id, amount, reason,
+    reference)
+  select l.contractor_technician_id, 'reversal_after_payment', 'suggested', l.service_order_id, l.id, l.pay_amount,
+    'reversed after payment', s.number
+  from public.installation_settlement_lines l
+  join public.installation_settlements s on s.id = l.settlement_id and s.status in ('paid', 'offset_settled')
+  join public.installation_accruals a on a.id = l.accrual_id
+  where l.active and not (a.status = 'approved' and public.inst_current_approval_event(a.id) = l.approval_event_id)
+    and not exists (select 1 from public.installation_contractor_deductions d where d.source_line_id = l.id)
+  order by l.id
+  on conflict (source_line_id) do nothing;
+  get diagnostics suggested = row_count;
+
+  for c in
+    select a.contractor_technician_id from public.installation_accruals a
+    where a.side = 'pay' and a.status = 'approved' and a.contractor_technician_id is not null
+    union
+    select k.contractor_technician_id from public.installation_copper_claims k
+    where k.status = 'final' and k.reimbursement_amount > 0
+      and not exists (select 1 from public.installation_settlement_additions x where x.copper_claim_id = k.id and x.active)
+    order by 1
+  loop
+    if exists (select 1 from public.installation_settlements s where s.contractor_technician_id = c and s.status = 'draft') then continue; end if;
+    cyc := public.inst_settlement_cycle(c);
+    select * into cur from public.inst_claim_period(cyc, today);
+    select * into prev from public.inst_claim_period(cyc, cur.period_start - 1);
+    if not exists (select 1 from public.inst_pay_ready(c, prev.period_end))
+       and not exists (select 1 from public.inst_copper_additions_ready(c, prev.period_end)) then continue; end if;
+    insert into public.installation_settlements (contractor_technician_id, period_start, period_end)
+      values (c, prev.period_start, prev.period_end) on conflict do nothing;
+    get diagnostics n = row_count;
+    drafted := drafted + n;
+  end loop;
+  return jsonb_build_object('drafted', drafted, 'suggested', suggested);
 end;
 $$;
 

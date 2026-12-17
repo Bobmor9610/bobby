@@ -415,4 +415,114 @@ begin
     sid, pg_temp.sver(sid), '0.00', acc), 'INST_SETTLEMENT_EMPTY');
 end;
 $$;
+-- Fix round 1.
+-- F2: service_role holds only what the Worker needs on the copper tables (no delete, truncate, references or trigger).
+do $$
+declare t text; pr text;
+begin
+  foreach t in array array['installation_copper_claims', 'installation_copper_claim_events', 'installation_settlement_additions'] loop
+    foreach pr in array array['delete', 'truncate', 'references', 'trigger'] loop
+      if has_table_privilege('service_role', 'public.' || t, pr) then raise exception 'service_role has % on %', pr, t; end if;
+    end loop;
+    if not has_table_privilege('service_role', 'public.' || t, 'select') or not has_table_privilege('service_role', 'public.' || t, 'insert') then
+      raise exception 'service_role lost select/insert on %', t; end if;
+  end loop;
+  if has_table_privilege('service_role', 'public.installation_copper_claim_events', 'update') then raise exception 'service_role updates events'; end if;
+  if not has_table_privilege('service_role', 'public.installation_copper_claims', 'update')
+     or not has_table_privilege('service_role', 'public.installation_settlement_additions', 'update') then raise exception 'service_role lost update'; end if;
+end;
+$$;
+
+-- F1: a contractor with copper only gets a draft at the end of a cycle, and it reserves. The claim is finalized 40 days ago,
+-- so it falls in the last completed cycle (weekly by default; also before any monthly cycle end) on any run day.
+reset role;
+do $$
+declare u bigint; m3 bigint; rf bigint;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cm3', 'cu.cm3@local.test', 'x', 'technician', 'active') returning id into u;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] contractor 3', u, 'manager', '0500000004', 'E2E') returning id into m3;
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/7/' || gen_random_uuid() || '/' || repeat('7', 64) || '.jpg', 'r7.jpg', 'image/jpeg', 1000,
+      repeat('7', 64), u) returning id into rf;
+  insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id, meters,
+    receipt_amount, receipt_file_id, status, zamil_request_number, zamil_approved_amount, final_outcome, reimbursement_amount, bearer,
+    finalized_at, finalized_by_user_id)
+    values (pg_temp.id('z1'), m3, pg_temp.id('zacct'), u, 4, 120, rf, 'final', 'ZM-3001', 120, 'approved', 120, 'none',
+      now() - interval '40 days', pg_temp.id('acc'));
+  insert into fx values ('contractor3', m3);
+end;
+$$;
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); m3 bigint := pg_temp.id('contractor3'); sid bigint; r jsonb; v jsonb;
+begin
+  if exists (select 1 from public.installation_settlements where contractor_technician_id = m3) then raise exception 'm3 settlement before prepare'; end if;
+  perform public.inst_prepare_settlement_drafts();
+  if (select count(*) from public.installation_settlements where contractor_technician_id = m3 and status = 'draft') <> 1 then
+    raise exception 'copper-only contractor got no draft'; end if;
+  select id into sid from public.installation_settlements where contractor_technician_id = m3 and status = 'draft';
+  perform public.inst_prepare_settlement_drafts();
+  if (select count(*) from public.installation_settlements where contractor_technician_id = m3) <> 1 then raise exception 'prepare not idempotent for m3'; end if;
+  r := public.inst_read_settlement(sid, acc);
+  if (r->>'lineCount')::int <> 0 or r->>'additionTotal' is distinct from '120.00' or r->>'netTotal' <> '120.00' then raise exception 'copper-only draft read: %', r; end if;
+  v := public.inst_reserve_settlement(sid, pg_temp.sver(sid), 0, '120.00', gen_random_uuid(), repeat('d', 64), acc);
+  if v->>'status' <> 'reserved' or v->>'netTotal' <> '120.00' or v->>'additionTotal' is distinct from '120.00' then raise exception 'copper-only reserve: %', v; end if;
+end;
+$$;
+
+-- F3: each refusal of the additions guard, one cause at a time, against the open draft of contractor 2 (period ending 2026-12-13).
+reset role;
+create function pg_temp.final_claim(p_contractor bigint, p_amount numeric, p_finalized timestamptz) returns bigint language plpgsql as $$
+declare rf bigint; cid bigint;
+begin
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/6/' || gen_random_uuid() || '/' || repeat('6', 64) || '.jpg', 'r6.jpg', 'image/jpeg', 1000,
+      repeat('6', 64), pg_temp.id('tech')) returning id into rf;
+  insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id, meters,
+    receipt_amount, receipt_file_id, status, zamil_request_number, zamil_approved_amount, final_outcome, reimbursement_amount, bearer,
+    finalized_at, finalized_by_user_id)
+    values (pg_temp.id('z1'), p_contractor, pg_temp.id('zacct'), pg_temp.id('tech'), 1, p_amount, rf, 'final', 'ZM-4001', p_amount, 'approved',
+      p_amount, 'none', p_finalized, pg_temp.id('acc')) returning id into cid;
+  return cid;
+end;
+$$;
+do $$
+declare m2 bigint := pg_temp.id('contractor2'); d bigint; ok bigint; late bigint; rec bigint; rf bigint;
+  ins constant text := 'insert into public.installation_settlement_additions (settlement_id, copper_claim_id, amount, active) values (%s, %s, %s, %L)';
+  msg text; det text;
+begin
+  select id into strict d from public.installation_settlements where contractor_technician_id = m2 and status = 'draft';
+  ok := pg_temp.final_claim(m2, 100, '2026-12-09T12:00:00+03:00');
+  late := pg_temp.final_claim(m2, 100, '2026-12-14T12:00:00+03:00');   -- finalized the day after the period end
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/5/' || gen_random_uuid() || '/' || repeat('5', 64) || '.jpg', 'r5.jpg', 'image/jpeg', 1000,
+      repeat('5', 64), pg_temp.id('tech')) returning id into rf;
+  insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id, meters,
+    receipt_amount, receipt_file_id) values (pg_temp.id('z1'), m2, pg_temp.id('zacct'), pg_temp.id('tech'), 1, 100, rf) returning id into rec;
+  -- another contractor's final claim (claim a: contractor 1, 300, finalized in the period, not active anywhere)
+  perform pg_temp.expect(format(ins, d, pg_temp.id('a'), 300, true), 'INST_LINE_INVALID');
+  -- finalized after the period end
+  perform pg_temp.expect(format(ins, d, late, 100, true), 'INST_LINE_INVALID');
+  -- not final (a recorded claim has no reimbursement, so the amount cannot match either)
+  perform pg_temp.expect(format(ins, d, rec, 100, true), 'INST_LINE_INVALID');
+  -- amount differs from the reimbursement
+  perform pg_temp.expect(format(ins, d, ok, 101, true), 'INST_LINE_INVALID');
+  -- inactive on insert
+  perform pg_temp.expect(format(ins, d, ok, 100, false), 'INST_LINE_INVALID');
+  -- the same claim with every field right is accepted, so each refusal above had a single cause
+  execute format(ins, d, ok, 100, true);
+  -- a claim already active in a settlement cannot be added twice
+  perform pg_temp.expect(format(ins, d, ok, 100, true), 'installation_settlement_additions_one_active');
+  -- guard_installation_settlement: reserving with totals that do not match the active additions
+  foreach msg in array array['addition_total = 50, net_total = 50', 'addition_total = 100, net_total = 99'] loop
+    det := null;
+    begin
+      execute format('update public.installation_settlements set status = ''reserved'', number = ''STL-2026-999999'', line_count = 0, pay_total = 0,
+        deduction_total = 0, %s, reserved_at = now(), reserved_by_user_id = %s, version = version + 1 where id = %s', msg, pg_temp.id('acc'), d);
+    exception when others then get stacked diagnostics det = pg_exception_detail; msg := sqlerrm;
+    end;
+    if det is distinct from 'additions do not match' or msg <> 'INST_LINE_INVALID' then raise exception 'additions mismatch not refused: % / %', msg, det; end if;
+  end loop;
+end;
+$$;
 rollback;
