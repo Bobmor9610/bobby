@@ -896,7 +896,7 @@ Steps: write the failing tests (RTL, mocked repository) → run, they fail → i
   - One row per account, with names from `useLookups`. Each row shows the cycle in a select that calls `claimCycle`, the open draft, unbilled count and total with the oldest date, and corrections.
 - **Claim statement:**
   - Paged lines; the header shows the count, net, VAT and gross.
-  - **"إصدار"** shows a confirmation with the expected count and gross, then sends `expectedVersion`, `expectedLineCount` and `expectedGross` taken from the loaded statement. On 409 `INST_CLAIM_CHANGED` it reloads.
+  - **"إصدار"** shows a confirmation with the expected count and gross, then sends `expectedVersion`, `expectedLineCount` and `expectedGross` taken from the loaded statement. On 409 `INST_STATEMENT_CHANGED` it reloads.
   - Invoice number, delivery (channel, recipient, outcome, note) and correction issue.
   - Line adjustment: kind, amount and reason.
   - A collection panel from `claimCollection`.
