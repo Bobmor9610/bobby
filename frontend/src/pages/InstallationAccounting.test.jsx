@@ -15,7 +15,8 @@ jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'ar' }) }))
 let mockRole = 'accountant';
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
 jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn(), exceptions: jest.fn(), exceptionGroups: jest.fn(), priceRules: jest.fn() } }));
+jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn(), exceptions: jest.fn(), exceptionGroups: jest.fn(), priceRules: jest.fn(),
+  claims: jest.fn(), bankImports: jest.fn(), bankReceipts: jest.fn() } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ON = { loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, installationHttp: true, isSystemOwner: false };
@@ -44,6 +45,9 @@ beforeEach(() => {
   repository.lookups.mockResolvedValue({ accounts: [], contractors: [], bankProfiles: [] });
   repository.exceptions.mockResolvedValue({ today: '2026-12-16', categories: [{ kind: 'blocked_accruals', count: 1, oldestDate: null, ageDays: null }] });
   repository.priceRules.mockResolvedValue({ items: [], nextCursor: null });
+  repository.claims.mockResolvedValue([]);
+  repository.bankImports.mockResolvedValue([]);
+  repository.bankReceipts.mockResolvedValue([]);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -99,6 +103,17 @@ test('exceptions and rules render their sections with one lookups call; admin op
   expect(container.querySelector('[data-testid="exc-card-blocked_accruals"] button')).not.toBeNull();
   await render('/admin/accounting/installations/rules');
   expect(container.querySelector('[data-testid="section-rules"] button')).toBeNull();
+});
+
+test('claims and collections render their sections; admin sees the collections without the import form', async () => {
+  await render('/accountant/installations/claims');
+  expect(container.querySelector('[data-testid="section-claims"]')).not.toBeNull();
+  await render('/accountant/installations/collections');
+  expect(container.querySelector('[data-testid="bank-import"]')).not.toBeNull();
+  mockRole = 'admin';
+  await render('/admin/accounting/installations/collections');
+  expect(container.querySelector('[data-testid="section-collections"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="bank-import"]')).toBeNull();
 });
 
 test('a failed summary shows an Arabic error and the section still renders', async () => {

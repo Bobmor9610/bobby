@@ -73,3 +73,16 @@ export function useSectionCtx(lang, reload) {
   const ctx = useMemo(() => ({ lang, guard, setMessage, setLock, locks, reloadDetail }), [lang, setLock, locks, reloadDetail]);
   return { ctx, message, setMessage };
 }
+
+// Money text <-> integer halalas, by digit work on the string (no float arithmetic, so nothing is rounded). "12.30" -> 1230. Not money -> NaN.
+export function toHalalas(text) {
+  const match = /^(-?)(\d{1,13})(?:\.(\d{1,2}))?$/.exec(String(text ?? '').trim());
+  if (!match) return NaN;
+  const value = Number(match[2]) * 100 + Number(`${match[3] || ''}`.padEnd(2, '0'));
+  return match[1] ? -value : value;
+}
+export function fromHalalas(halalas) {
+  const abs = Math.abs(halalas);
+  return `${halalas < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+export const CYCLE_WORDS = { weekly: ['أسبوعي', 'Weekly'], semimonthly: ['نصف شهري', 'Twice a month'], monthly: ['شهري', 'Monthly'] };

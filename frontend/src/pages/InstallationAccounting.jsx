@@ -7,11 +7,13 @@ import SummaryBar from '../components/installationAccounting/SummaryBar';
 import SectionPlaceholder from '../components/installationAccounting/SectionPlaceholder';
 import ExceptionsSection from '../components/installationAccounting/ExceptionsSection';
 import PriceRulesSection from '../components/installationAccounting/PriceRulesSection';
+import ClaimsSection from '../components/installationAccounting/ClaimsSection';
+import CollectionsSection from '../components/installationAccounting/CollectionsSection';
 import { SECTIONS, SECTION_TITLES, useLookups } from '../components/installationAccounting/shared';
 import '../components/awFinance/AwFinance.css';
 
-// Sections render through this table; tasks 9-10 replace the remaining placeholders.
-const SECTION_VIEWS = { ...Object.fromEntries(SECTIONS.map((s) => [s, SectionPlaceholder])), exceptions: ExceptionsSection, rules: PriceRulesSection };
+// Sections render through this table; task 10 replaces the settlements placeholder.
+const SECTION_VIEWS = { ...Object.fromEntries(SECTIONS.map((s) => [s, SectionPlaceholder])), exceptions: ExceptionsSection, rules: PriceRulesSection, claims: ClaimsSection, collections: CollectionsSection };
 
 // One lookups() call for the page while it is enabled; the sections that show names get it.
 function SectionBody({ section, ...props }) {

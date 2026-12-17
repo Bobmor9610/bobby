@@ -10,3 +10,7 @@ export const change = (el, value) => act(async () => {
 export const tick = () => act(async () => { await Promise.resolve(); });
 export const byText = (root, selector, text) => [...root.querySelectorAll(selector)].find((e) => e.textContent.trim() === text);
 export const byTextContaining = (root, selector, text) => [...root.querySelectorAll(selector)].find((e) => e.textContent.includes(text));
+export const chooseFile = (input, file) => act(async () => {
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
