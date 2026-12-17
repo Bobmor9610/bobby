@@ -172,6 +172,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/accounting/contractors`, labels.contractorSettlement, 'tool'),
           item(`${workspaceBasePath}/accounting/reports`, labels.financeReports, 'barChart'),
           ...(navigation.daftraEnabled ? [item(`${workspaceBasePath}/accounting/daftra-clients`, labels.daftraClients, 'users')] : []),
+          ...(navigation.installationEnabled ? [item(`${workspaceBasePath}/accounting/installations`, labels.installationAccounting, 'tool')] : []),
         ],
       }] : []),
       {
@@ -338,6 +339,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       item(`${workspaceBasePath}/contractors`, labels.contractorSettlement, 'tool'),
       item(`${workspaceBasePath}/reports`, labels.financeReports, 'barChart'),
       ...(navigation.daftraEnabled ? [item(`${workspaceBasePath}/daftra-clients`, labels.daftraClients, 'users')] : []),
+      ...(navigation.installationEnabled ? [item(`${workspaceBasePath}/installations`, labels.installationAccounting, 'tool')] : []),
     ] : [];
     return [
       {
