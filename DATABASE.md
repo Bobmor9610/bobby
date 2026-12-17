@@ -908,3 +908,21 @@ Functions (`security invoker`, empty `search_path`, `service_role` only): `inst_
   - A rule with the same scope and date returns `duplicate: true` and no counts. Above 5000 open accruals it refuses with `INST_PREVIEW_TOO_LARGE`.
 
 All new functions are `security invoker`, have an empty `search_path`, and are executable by `service_role` only. The Worker routes are listed in API.md, "Installation accounting (phase 6)".
+
+### Daftra client matching, D1 (local candidate, 2026-12-17)
+
+`20261217100000_daftra_client_sync.sql` (design: `docs/superpowers/specs/2026-12-17-daftra-client-sync-design.md`; plan: `docs/superpowers/plans/2026-12-17-daftra-client-sync-d1.md`) mirrors Daftra's clients and links them to `customer_accounts`. Daftra stays the invoice and ZATCA issuer; D1 only reads it. Four tables, RLS on, `service_role` grants only:
+
+- `daftra_sync_runs`: one row per pull (`running`, `complete`, `incomplete`, `failed`), with pages, rows seen, inserted and updated. A partial unique index allows one `running` run.
+- `daftra_clients`: the mirror, keyed by the Daftra client id. Identity fields only (type 2 individual or 3 business, names, VAT and CR when valid, address as `jsonb`, a normalised name and a SHA-256 fingerprint), plus `first_seen_run_id`, `last_seen_run_id` and `missing_in_daftra`. No email, phone, balance or notes.
+- `daftra_client_links`: one row per (Daftra client, RentIT account) pair. `match_rule` is `M1`-`M4` or `created`; `status` is `linked`, `conflict`, `suggested`, `needs_review`, `rejected`, `unlinked` or `superseded`. Partial unique indexes allow at most one `linked`/`conflict` link per Daftra client and per account. A link keeps `daftra_vat_at_link` and `daftra_cr_at_link`, so a later Daftra change is a conflict only when it matches neither that snapshot nor the account.
+- `daftra_sync_events`: append-only log of every link change (actor, from/to status, reason).
+
+Functions (all `security invoker`, empty `search_path`, `service_role` only):
+
+- Pull: `daftra_start_pull(p_triggered_by_user_id)` closes a run left `running` for over 30 minutes (`DAFTRA_PULL_STALE`) and refuses a second running run (`DAFTRA_PULL_RUNNING`) or a manual run within 5 minutes of the last one (`DAFTRA_PULL_TOO_SOON`), both `PT409`. `daftra_ingest_clients(p_run_id, p_rows)` upserts up to 1000 rows per call. `daftra_finish_pull(p_run_id, p_complete, p_error_code)` marks clients not seen as `missing_in_daftra` only after a complete run.
+- Matching, `daftra_apply_matching()` under an advisory lock: M1 same VAT and CR links automatically; M2 same VAT with CR missing on one side, VAT unique on both sides, links automatically with `cr_missing`; M3 a VAT number shared by several records goes to `needs_review`; M4 equal normalised names with no VAT on either side is a suggestion only; otherwise nothing. Individuals (type 2) are never matched.
+- Reads (accountant, admin): `daftra_read_status(actor)` and `daftra_read_queue(actor, list, after_id, limit)` for `suggested`, `needs_review`, `linked`, `conflict`, `unmatched` (business clients with no open link) and `missing`.
+- Commands (accountant): `daftra_decide_link(link_id, expected_version, decision, reason, actor)` with `confirm`, `reject`, `unlink` or `accept` (a reason of 3-500 characters except to confirm; confirming supersedes the other open suggestions for both sides; `accept` takes the new Daftra VAT/CR as the snapshot). `daftra_create_account(daftra_client_id, payload, key, fingerprint, actor, worker_request_id)` creates a company account through `fin_save_customer_account` and links it with rule `created`; it is replay-safe.
+
+Local check: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/daftra_client_sync.sql`. The Worker routes are listed in API.md, "Daftra client matching (D1)".

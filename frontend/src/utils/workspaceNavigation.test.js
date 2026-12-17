@@ -338,6 +338,16 @@ describe('finance navigation', () => {
     expect(nonOwner).not.toContain('/admin/finance-settings');
   });
 
+  it('adds the Daftra clients item only when finance and the Daftra switch are both on', () => {
+    const acc = (opts) => paths(getWorkspaceNavSections('accountant', financeLabels, '/accountant', { role: 'accountant' }, opts));
+    expect(acc({ financeEnabled: true })).not.toContain('/accountant/daftra-clients');
+    expect(acc({ financeEnabled: true, daftraEnabled: true })).toContain('/accountant/daftra-clients');
+    expect(acc({ financeEnabled: false, daftraEnabled: true })).not.toContain('/accountant/daftra-clients');
+    const admin = (opts) => paths(getWorkspaceNavSections('admin', financeLabels, '/admin', owner, opts));
+    expect(admin({ financeEnabled: true })).not.toContain('/admin/accounting/daftra-clients');
+    expect(admin({ financeEnabled: true, daftraEnabled: true })).toContain('/admin/accounting/daftra-clients');
+  });
+
   it('gives the accountant the five finance items when enabled', () => {
     const on = paths(getWorkspaceNavSections('accountant', financeLabels, '/accountant', { role: 'accountant' }, { financeEnabled: true }));
     expect(on).toEqual(expect.arrayContaining(['/accountant/requests', '/accountant/customers', '/accountant/bank', '/accountant/contractors', '/accountant/reports']));

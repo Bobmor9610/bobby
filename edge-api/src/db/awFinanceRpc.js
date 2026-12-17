@@ -116,6 +116,19 @@ export const INSTALLATION_RPC = Object.freeze({
   previewPriceRule: spec("inst_preview_price_rule", ["rule", "actorUserId"]),
 });
 
+// Daftra client sync D1 (supabase/migrations/20261217100000_daftra_client_sync.sql). startPull, ingestClients,
+// finishPull and applyMatching are the system pull (no actor unless an accountant asked for the pull).
+export const DAFTRA_RPC = Object.freeze({
+  startPull: spec("daftra_start_pull", ["triggeredByUserId"]),
+  ingestClients: spec("daftra_ingest_clients", ["runId", "rows"]),
+  finishPull: spec("daftra_finish_pull", ["runId", "complete", "errorCode"]),
+  applyMatching: spec("daftra_apply_matching", []),
+  readStatus: spec("daftra_read_status", ["actorUserId"]),
+  readQueue: spec("daftra_read_queue", ["actorUserId", "list", "afterId", "limit"]),
+  decideLink: spec("daftra_decide_link", ["linkId", "expectedVersion", "decision", "reason", "actorUserId"]),
+  createAccount: spec("daftra_create_account", ["daftraClientId", "payload", ...K]),
+});
+
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
 export function buildRpcBody({ params }, args = {}) {
