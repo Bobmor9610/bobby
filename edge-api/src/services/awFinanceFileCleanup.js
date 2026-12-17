@@ -3,7 +3,7 @@
 // Runs once a night with the ledger invariants (03:02 Riyadh, see awFinanceAlerts.js). Deleting an object cannot be
 // undone, so every doubt keeps the file:
 // - only keys under finance/ that match the exact stored key shape (putFinanceFile, and the finance_files.object_key
-//   check limited to the four finance_files.purpose values) are considered;
+//   check limited to the five finance_files.purpose values, copper_receipt included) are considered;
 // - only objects whose R2 upload time is more than 24 h old;
 // - SQL (fin_read_known_file_keys) is asked about every candidate; a key with a row is never deleted, and any error
 //   or unexpected answer from that read deletes nothing in the run;
@@ -17,7 +17,7 @@
 // Accepted race (PR6-11): a retry of the same upload (same user, idempotency key and bytes) more than 24 h after a
 // failed attach rewrites the same key; if that happens between the head and the delete, the retried file is lost.
 
-export const FINANCE_FILE_KEY_PATTERN = /^finance\/(company_approval|bank_proof|refund_proof|offset_proof)\/[0-9]+\/[0-9a-f-]{36}\/[0-9a-f]{64}\.(jpg|png|webp|pdf)$/;
+export const FINANCE_FILE_KEY_PATTERN = /^finance\/(company_approval|bank_proof|refund_proof|offset_proof|copper_receipt)\/[0-9]+\/[0-9a-f-]{36}\/[0-9a-f]{64}\.(jpg|png|webp|pdf)$/;
 export const FINANCE_FILE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 export const FINANCE_FILE_DELETE_LIMIT = 200;
 export const FINANCE_FILE_HEAD_LIMIT = 400;

@@ -204,18 +204,55 @@ test("technician record: stores the private file, attaches it as copper_receipt,
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { claimId: 70, status: "recorded", version: 1 });
   const order = calls.map(([group, method]) => `${group}.${method}`);
-  assert.deepEqual(order, ["r2.upload", "finance.attachFile", "copper.recordClaim"]);
-  assert.match(calls[0][2], new RegExp(`^finance/copper_receipt/22/${KEY}/[0-9a-f]{64}\\.png$`));
-  const attach = calls[1][2];
+  assert.deepEqual(order, ["copper.recordPreflight", "r2.upload", "finance.attachFile", "copper.recordClaim"]);
+  assert.deepEqual(calls[0][2], { serviceOrderId: 41, actorUserId: 22 });
+  assert.match(calls[1][2], new RegExp(`^finance/copper_receipt/22/${KEY}/[0-9a-f]{64}\\.png$`));
+  const attach = calls[2][2];
   assert.equal(attach.purpose, "copper_receipt"); assert.equal(attach.contentType, "image/png"); assert.equal(attach.actorUserId, 22);
-  const record = calls[2][2];
+  const record = calls[3][2];
   assert.deepEqual({ ...record, fingerprint: undefined }, { serviceOrderId: 41, meters: "12.50", receiptAmount: "300.00", receiptFileId: 55,
     note: "bought at Riyadh store", idempotencyKey: KEY, fingerprint: undefined, actorUserId: 22, workerRequestId: "" });
   assert.match(record.fingerprint, /^[0-9a-f]{64}$/);
   // The note is optional. A first record (replayed: false from SQL) is 201.
   const bare = setup("technician");
   assert.equal((await bare.routes.techRecord(receiptForm({ note: null }), { orderId: "41" }, ON)).status, 201);
-  assert.equal(copperCalls(bare.calls)[0][2].note, "");
+  assert.equal(copperCalls(bare.calls).find(([, m]) => m === "recordClaim")[2].note, "");
+});
+
+test("technician record: a refused preflight keeps its status and stores nothing (C10, C11)", async () => {
+  for (const [code, status] of [["INST_COPPER_NOT_FOUND", 404], ["INST_COPPER_NOT_YOURS", 403], ["INST_COPPER_NOT_ZAMIL", 409],
+    ["INST_COPPER_NO_CONTRACTOR", 409], ["INST_COPPER_NO_ACCOUNT", 409], ["AW_ACTOR_INVALID", 403]]) {
+    const { routes, calls } = setup("technician", { reply: (method) => {
+      if (method === "recordPreflight") throw Object.assign(new Error(code), { code: "P0001" });
+      return { claimId: 1, replayed: false };
+    } });
+    const res = await routes.techRecord(receiptForm(), { orderId: "41" }, ON);
+    assert.equal(res.status, status, code); assert.equal(await codeOf(res), code);
+    assert.deepEqual(calls.map(([group, method]) => `${group}.${method}`), ["copper.recordPreflight"], code);
+  }
+  // The same codes raised by recordClaim itself (a race after the preflight) keep the same statuses.
+  for (const [code, status] of [["INST_COPPER_NOT_YOURS", 403], ["INST_COPPER_NOT_ZAMIL", 409], ["INST_COPPER_NO_CONTRACTOR", 409], ["INST_COPPER_NO_ACCOUNT", 409]]) {
+    const { routes } = setup("technician", { reply: (method) => {
+      if (method === "recordClaim") throw Object.assign(new Error(code), { code: "P0001" });
+      return { ok: true };
+    } });
+    const res = await routes.techRecord(receiptForm(), { orderId: "41" }, ON);
+    assert.equal(res.status, status, `${code} from record`); assert.equal(await codeOf(res), code);
+  }
+  // Field errors are refused before the preflight.
+  const early = setup("technician");
+  assert.equal((await early.routes.techRecord(receiptForm({ meters: "12.5" }), { orderId: "41" }, ON)).status, 400);
+  assert.equal(early.calls.length, 0);
+});
+
+test("the cancel routes require an Idempotency-Key header even though SQL takes none", async () => {
+  const bare = (body) => new Request("https://api.test/x", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  for (const [role, name, params] of [["technician", "techCancel", { id: "7" }], ["accountant", "cancel", { id: "7" }], ["accountant", "invoiceCancel", { id: "9" }]]) {
+    const { routes, calls } = setup(role);
+    const res = await routes[name](bare({ expectedVersion: 1, reason: "by mistake" }), params, ON);
+    assert.equal(res.status, 400, name); assert.equal(await codeOf(res), "AW_IDEMPOTENCY_INVALID", name);
+    assert.equal(calls.length, 0, name);
+  }
 });
 
 test("decision: approved and partial need an amount; rejected must not have one", async () => {
@@ -290,7 +327,10 @@ test("claim list: filters come from the query; billable and billed are strict tr
   const bare = setup("admin");
   await bare.routes.claims(get(), {}, ON);
   assert.deepEqual(copperCalls(bare.calls)[0][2], { actorUserId: 22, afterId: null, limit: 50, filter: {} });
-  for (const query of ["status=paid", "billable=1", "billed=yes", "billable=TRUE", "contractorId=0", "orderId=x", "limit=101", "cursor=0"]) {
+  const prefixed = setup("admin");
+  assert.equal((await prefixed.routes.claims(get("/x?orderId=ORD-41"), {}, ON)).status, 200);
+  assert.deepEqual(copperCalls(prefixed.calls)[0][2].filter, { serviceOrderId: 41 });
+  for (const query of ["contractorId=ORD-8", "status=paid", "billable=1", "billed=yes", "billable=TRUE", "contractorId=0", "orderId=x", "limit=101", "cursor=0"]) {
     const r = await setup("admin").routes.claims(get(`/x?${query}`), {}, ON);
     assert.equal(r.status, 400, query); assert.equal(await codeOf(r), "AW_QUERY_INVALID");
   }

@@ -88,11 +88,30 @@ begin
 end;
 $$;
 
+-- The actor, order and party checks of a copper record, in one place (ruling C11). inst_record_copper_claim calls it, and the Worker
+-- calls it before it stores the receipt, so a refused order leaves no R2 object or finance_files row. Reads only; writes nothing.
+create or replace function public.inst_copper_record_preflight(p_service_order_id bigint, p_actor_user_id bigint)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare o public.service_orders%rowtype; tech_id bigint; pc bigint; pa bigint;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['technician']);
+  select * into o from public.service_orders where id = p_service_order_id;
+  if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
+  if not (o.provider_id = 'zamil' or o.order_source_code = 'zamil') then raise exception 'INST_COPPER_NOT_ZAMIL' using errcode = 'P0001'; end if;
+  select id into tech_id from public.technicians where user_id = p_actor_user_id order by id limit 1;
+  if tech_id is null or o.technician_id is distinct from tech_id then raise exception 'INST_COPPER_NOT_YOURS' using errcode = 'P0001'; end if;
+  select x.contractor_technician_id, x.customer_account_id into pc, pa from public.inst_copper_order_parties(o.id) x;
+  if pc is null then raise exception 'INST_COPPER_NO_CONTRACTOR' using errcode = 'P0001'; end if;
+  if pa is null then raise exception 'INST_COPPER_NO_ACCOUNT' using errcode = 'P0001'; end if;
+  return jsonb_build_object('ok', true, 'serviceOrderId', o.id, 'contractorTechnicianId', pc, 'customerAccountId', pa);
+end;
+$$;
+
 create or replace function public.inst_record_copper_claim(p_service_order_id bigint, p_meters text, p_receipt_amount text,
   p_receipt_file_id bigint, p_note text, p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint,
   p_worker_request_id text default '')
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
-declare replay jsonb; o public.service_orders%rowtype; m numeric; amt numeric; tech_id bigint; f public.finance_files%rowtype;
+declare replay jsonb; pf jsonb; m numeric; amt numeric; f public.finance_files%rowtype;
   pc bigint; pa bigint; cid bigint; why text := btrim(coalesce(p_note, ''));
 begin
   perform public.aw_require_actor(p_actor_user_id, array['technician']);
@@ -102,21 +121,16 @@ begin
   m := p_meters::numeric;
   amt := public.aw_parse_money(p_receipt_amount, 100000);
   if m <= 0 or m > 500 or amt <= 0 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
-  select * into o from public.service_orders where id = p_service_order_id;
-  if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
-  if not (o.provider_id = 'zamil' or o.order_source_code = 'zamil') then raise exception 'INST_COPPER_NOT_ZAMIL' using errcode = 'P0001'; end if;
-  select id into tech_id from public.technicians where user_id = p_actor_user_id order by id limit 1;
-  if tech_id is null or o.technician_id is distinct from tech_id then raise exception 'INST_COPPER_NOT_YOURS' using errcode = 'P0001'; end if;
+  -- Actor, order (exists, Zamil, the actor's own) and parties: the same checks the Worker runs before storing the receipt.
+  pf := public.inst_copper_record_preflight(p_service_order_id, p_actor_user_id);
+  pc := (pf->>'contractorTechnicianId')::bigint; pa := (pf->>'customerAccountId')::bigint;
   select * into f from public.finance_files where id = p_receipt_file_id;
   if not found or f.purpose <> 'copper_receipt' or f.uploaded_by_user_id <> p_actor_user_id
      or exists (select 1 from public.installation_copper_claims x where x.receipt_file_id = f.id and x.status <> 'cancelled') then
     raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
-  select x.contractor_technician_id, x.customer_account_id into pc, pa from public.inst_copper_order_parties(o.id) x;
-  if pc is null then raise exception 'INST_COPPER_NO_CONTRACTOR' using errcode = 'P0001'; end if;
-  if pa is null then raise exception 'INST_COPPER_NO_ACCOUNT' using errcode = 'P0001'; end if;
   insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id,
     meters, receipt_amount, receipt_file_id, note)
-  values (o.id, pc, pa, p_actor_user_id, m, amt, f.id, why) returning id into cid;
+  values (p_service_order_id, pc, pa, p_actor_user_id, m, amt, f.id, why) returning id into cid;
   insert into public.installation_copper_claim_events (claim_id, kind, amount, note, actor_user_id)
   values (cid, 'recorded', amt, why, p_actor_user_id);
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'inst_record_copper_claim', p_fingerprint,
@@ -953,6 +967,7 @@ do $$
 declare fn text;
 begin
   foreach fn in array array['inst_copper_order_parties(bigint)',
+    'inst_copper_record_preflight(bigint, bigint)',
     'inst_record_copper_claim(bigint, text, text, bigint, text, uuid, text, bigint, text)',
     'inst_cancel_copper_claim(bigint, integer, text, bigint)',
     'inst_submit_copper_claim(bigint, integer, text, uuid, text, bigint, text)',

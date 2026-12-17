@@ -74,7 +74,7 @@ test("no two adapter methods share an RPC and the method sets are exact", () => 
     "prepareSettlementDrafts", "setSettlementCycle", "reserveSettlement", "confirmSettlementTransfer", "cancelSettlement", "recordDeduction",
     "decideDeduction", "adjustDeduction", "releasePay", "readSettlement", "readContractorPay", "readSettlementOverview",
     "readSettings", "saveSettings", "listPriceRules", "listAccruals", "readLookups", "readExceptionBox", "readSummary", "previewPriceRule"].sort());
-  assert.deepEqual(Object.keys(COPPER_RPC).sort(), ["recordClaim", "cancelClaim", "submitClaim", "recordDecision", "finalizeClaim", "readClaims",
+  assert.deepEqual(Object.keys(COPPER_RPC).sort(), ["recordPreflight", "recordClaim", "cancelClaim", "submitClaim", "recordDecision", "finalizeClaim", "readClaims",
     "readClaim", "readTechnicianClaims", "createInvoice", "recordInvoiceNumber", "cancelInvoice", "readInvoices", "readInvoice"].sort());
   assert.deepEqual(Object.keys(DAFTRA_RPC).sort(), ["startPull", "ingestClients", "finishPull", "applyMatching", "readStatus", "readQueue", "decideLink", "createAccount"].sort());
   assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts", "knownFileKeys"].sort());

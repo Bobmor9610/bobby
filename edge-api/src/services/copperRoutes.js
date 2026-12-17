@@ -26,7 +26,9 @@ const reason = (value) => { const r = text(value, 500, { required: true }); if (
 const optionalReason = (value) => (value === undefined || value === null || value === "" ? "" : reason(value));
 // SQL: the pattern, then 0 < metres <= 500.
 const meters = (value) => (typeof value === "string" && METERS.test(value) && Number(value) > 0 && Number(value) <= 500 ? value : invalid(P));
-const queryId = (url, name) => { const value = url.searchParams.get(name); return value ? positiveId(value.replace(/^ORD-/i, ""), Q) : null; };
+const queryId = (url, name) => { const value = url.searchParams.get(name); return value ? positiveId(value, Q) : null; };
+// Order ids may carry the ORD- display prefix; other ids may not.
+const queryOrderId = (url) => { const value = url.searchParams.get("orderId"); return value ? positiveId(value.replace(/^ORD-/i, ""), Q) : null; };
 const queryBool = (url, name) => {
   const value = url.searchParams.get(name);
   if (value === null || value === "") return null;
@@ -39,7 +41,7 @@ export function copperClaimFilter(url) {
   const status = url.searchParams.get("status");
   if (status) { if (!STATUSES.includes(status)) invalid(Q); filter.status = status; }
   set("contractorTechnicianId", queryId(url, "contractorId"));
-  set("serviceOrderId", queryId(url, "orderId"));
+  set("serviceOrderId", queryOrderId(url));
   set("billable", queryBool(url, "billable"));
   set("billed", queryBool(url, "billed"));
   return filter;
@@ -56,13 +58,15 @@ export function createCopperRoutes({ runtime, createStorage }) {
 
   return {
     // POST /api/technician/orders/:orderId/copper-claims (multipart: file, meters, receiptAmount, note). Every field and the
-    // file are validated before the R2 write and the finance_files row; SQL then checks the order is Zamil and the technician's.
+    // file are validated, then SQL's read-only preflight checks the order (exists, Zamil, the technician's, contractor and account),
+    // all before the R2 write and the finance_files row, so a refused order stores nothing. recordClaim re-checks everything.
     techRecord: handle(async (request, params, env) => {
       const a = await access(request, env, { area, roles: TECH, write: true });
       const serviceOrderId = orderId(params);
       const parsed = await readFinanceFile(request);
       const field = (name) => parsed.form.get(name) ?? undefined;
       const input = { serviceOrderId, meters: meters(field("meters")), receiptAmount: moneyText(field("receiptAmount")), note: text(field("note"), 500) };
+      await a.copper.recordPreflight({ serviceOrderId, ...actor(a) });
       const { fileId } = await putFinanceFile({ parsed, request, a, purpose: "copper_receipt", createStorage, env });
       const args = { ...input, receiptFileId: fileId };
       const fingerprint = await commandFingerprint("inst_record_copper_claim", args);
@@ -70,7 +74,7 @@ export function createCopperRoutes({ runtime, createStorage }) {
         workerRequestId: workerRequestId(request) });
       return json(result, result?.replayed === false ? 201 : 200, request, env);
     }),
-    techList: read({ area, roles: TECH, call: (a, _p, url) => a.copper.readTechnicianClaims({ ...actor(a), serviceOrderId: queryId(url, "orderId") }) }),
+    techList: read({ area, roles: TECH, call: (a, _p, url) => a.copper.readTechnicianClaims({ ...actor(a), serviceOrderId: queryOrderId(url) }) }),
     techCancel: command({ area, roles: TECH, store: "copper", method: "cancelClaim", command: "inst_cancel_copper_claim", normalize: cancelClaim }),
 
     claims: r((a, _p, url) => a.copper.readClaims({ ...actor(a), filter: copperClaimFilter(url), afterId: cursorFrom(url), limit: limitFrom(url) })),

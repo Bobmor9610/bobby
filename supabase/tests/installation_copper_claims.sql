@@ -74,6 +74,10 @@ begin
   if has_function_privilege('authenticated', 'public.inst_record_copper_claim(bigint, text, text, bigint, text, uuid, text, bigint, text)', 'execute') then
     raise exception 'browser executes inst_record_copper_claim'; end if;
   if has_function_privilege('authenticated', 'public.inst_copper_order_parties(bigint)', 'execute') then raise exception 'browser executes inst_copper_order_parties'; end if;
+  if has_function_privilege('authenticated', 'public.inst_copper_record_preflight(bigint, bigint)', 'execute')
+     or has_function_privilege('anon', 'public.inst_copper_record_preflight(bigint, bigint)', 'execute')
+     or not has_function_privilege('service_role', 'public.inst_copper_record_preflight(bigint, bigint)', 'execute') then
+    raise exception 'inst_copper_record_preflight grants'; end if;
   if has_function_privilege('authenticated', 'public.inst_cancel_copper_claim(bigint, integer, text, bigint)', 'execute') then
     raise exception 'browser executes inst_cancel_copper_claim'; end if;
 end;
@@ -86,7 +90,22 @@ begin
   -- No 'zamil' entity source yet: no account to bill.
   perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''9'',64), %s)',
     pg_temp.id('z2'), pg_temp.id('rcpt2'), pg_temp.id('tech')), 'INST_COPPER_NO_ACCOUNT');
+  -- Ruling C11: the preflight raises the same code, writes nothing.
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z2'), pg_temp.id('tech')), 'INST_COPPER_NO_ACCOUNT');
   perform public.inst_save_entity_source('zamil', pg_temp.id('zacct'), pg_temp.id('acc'));
+  -- Preflight (C11): one pass and every reachable refusal, with no claim, event or file written.
+  v := public.inst_copper_record_preflight(pg_temp.id('z1'), pg_temp.id('tech'));
+  if not (v ->> 'ok')::boolean or (v ->> 'serviceOrderId')::bigint <> pg_temp.id('z1') or (v ->> 'contractorTechnicianId')::bigint <> pg_temp.id('contractor')
+     or (v ->> 'customerAccountId')::bigint <> pg_temp.id('zacct') then raise exception 'preflight pass: %', v; end if;
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', 0, pg_temp.id('tech')), 'INST_COPPER_NOT_FOUND');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', 9007199254740991, pg_temp.id('tech')), 'INST_COPPER_NOT_FOUND');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('n1'), pg_temp.id('tech')), 'INST_COPPER_NOT_ZAMIL');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z1'), pg_temp.id('tech2')), 'INST_COPPER_NOT_YOURS');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z3'), pg_temp.id('tech')), 'INST_COPPER_NOT_YOURS');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z1'), pg_temp.id('acc')), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z1'), pg_temp.id('adm')), 'AW_ACTOR_INVALID');
+  if (select count(*) from public.installation_copper_claims) <> 0 or (select count(*) from public.installation_copper_claim_events) <> 0 then
+    raise exception 'preflight wrote a claim'; end if;
 
   v := public.inst_record_copper_claim(pg_temp.id('z1'), '12.50', '300.00', pg_temp.id('rcpt'), 'pipe 1/4+1/2', k, repeat('a', 64), pg_temp.id('tech'));
   if v ->> 'status' <> 'recorded' or (v ->> 'version')::int <> 1 then raise exception 'record failed: %', v; end if;

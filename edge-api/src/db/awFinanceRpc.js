@@ -119,6 +119,8 @@ export const INSTALLATION_RPC = Object.freeze({
 // Zamil copper claims, copper A (supabase/migrations/20261218100000_installation_copper_claims.sql). The two cancels
 // take no idempotency key in SQL, so none is sent.
 export const COPPER_RPC = Object.freeze({
+  // Read-only: the actor, order and party checks of recordClaim, run before the receipt is stored (ruling C11).
+  recordPreflight: spec("inst_copper_record_preflight", ["serviceOrderId", "actorUserId"]),
   recordClaim: spec("inst_record_copper_claim", ["serviceOrderId", "meters", "receiptAmount", "receiptFileId", "note", ...K]),
   cancelClaim: spec("inst_cancel_copper_claim", ["claimId", "expectedVersion", "reason", "actorUserId"]),
   submitClaim: spec("inst_submit_copper_claim", ["claimId", "expectedVersion", "zamilRequestNumber", ...K]),
