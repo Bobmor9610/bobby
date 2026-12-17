@@ -1,0 +1,58 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import repository from '../../repositories/installationAccountingRepository';
+import SettlementActions from './SettlementActions';
+import { WORK_WORDS, fromHalalas, money, num, toHalalas, useSectionCtx, word } from './shared';
+
+const STATUS_WORDS = { draft: ['مسودة', 'Draft'], reserved: ['محجوزة', 'Reserved'], paid: ['مدفوعة', 'Paid'], canceled: ['ملغاة', 'Canceled'], offset_settled: ['مسوّاة بالمقاصة', 'Settled by offset'] };
+const SOURCE_WORDS = { deduction: ['خصم', 'Deduction'], aw_receivable: ['مستحق عهدة', 'AW receivable'] };
+
+// One settlement file: header, lines grouped by work type with the deductions applied to each, the footer (pay - deductions = net, summed
+// from the active lines in halalas), and the reserve / confirm / cancel actions.
+export default function SettlementFile({ lang = 'ar', readOnly = false, lookups, settlementId, onBack }) {
+  const ar = lang === 'ar';
+  const [file, setFile] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => repository.settlement(settlementId).then((r) => { setFile(r); setFailed(false); }, () => setFailed(true)), [settlementId]);
+  useEffect(() => { load(); }, [load]);
+  const { ctx, message } = useSectionCtx(lang, load);
+  if (failed && !file) return <article className="panel"><button type="button" onClick={onBack}>{ar ? 'رجوع' : 'Back'}</button><p role="alert" className="aw2-error">{ar ? 'تعذّر تحميل التسوية.' : 'The settlement could not be loaded.'}</p></article>;
+  if (!file) return <p role="status">{ar ? 'جارٍ التحميل...' : 'Loading...'}</p>;
+  const lines = (file.lines || []).filter((l) => l.active !== false);
+  const sharesOf = (l) => (file.deductions || []).filter((s) => s.active !== false && (l.lineId !== undefined ? s.lineId === l.lineId : s.accrualId === l.accrualId));
+  const groups = [...new Set(lines.map((l) => l.workType))];
+  const sum = (key) => lines.reduce((total, l) => total + toHalalas(l[key]), 0);
+  const pay = sum('payAmount'); const ded = sum('deductionAmount'); const net = sum('netAmount');
+  return (
+    <article className="panel" data-testid="settlement-file">
+      <button type="button" onClick={onBack}>{ar ? 'رجوع' : 'Back'}</button>
+      <header>
+        <h2>{lookups.contractorName(file.contractorTechnicianId)} · {file.number} · {word(STATUS_WORDS, file.status, lang)}</h2>
+        <p>{`${file.periodStart} → ${file.periodEnd}`} · {ar ? 'عدد البنود' : 'Lines'}: {num(lines.length, lang)}</p>
+        {file.cancelReason ? <p>{ar ? 'سبب الإلغاء' : 'Cancel reason'}: {file.cancelReason}</p> : null}
+      </header>
+      {message ? <p role="alert" className="aw2-error">{message}</p> : null}
+      {groups.map((workType) => (
+        <section key={workType} data-testid={`worktype-${workType}`}>
+          <h3>{word(WORK_WORDS, workType, lang)}</h3>
+          <table>
+            <thead><tr>{(ar ? ['الطلب', 'التاريخ', 'الدفع', 'التحصيل', 'الخصومات', 'الصافي'] : ['Order', 'Date', 'Pay', 'Collection', 'Deductions', 'Net']).map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{lines.filter((l) => l.workType === workType).map((l) => (
+              <tr key={l.lineId ?? l.accrualId} data-testid={`line-${l.accrualId}`}>
+                <td>{l.orderReference || `#${l.serviceOrderId}`}</td>
+                <td>{l.executionDate}</td>
+                <td>{money(l.payAmount, lang)}</td>
+                <td>{l.released ? (ar ? 'أُفرج قبل التحصيل' : 'Released before collection') : (ar ? 'محصّل' : 'Collected')}</td>
+                <td>{sharesOf(l).map((s, i) => <div key={i}>{`${word(SOURCE_WORDS, s.sourceKind, lang)} #${num(s.sourceId, lang)} · ${money(s.amount, lang)}`}</div>)}</td>
+                <td data-testid="line-net">{money(l.netAmount, lang)}</td>
+              </tr>))}</tbody>
+          </table>
+        </section>))}
+      <footer data-testid="footer">
+        {ar ? 'إجمالي الدفع' : 'Pay total'}: <span data-testid="footer-pay">{money(fromHalalas(pay), lang)}</span>
+        {' − '}{ar ? 'الخصومات' : 'Deductions'}: <span data-testid="footer-deductions">{money(fromHalalas(ded), lang)}</span>
+        {' = '}{ar ? 'الصافي' : 'Net'}: <strong data-testid="footer-net">{money(fromHalalas(net), lang)}</strong>
+      </footer>
+      {!readOnly ? <SettlementActions lang={lang} ctx={ctx} file={file} onDone={load} /> : null}
+    </article>
+  );
+}

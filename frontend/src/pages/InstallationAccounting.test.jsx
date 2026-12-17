@@ -16,7 +16,7 @@ let mockRole = 'accountant';
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
 jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn(), exceptions: jest.fn(), exceptionGroups: jest.fn(), priceRules: jest.fn(),
-  claims: jest.fn(), bankImports: jest.fn(), bankReceipts: jest.fn() } }));
+  claims: jest.fn(), settlements: jest.fn(), bankImports: jest.fn(), bankReceipts: jest.fn() } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ON = { loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, installationHttp: true, isSystemOwner: false };
@@ -46,6 +46,7 @@ beforeEach(() => {
   repository.exceptions.mockResolvedValue({ today: '2026-12-16', categories: [{ kind: 'blocked_accruals', count: 1, oldestDate: null, ageDays: null }] });
   repository.priceRules.mockResolvedValue({ items: [], nextCursor: null });
   repository.claims.mockResolvedValue([]);
+  repository.settlements.mockResolvedValue({ settlements: [], contractors: [], suggestedDeductions: 0 });
   repository.bankImports.mockResolvedValue([]);
   repository.bankReceipts.mockResolvedValue([]);
   container = document.createElement('div');

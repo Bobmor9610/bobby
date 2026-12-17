@@ -145,6 +145,7 @@ const MESSAGES = Object.freeze({
   FIN_SOURCE_NOT_FOUND: ['مصدر السداد غير موجود.', 'The payment source was not found.'],
   FIN_VALUE_DATE_INVALID: ['تاريخ القيمة غير صالح أو في المستقبل.', 'The value date is invalid or in the future.'],
   ADDITIONAL_WORKS_LEGACY_READ_ONLY: ['المسار القديم للقراءة فقط. استخدم المسار الجديد.', 'The old flow is read-only.'],
+  INST_FOUR_EYES: ['يجب أن يؤكد التحويل محاسب آخر أو مالك النظام', 'Another accountant or the system owner must confirm the transfer'],
   DAFTRA_DISABLED: ['ربط عملاء دفترة غير مفعّل.', 'Daftra client matching is off.'],
   DAFTRA_NOT_CONFIGURED: ['اتصال دفترة غير مضبوط بعد. تواصل مع مالك النظام.', 'The Daftra connection is not set up yet. Contact the system owner.'],
   DAFTRA_PULL_RUNNING: ['يجري جلب من دفترة الآن. انتظر حتى ينتهي.', 'A Daftra pull is already running. Wait for it to finish.'],
