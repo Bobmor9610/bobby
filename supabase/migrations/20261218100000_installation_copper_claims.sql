@@ -911,6 +911,43 @@ begin
 end;
 $$;
 
+-- Copper A (ruling C9): a technician attaches the copper receipt they record a claim with. Same body, parameters and settings as
+-- 20261209093500_fin_party_commands.sql; only the role list changes: refund_proof and copper_receipt allow technician and accountant,
+-- every other purpose stays accountant-only.
+create or replace function public.fin_attach_file(
+  p_purpose text, p_object_key text, p_file_name text, p_content_type text, p_size_bytes integer, p_sha256 text,
+  p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare role_name text; f public.finance_files%rowtype;
+begin
+  role_name := public.aw_require_actor(p_actor_user_id,
+    case when p_purpose in ('refund_proof', 'copper_receipt') then array['technician', 'accountant'] else array['accountant'] end);
+  if p_object_key is null or p_sha256 is null or p_content_type is null or p_file_name is null or btrim(p_file_name) = ''
+     or split_part(p_object_key, '/', 2) is distinct from p_purpose
+     or substring(p_object_key from '/([0-9a-f]{64})\.[a-z]+$') is distinct from p_sha256
+     or (case substring(p_object_key from '\.([a-z]+)$')
+           when 'pdf' then 'application/pdf' when 'jpg' then 'image/jpeg' when 'jpeg' then 'image/jpeg'
+           when 'png' then 'image/png' when 'webp' then 'image/webp' end) is distinct from p_content_type then
+    raise exception 'FIN_FILE_INVALID' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('fin_attach_file:' || p_object_key, 0));
+  select * into f from public.finance_files where object_key = p_object_key;
+  if found then
+    if f.purpose <> p_purpose or f.sha256 is distinct from p_sha256 or f.uploaded_by_user_id <> p_actor_user_id then
+      raise exception 'FIN_FILE_EXISTS' using errcode = 'PT409'; end if;
+    return jsonb_build_object('id', f.id, 'replayed', true);
+  end if;
+  begin
+    insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+      values (p_purpose, p_object_key, left(p_file_name, 200), p_content_type, p_size_bytes, p_sha256, p_actor_user_id) returning * into f;
+  exception when check_violation or not_null_violation then raise exception 'FIN_FILE_INVALID' using errcode = 'P0001';
+  end;
+  perform public.fin_append_event('file', f.id, null, 'file_attached', p_actor_user_id, role_name,
+    jsonb_build_object('purpose', f.purpose, 'sha256', f.sha256, 'sizeBytes', f.size_bytes), p_worker_request_id);
+  return jsonb_build_object('id', f.id, 'replayed', false);
+end;
+$$;
+
 -- Keep this block last: later copper tasks append their function signatures to the array.
 do $$
 declare fn text;
@@ -931,7 +968,8 @@ begin
     'inst_read_technician_copper_claims(bigint, bigint)',
     'inst_copper_invoice_row(public.installation_copper_invoices)',
     'inst_read_copper_invoices(bigint, bigint, integer)',
-    'inst_read_copper_invoice(bigint, bigint)'] loop
+    'inst_read_copper_invoice(bigint, bigint)',
+    'fin_attach_file(text, text, text, text, integer, text, bigint, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', fn);
     execute format('grant execute on function public.%s to service_role', fn);
   end loop;

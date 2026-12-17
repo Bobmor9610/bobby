@@ -133,6 +133,22 @@ begin
   v := public.inst_cancel_copper_claim(pg_temp.id('c2'), 1, 'accountant cancels', pg_temp.id('acc'));
   if v ->> 'status' <> 'cancelled' then raise exception 'accountant cancel failed: %', v; end if;
 
+  -- Ruling C9: the technician attaches the receipt through fin_attach_file (the Worker's key: finance/<purpose>/<user>/<key>/<sha>.<ext>),
+  -- then records the claim with the returned file id. Other accountant-only purposes stay refused for a technician.
+  v := public.fin_attach_file('copper_receipt', format('finance/copper_receipt/%s/%s/%s.png', pg_temp.id('tech'), gen_random_uuid(), repeat('3', 64)),
+    'receipt.png', 'image/png', 2048, repeat('3', 64), pg_temp.id('tech'), 'req-c9');
+  if (v ->> 'replayed')::boolean or (select purpose from public.finance_files where id = (v ->> 'id')::bigint) <> 'copper_receipt'
+     or (select uploaded_by_user_id from public.finance_files where id = (v ->> 'id')::bigint) <> pg_temp.id('tech') then
+    raise exception 'technician copper receipt attach failed: %', v; end if;
+  perform pg_temp.expect(format('select public.fin_attach_file(''bank_proof'', %L, ''p.png'', ''image/png'', 2048, repeat(''2'', 64), %s)',
+    format('finance/bank_proof/%s/%s/%s.png', pg_temp.id('tech'), gen_random_uuid(), repeat('2', 64)), pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.fin_attach_file(''company_approval'', %L, ''p.pdf'', ''application/pdf'', 2048, repeat(''2'', 64), %s)',
+    format('finance/company_approval/%s/%s/%s.pdf', pg_temp.id('tech'), gen_random_uuid(), repeat('2', 64)), pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+  v := public.inst_record_copper_claim(pg_temp.id('z1'), '2.00', '60.00', (v ->> 'id')::bigint, 'attached via fin_attach_file',
+    gen_random_uuid(), repeat('3', 64), pg_temp.id('tech'));
+  if v ->> 'status' <> 'recorded' then raise exception 'record with attached receipt failed: %', v; end if;
+  v := public.inst_cancel_copper_claim((v ->> 'claimId')::bigint, 1, 'C9 check cleanup', pg_temp.id('tech'));
+
   -- cancel: wrong version refused, then by the technician while recorded, then again refused
   perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, 5, ''recorded by mistake'', %s)', cid, pg_temp.id('tech')), 'INST_VERSION_CONFLICT');
   v := public.inst_cancel_copper_claim(cid, 1, 'recorded by mistake', pg_temp.id('tech'));
