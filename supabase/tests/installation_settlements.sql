@@ -141,6 +141,14 @@ begin
 end;
 $$;
 
+-- Fixture only: o2's pay shows as a manual price, so the settlement read must return both price sources.
+set local role postgres;
+set local session_replication_role = replica;
+update public.installation_accruals set pricing_source = 'manual', manual_reason = 'agreed by phone'
+  where side = 'pay' and service_order_id = (select id from fx where name = 'o2');
+set local session_replication_role = origin;
+set local role service_role;
+
 -- Case 1: o1 (600, Zamil) and o2 (400, Acme) collected; deduction 150 linked to o1 -> lines 450 and 400, one transfer of 850.
 do $$
 declare acc bigint := pg_temp.id('acc'); m1 bigint := pg_temp.id('m1'); v jsonb; sid bigint; r jsonb; t bigint; bad bigint;
@@ -168,6 +176,11 @@ begin
   if (select e->>'netAmount' from jsonb_array_elements(r->'lines') e where (e->>'serviceOrderId')::bigint = pg_temp.id('o1')) <> '450.00' then
     raise exception 'deduction must go to the linked order first: %', r->'lines'; end if;
 
+  if (select e->>'pricingSource' || '/' || (e->>'manualReason') from jsonb_array_elements(r->'lines') e where (e->>'serviceOrderId')::bigint = pg_temp.id('o1')) <> 'rule/'
+     or (select e->>'pricingSource' || '/' || (e->>'manualReason') from jsonb_array_elements(r->'lines') e where (e->>'serviceOrderId')::bigint = pg_temp.id('o2')) <> 'manual/agreed by phone' then
+    raise exception 'draft price sources: %', r->'lines'; end if;
+  if (select s2->>'reason' from jsonb_array_elements(r->'deductions') s2 where s2->>'sourceKind' = 'deduction') <> 'duplicate installation payment' then
+    raise exception 'draft share reason: %', r->'deductions'; end if;
   perform pg_temp.expect(format('select pg_temp.reserve(%s, 2, %L)', sid, '800.00'), 'INST_SETTLEMENT_CHANGED');
   perform pg_temp.expect(format('select public.inst_reserve_settlement(%s, 99, 2, %L, gen_random_uuid(), %L, %s)', sid, '850.00', repeat('d', 64), acc),
     'INST_VERSION_CONFLICT');
@@ -185,6 +198,9 @@ begin
   r := public.inst_read_settlement(sid, acc);
   if not exists (select 1 from jsonb_array_elements(r->'transferCandidates') e where (e->>'bankTransactionId')::bigint = t and (e->>'numberHit')::boolean) then
     raise exception 'transfer candidate %', r->'transferCandidates'; end if;
+  if (select e->>'pricingSource' || '/' || (e->>'manualReason') from jsonb_array_elements(r->'lines') e where (e->>'serviceOrderId')::bigint = pg_temp.id('o2')) <> 'manual/agreed by phone'
+     or (select s2->>'reason' from jsonb_array_elements(r->'deductions') s2 where s2->>'sourceKind' = 'deduction') <> 'duplicate installation payment' then
+    raise exception 'reserved price source or share reason: %', r; end if;
   perform pg_temp.expect(format('select pg_temp.confirm(%s, %s, %L)', sid, t, 'acc'), 'FIN_SECOND_CONFIRMATION_REQUIRED');
   v := pg_temp.confirm(sid, t, 'acc2');
   if v->>'status' <> 'paid' then raise exception 'confirm %', v; end if;

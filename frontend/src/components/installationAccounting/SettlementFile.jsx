@@ -4,6 +4,8 @@ import SettlementActions from './SettlementActions';
 import { WORK_WORDS, fromHalalas, money, num, toHalalas, useSectionCtx, word } from './shared';
 
 const STATUS_WORDS = { draft: ['مسودة', 'Draft'], reserved: ['محجوزة', 'Reserved'], paid: ['مدفوعة', 'Paid'], canceled: ['ملغاة', 'Canceled'], offset_settled: ['مسوّاة بالمقاصة', 'Settled by offset'] };
+const PRICE_WORDS = { rule: ['قاعدة', 'Rule'], manual: ['يدوي', 'Manual'] };
+const RECEIVABLE_REASONS = { line_cancel: ['إلغاء بند', 'Line canceled'], full_cancel: ['إلغاء كامل', 'Full cancellation'], quantity_correction: ['تصحيح كمية', 'Quantity correction'] };
 const SOURCE_WORDS = { deduction: ['خصم', 'Deduction'], aw_receivable: ['مستحق عهدة', 'AW receivable'] };
 
 // One settlement file: header, lines grouped by work type with the deductions applied to each, the footer (pay - deductions = net, summed
@@ -35,14 +37,15 @@ export default function SettlementFile({ lang = 'ar', readOnly = false, lookups,
         <section key={workType} data-testid={`worktype-${workType}`}>
           <h3>{word(WORK_WORDS, workType, lang)}</h3>
           <table>
-            <thead><tr>{(ar ? ['الطلب', 'التاريخ', 'الدفع', 'التحصيل', 'الخصومات', 'الصافي'] : ['Order', 'Date', 'Pay', 'Collection', 'Deductions', 'Net']).map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{(ar ? ['الطلب', 'التاريخ', 'الدفع', 'مصدر السعر', 'التحصيل', 'الخصومات', 'الصافي'] : ['Order', 'Date', 'Pay', 'Price source', 'Collection', 'Deductions', 'Net']).map((h) => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>{lines.filter((l) => l.workType === workType).map((l) => (
               <tr key={l.lineId ?? l.accrualId} data-testid={`line-${l.accrualId}`}>
                 <td>{l.orderReference || `#${l.serviceOrderId}`}</td>
                 <td>{l.executionDate}</td>
                 <td>{money(l.payAmount, lang)}</td>
+                <td data-testid="price-source">{l.pricingSource ? `${word(PRICE_WORDS, l.pricingSource, lang)}${l.pricingSource === 'manual' && l.manualReason ? ` · ${l.manualReason}` : ''}` : '—'}</td>
                 <td>{l.released ? (ar ? 'أُفرج قبل التحصيل' : 'Released before collection') : (ar ? 'محصّل' : 'Collected')}</td>
-                <td>{sharesOf(l).map((s, i) => <div key={i}>{`${word(SOURCE_WORDS, s.sourceKind, lang)} #${num(s.sourceId, lang)} · ${money(s.amount, lang)}`}</div>)}</td>
+                <td>{sharesOf(l).map((s, i) => <div key={i}>{`${word(SOURCE_WORDS, s.sourceKind, lang)} #${num(s.sourceId, lang)} · ${money(s.amount, lang)}${s.reason ? ` · ${s.sourceKind === 'aw_receivable' ? word(RECEIVABLE_REASONS, s.reason, lang) : s.reason}` : ''}`}</div>)}</td>
                 <td data-testid="line-net">{money(l.netAmount, lang)}</td>
               </tr>))}</tbody>
           </table>

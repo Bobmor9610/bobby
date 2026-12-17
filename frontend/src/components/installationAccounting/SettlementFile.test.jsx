@@ -15,10 +15,10 @@ const line = (o) => ({ accrualId: 1, serviceOrderId: 5, orderReference: 'SO-1', 
 const DRAFT = {
   settlementId: 21, contractorTechnicianId: 7, status: 'draft', number: 'ST-21', periodStart: '2026-12-01', periodEnd: '2026-12-07', periodOpen: false,
   lineCount: 3, payTotal: '700.10', deductionTotal: '50.30', netTotal: '649.80', version: 2, bankTransactionId: null, cancelReason: null,
-  lines: [line({ accrualId: 1, orderReference: 'SO-1', payAmount: '300.10', deductionAmount: '50.30', netAmount: '249.80' }),
-    line({ accrualId: 2, orderReference: 'SO-2', payAmount: '100.00', netAmount: '100.00', released: true }),
+  lines: [line({ accrualId: 1, orderReference: 'SO-1', payAmount: '300.10', deductionAmount: '50.30', netAmount: '249.80', pricingSource: 'rule', manualReason: '' }),
+    line({ accrualId: 2, orderReference: 'SO-2', payAmount: '100.00', netAmount: '100.00', released: true, pricingSource: 'manual', manualReason: 'اتفاق هاتفي' }),
     line({ accrualId: 3, orderReference: 'SO-3', workType: 'Delivery', payAmount: '300.00', netAmount: '300.00' })],
-  deductions: [{ accrualId: 1, sourceKind: 'deduction', sourceId: 9, amount: '30.30' }, { accrualId: 1, sourceKind: 'aw_receivable', sourceId: 4, amount: '20.00' }],
+  deductions: [{ accrualId: 1, sourceKind: 'deduction', sourceId: 9, amount: '30.30', reason: 'دفعة مكررة' }, { accrualId: 1, sourceKind: 'aw_receivable', sourceId: 4, amount: '20.00', reason: 'line_cancel' }],
   transferCandidates: [] };
 const RESERVED = { ...DRAFT, status: 'reserved', version: 5,
   transferCandidates: [{ bankTransactionId: 31, valueDate: '2026-12-08', bankReference: 'REF-A', purpose: 'unknown', numberHit: false },
@@ -49,6 +49,15 @@ test('lines are grouped by work type with reference, pay, collection status, app
   expect(l1.textContent).toContain('مستحق عهدة #٤');
   expect(l1.querySelector('[data-testid="line-net"]').textContent).toBe('٢٤٩٫٨٠');
   expect(q('[data-testid="line-2"]').textContent).toContain('أُفرج قبل التحصيل');
+});
+
+test('each line shows its price source (rule or manual with the reason) and each deduction its reason', async () => {
+  await show();
+  expect(q('[data-testid="line-1"] [data-testid="price-source"]').textContent).toBe('قاعدة');
+  expect(q('[data-testid="line-2"] [data-testid="price-source"]').textContent).toBe('يدوي · اتفاق هاتفي');
+  const l1 = q('[data-testid="line-1"]').textContent;
+  expect(l1).toContain('دفعة مكررة');
+  expect(l1).toContain('إلغاء بند');
 });
 
 test('the footer is pay total minus deductions and equals the sum of the line nets in halalas', async () => {
