@@ -20,7 +20,7 @@ grant execute on function pg_temp.expect(text, text), pg_temp.id(text) to servic
 
 set local session_replication_role = replica;
 do $$
-declare acc bigint; adm bigint; tu bigint; tu2 bigint; m1 bigint; t1 bigint; t2 bigint; zacct bigint; z1 bigint; n1 bigint; rc bigint; z2 bigint; z3 bigint; rc2 bigint; rbad bigint; roth bigint; rc3 bigint;
+declare acc bigint; adm bigint; tu bigint; tu2 bigint; m1 bigint; t1 bigint; t2 bigint; zacct bigint; z1 bigint; n1 bigint; rc bigint; z2 bigint; z3 bigint; rc2 bigint; rbad bigint; roth bigint; rc3 bigint; z4 bigint; z5 bigint;
 begin
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'cu.acc@local.test', 'x', 'accountant', 'active') returning id into acc;
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] adm', 'cu.adm@local.test', 'x', 'admin', 'active') returning id into adm;
@@ -57,6 +57,14 @@ begin
     values ('copper_receipt', 'finance/copper_receipt/4/' || gen_random_uuid() || '/' || repeat('d', 64) || '.jpg', 'r4.jpg', 'image/jpeg', 1000, repeat('d', 64), tu2) returning id into roth;
   insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
     values ('copper_receipt', 'finance/copper_receipt/5/' || gen_random_uuid() || '/' || repeat('e', 64) || '.jpg', 'r5.jpg', 'image/jpeg', 1000, repeat('e', 64), tu) returning id into rc3;
+  -- F13: cancelled Zamil orders of the technician ('canceled' is the order status; 'cancelled' the legacy spelling)
+  insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+    provider_id, order_source_code, zamil_closure_status, external_order_id)
+    values ('[CHECK] z4', '0500000000', 'addr', 'Riyadh', 'riyadh', 'canceled', t1, 'split', 2, 'Installation', 'zamil', 'zamil', 'none', 'SO-CU-5') returning id into z4;
+  insert into public.service_orders (customer_name, phone, address, city, city_code, status, technician_id, ac_type, ac_count, work_type,
+    provider_id, order_source_code, zamil_closure_status, external_order_id)
+    values ('[CHECK] z5', '0500000000', 'addr', 'Riyadh', 'riyadh', 'cancelled', t1, 'split', 2, 'Installation', 'zamil', 'zamil', 'none', 'SO-CU-6') returning id into z5;
+  insert into fx values ('z4', z4), ('z5', z5);
   insert into fx values ('z2', z2), ('z3', z3), ('rcpt2', rc2), ('rbad', rbad), ('roth', roth), ('rcpt3', rc3);
   insert into fx values ('acc', acc), ('adm', adm), ('tech', tu), ('tech2', tu2), ('contractor', m1), ('zacct', zacct), ('z1', z1), ('n1', n1), ('rcpt', rc);
 end;
@@ -103,6 +111,12 @@ begin
   perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z1'), pg_temp.id('tech2')), 'INST_COPPER_NOT_YOURS');
   perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z3'), pg_temp.id('tech')), 'INST_COPPER_NOT_YOURS');
   perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z1'), pg_temp.id('acc')), 'AW_ACTOR_INVALID');
+  -- F13: a cancelled order (either spelling) is refused; another technician still gets NOT_YOURS first
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z4'), pg_temp.id('tech')), 'INST_COPPER_ORDER_CLOSED');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z5'), pg_temp.id('tech')), 'INST_COPPER_ORDER_CLOSED');
+  perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z4'), pg_temp.id('tech2')), 'INST_COPPER_NOT_YOURS');
+  perform pg_temp.expect(format('select public.inst_record_copper_claim(%s, ''1.00'', ''10.00'', %s, '''', gen_random_uuid(), repeat(''1'',64), %s)',
+    pg_temp.id('z4'), pg_temp.id('rcpt3'), pg_temp.id('tech')), 'INST_COPPER_ORDER_CLOSED');
   perform pg_temp.expect(format('select public.inst_copper_record_preflight(%s, %s)', pg_temp.id('z1'), pg_temp.id('adm')), 'AW_ACTOR_INVALID');
   if (select count(*) from public.installation_copper_claims) <> 0 or (select count(*) from public.installation_copper_claim_events) <> 0 then
     raise exception 'preflight wrote a claim'; end if;
@@ -492,6 +506,22 @@ do $$
 declare acc bigint := pg_temp.id('acc'); m3 bigint := pg_temp.id('contractor3'); sid bigint; r jsonb; v jsonb;
 begin
   if exists (select 1 from public.installation_settlements where contractor_technician_id = m3) then raise exception 'm3 settlement before prepare'; end if;
+  -- Final review F9: a copper-only contractor is in the overview and its pay read before any draft exists (admin reads too).
+  select x into r from jsonb_array_elements(public.inst_read_settlement_overview(pg_temp.id('adm'))->'contractors') x
+    where (x->>'contractorTechnicianId')::bigint = m3;
+  if r is null or (r->>'readyCount')::int <> 0 or (r->>'awaitingCount')::int <> 0 or (r->>'copperReadyCount')::int <> 1
+     or r->>'copperReadyTotal' <> '120.00' then raise exception 'overview copper-only contractor: %', r; end if;
+  r := public.inst_read_contractor_pay(m3, pg_temp.id('adm'), null, 10);
+  if jsonb_array_length(r->'pay') <> 0 or jsonb_array_length(r->'copper') <> 1 or r->'copper'->0->>'amount' <> '120.00'
+     or r->'copper'->0->>'status' <> 'ready' or r->'copper'->0->'settlementId' <> 'null'::jsonb or r->'copper'->0->>'zamilRequestNumber' <> 'ZM-3001'
+     or r->'copper'->0->>'orderReference' <> 'SO-CU-1' then raise exception 'contractor pay copper ready: %', r; end if;
+  -- contractor 1 (pay and copper): sd1 was cancelled, so its five reimbursements (1400) are ready again
+  -- contractor 2: its only reimbursement is in a paid settlement, so it is no longer open
+  if jsonb_array_length(public.inst_read_contractor_pay(pg_temp.id('contractor2'), acc, null, 10)->'copper') <> 0 then
+    raise exception 'paid copper still listed'; end if;
+  select x into r from jsonb_array_elements(public.inst_read_settlement_overview(acc)->'contractors') x
+    where (x->>'contractorTechnicianId')::bigint = pg_temp.id('contractor');
+  if r is null or (r->>'copperReadyCount')::int <> 5 or r->>'copperReadyTotal' <> '1400.00' then raise exception 'overview contractor 1: %', r; end if;
   perform public.inst_prepare_settlement_drafts();
   if (select count(*) from public.installation_settlements where contractor_technician_id = m3 and status = 'draft') <> 1 then
     raise exception 'copper-only contractor got no draft'; end if;
@@ -502,6 +532,14 @@ begin
   if (r->>'lineCount')::int <> 0 or r->>'additionTotal' is distinct from '120.00' or r->>'netTotal' <> '120.00' then raise exception 'copper-only draft read: %', r; end if;
   v := public.inst_reserve_settlement(sid, pg_temp.sver(sid), 0, '120.00', gen_random_uuid(), repeat('d', 64), acc);
   if v->>'status' <> 'reserved' or v->>'netTotal' <> '120.00' or v->>'additionTotal' is distinct from '120.00' then raise exception 'copper-only reserve: %', v; end if;
+  -- F9: reserved, the reimbursement stays in the pay read (awaiting the transfer) and leaves the overview's ready copper
+  r := public.inst_read_contractor_pay(m3, acc, null, 10);
+  if jsonb_array_length(r->'copper') <> 1 or r->'copper'->0->>'status' <> 'reserved' or (r->'copper'->0->>'settlementId')::bigint <> sid then
+    raise exception 'contractor pay copper reserved: %', r; end if;
+  if exists (select 1 from jsonb_array_elements(public.inst_read_settlement_overview(acc)->'contractors') x
+             where (x->>'contractorTechnicianId')::bigint = m3) then raise exception 'reserved copper still ready in the overview'; end if;
+  perform pg_temp.expect(format('select public.inst_read_contractor_pay(%s, %s, null, 10)', m3, pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.inst_read_settlement_overview(%s)', pg_temp.id('tech')), 'AW_ACTOR_INVALID');
 end;
 $$;
 
@@ -775,21 +813,59 @@ begin
 end;
 $$;
 
--- A billed claim cannot go back to Zamil: resubmitting would clear the approved amount the invoice carries.
+-- Ruling C13 (final review F1): a zamil_partial claim stays open for appeal, so it is not billable; it is billed once Zamil
+-- approves it on appeal (or once it is finalized). Ruling C6 still holds: a billed claim cannot go back to Zamil.
 do $$
-declare acc bigint := pg_temp.id('acc'); a text := repeat('a', 64); v jsonb;
+declare acc bigint := pg_temp.id('acc'); a text := repeat('a', 64); v jsonb; ids bigint[];
 begin
   perform pg_temp.claim('pb');
   perform public.inst_submit_copper_claim(pg_temp.id('pb'), pg_temp.v('pb'), 'ZM-1010', gen_random_uuid(), a, acc);
   perform public.inst_record_copper_decision(pg_temp.id('pb'), pg_temp.v('pb'), 'partial', '150.00', '', gen_random_uuid(), a, acc);
-  v := public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('pb')), '150.00', gen_random_uuid(), a, acc);
-  insert into fx values ('inv4', (v->>'invoiceId')::bigint);
-  perform pg_temp.expect(format('select public.inst_submit_copper_claim(%s, %s, ''ZM-1010-B'', gen_random_uuid(), repeat(''a'',64), %s)',
-    pg_temp.id('pb'), pg_temp.v('pb'), acc), 'INST_COPPER_BILLED');
-  -- after the draft is cancelled the claim can be resubmitted
-  perform public.inst_cancel_copper_invoice(pg_temp.id('inv4'), pg_temp.iver(pg_temp.id('inv4')), 'Zamil reviews again', acc);
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''150.00'', gen_random_uuid(), repeat(''a'',64), %s)',
+    jsonb_build_array(pg_temp.id('pb')), acc), 'INST_PAYLOAD_INVALID');
+  if exists (select 1 from public.installation_copper_invoice_lines where claim_id = pg_temp.id('pb')) then raise exception 'partial claim billed'; end if;
+  select array_agg((x->>'claimId')::bigint) into ids from jsonb_array_elements(public.inst_read_copper_claims(acc, '{"billable": true}', null, 100)->'items') x;
+  if pg_temp.id('pb') = any(ids) then raise exception 'a partial claim is listed as billable'; end if;
+  select array_agg((x->>'claimId')::bigint) into ids
+    from jsonb_array_elements(public.inst_read_copper_claims(acc, '{"billable": false, "status": "zamil_partial"}', null, 100)->'items') x;
+  if not (pg_temp.id('pb') = any(ids)) then raise exception 'a partial claim is not listed as not billable'; end if;
+  -- the appeal: the partial claim goes back to Zamil, which approves the whole receipt; now it is billable
   v := public.inst_submit_copper_claim(pg_temp.id('pb'), pg_temp.v('pb'), 'ZM-1010-B', gen_random_uuid(), a, acc);
-  if v->>'status' <> 'submitted' then raise exception 'resubmit after cancel: %', v; end if;
+  if v->>'status' <> 'submitted' then raise exception 'appeal resubmit: %', v; end if;
+  perform public.inst_record_copper_decision(pg_temp.id('pb'), pg_temp.v('pb'), 'approved', '300.00', 'appeal accepted', gen_random_uuid(), a, acc);
+  v := public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('pb')), '300.00', gen_random_uuid(), a, acc);
+  if v->>'netTotal' <> '300.00' or v->>'status' <> 'draft' then raise exception 'bill after appeal: %', v; end if;
+  insert into fx values ('inv4', (v->>'invoiceId')::bigint);
+  -- C6: a billed (zamil_approved) claim is refused by submit
+  perform pg_temp.expect(format('select public.inst_submit_copper_claim(%s, %s, ''ZM-1010-C'', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('pb'), pg_temp.v('pb'), acc), 'INST_COPPER_STATE');
+end;
+$$;
+-- The submit backstop: if a billed claim were ever in a submittable status, submit still refuses it with INST_COPPER_BILLED.
+-- Forced here as postgres (claims have no row guard; F4 is parked), then restored. The line guard refuses a partial claim.
+reset role;
+update public.installation_copper_claims set status = 'zamil_partial' where id = pg_temp.id('pb');
+set local role service_role;
+select pg_temp.expect(format('select public.inst_submit_copper_claim(%s, %s, ''ZM-1010-C'', gen_random_uuid(), repeat(''a'',64), %s)',
+  pg_temp.id('pb'), pg_temp.v('pb'), pg_temp.id('acc')), 'INST_COPPER_BILLED');
+reset role;
+update public.installation_copper_claims set status = 'zamil_approved' where id = pg_temp.id('pb');
+set local role service_role;
+do $$
+declare acc bigint := pg_temp.id('acc'); a text := repeat('a', 64); i4 bigint := pg_temp.id('inv4');
+begin
+  perform pg_temp.claim('pc');
+  perform public.inst_submit_copper_claim(pg_temp.id('pc'), pg_temp.v('pc'), 'ZM-1011', gen_random_uuid(), a, acc);
+  perform public.inst_record_copper_decision(pg_temp.id('pc'), pg_temp.v('pc'), 'partial', '120.00', '', gen_random_uuid(), a, acc);
+  perform pg_temp.expect(format('insert into public.installation_copper_invoice_lines (invoice_id, claim_id, net_amount, vat_amount, gross_amount)
+    values (%s, %s, 120, 18, 138)', i4, pg_temp.id('pc')), 'INST_LINE_INVALID');
+  -- finalized (approved part), the same claim is billable
+  perform public.inst_finalize_copper_claim(pg_temp.id('pc'), pg_temp.v('pc'), 'approved', 'Zamil final: 4 m', gen_random_uuid(), a, acc);
+  if (public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('pc')), '120.00', gen_random_uuid(), a, acc)->>'netTotal') <> '120.00' then
+    raise exception 'final partial claim not billable'; end if;
+  -- cancelling the draft frees the claim
+  perform public.inst_cancel_copper_invoice(i4, pg_temp.iver(i4), 'Zamil reviews again', acc);
+  if exists (select 1 from public.installation_copper_invoice_lines where claim_id = pg_temp.id('pb') and active) then raise exception 'pb still billed'; end if;
 end;
 $$;
 

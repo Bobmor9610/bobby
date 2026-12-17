@@ -2,7 +2,8 @@
 -- Zamil copper claims (docs/superpowers/specs/2026-12-17-zamil-copper-claims-design.md).
 -- Codes: INST_COPPER_NOT_ZAMIL, INST_COPPER_NOT_YOURS, INST_COPPER_NO_CONTRACTOR, INST_COPPER_NO_ACCOUNT, INST_COPPER_NOT_FOUND,
 --   INST_COPPER_STATE, INST_COPPER_FINAL, INST_COPPER_BILLED, INST_COPPER_INVOICE_STATE, INST_PAYLOAD_INVALID, INST_VERSION_CONFLICT,
---   INST_COPPER_CHANGED, INST_COPPER_INVOICE_NOT_FOUND, INST_INVOICE_DUPLICATE, INST_FIELDS_IMMUTABLE, INST_TRANSITION_INVALID, INST_LINE_INVALID.
+--   INST_COPPER_CHANGED, INST_COPPER_INVOICE_NOT_FOUND, INST_INVOICE_DUPLICATE, INST_FIELDS_IMMUTABLE, INST_TRANSITION_INVALID, INST_LINE_INVALID,
+--   INST_COPPER_ORDER_CLOSED.
 set lock_timeout = '5s';
 
 alter table public.finance_files drop constraint finance_files_purpose_check;
@@ -100,6 +101,8 @@ begin
   if not (o.provider_id = 'zamil' or o.order_source_code = 'zamil') then raise exception 'INST_COPPER_NOT_ZAMIL' using errcode = 'P0001'; end if;
   select id into tech_id from public.technicians where user_id = p_actor_user_id order by id limit 1;
   if tech_id is null or o.technician_id is distinct from tech_id then raise exception 'INST_COPPER_NOT_YOURS' using errcode = 'P0001'; end if;
+  -- A cancelled order carries no copper claim (final review F13). 'canceled' is the order status; 'cancelled' is the legacy spelling.
+  if o.status in ('canceled', 'cancelled') then raise exception 'INST_COPPER_ORDER_CLOSED' using errcode = 'PT409'; end if;
   select x.contractor_technician_id, x.customer_account_id into pc, pa from public.inst_copper_order_parties(o.id) x;
   if pc is null then raise exception 'INST_COPPER_NO_CONTRACTOR' using errcode = 'P0001'; end if;
   if pa is null then raise exception 'INST_COPPER_NO_ACCOUNT' using errcode = 'P0001'; end if;
@@ -171,7 +174,8 @@ begin
   if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
   if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
   if c.status not in ('recorded', 'zamil_partial', 'zamil_rejected') then raise exception 'INST_COPPER_STATE' using errcode = 'PT409'; end if;
-  -- A billed partial claim keeps the approved amount its invoice carries: cancel the draft invoice first (Task 4).
+  -- Backstop: a billed claim keeps the approved amount its invoice carries. Only zamil_approved and final claims are billable
+  -- (ruling C13), and submit refuses both above, so this is reached only if the billable rule and the submit statuses ever overlap.
   if exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = c.id and l.active) then
     raise exception 'INST_COPPER_BILLED' using errcode = 'PT409'; end if;
   k := case when c.status = 'recorded' then 'submitted' else 'resubmitted' end;
@@ -594,8 +598,9 @@ begin
 end;
 $$;
 
--- Task 4: copper invoices to Zamil. A separate invoice groups claims whose Zamil approved amount is > 0; each claim is billed
--- once (one active line). The accountant issues the invoice in Daftra and records its number here (draft -> issued); a draft may
+-- Task 4: copper invoices to Zamil. A separate invoice groups billable claims: status zamil_approved, or final, with a Zamil
+-- approved amount > 0 (ruling C13: a zamil_partial claim stays open for appeal and is billed only once finalized); each claim is
+-- billed once (one active line). The accountant issues the invoice in Daftra and records its number here (draft -> issued); a draft may
 -- be cancelled, which frees its claims. Each line's VAT is round(net x rate, 2) with installation_settings.vat_rate; the invoice
 -- totals are the sums of its lines and are fixed at creation.
 create table public.installation_copper_invoices (
@@ -697,7 +702,7 @@ begin
   end if;
   select * into c from public.installation_copper_claims where id = new.claim_id;
   if i.status is distinct from 'draft' or not new.active or c.customer_account_id is distinct from i.customer_account_id
-     or c.status not in ('zamil_approved', 'zamil_partial', 'final') or c.zamil_approved_amount is distinct from new.net_amount
+     or c.status not in ('zamil_approved', 'final') or c.zamil_approved_amount is distinct from new.net_amount
      or new.vat_amount is distinct from round(new.net_amount * i.vat_rate, 2) then
     raise exception 'INST_LINE_INVALID' using errcode = 'P0001'; end if;
   return new;
@@ -728,7 +733,7 @@ begin
   -- Locked in id order; a concurrent create for the same claim waits here and then sees the first one's lines.
   perform 1 from public.installation_copper_claims c where c.id = any(ids) order by c.id for update;
   if (select count(*) from public.installation_copper_claims c where c.id = any(ids)
-        and c.status in ('zamil_approved', 'zamil_partial', 'final') and c.zamil_approved_amount > 0) <> n
+        and c.status in ('zamil_approved', 'final') and c.zamil_approved_amount > 0) <> n
      or (select count(distinct c.customer_account_id) from public.installation_copper_claims c where c.id = any(ids)) <> 1 then
     raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   if exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = any(ids) and l.active) then
@@ -811,7 +816,7 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
 $$;
 
 -- Filters: status (one of the seven, or 'open' = not final or cancelled), contractorTechnicianId, serviceOrderId, billable (true:
--- billable now, i.e. approved amount > 0 and not in an active invoice line; false: the rest), billed (true: in an active invoice
+-- billable now, i.e. zamil_approved or final, approved amount > 0 and not in an active invoice line; false: the rest), billed (true: in an active invoice
 -- line; false: not). Newest first; p_after_id continues below.
 create or replace function public.inst_read_copper_claims(p_actor_user_id bigint, p_filter jsonb, p_after_id bigint, p_limit integer)
 returns jsonb language plpgsql stable security invoker set search_path = '' as $$
@@ -836,7 +841,7 @@ begin
     where (not f ? 'status' or (case when f->>'status' = 'open' then c.status not in ('final', 'cancelled') else c.status = f->>'status' end))
       and (not f ? 'contractorTechnicianId' or c.contractor_technician_id = (f->>'contractorTechnicianId')::bigint)
       and (not f ? 'serviceOrderId' or c.service_order_id = (f->>'serviceOrderId')::bigint)
-      and (not f ? 'billable' or (f->'billable')::boolean = (c.status in ('zamil_approved', 'zamil_partial', 'final')
+      and (not f ? 'billable' or (f->'billable')::boolean = (c.status in ('zamil_approved', 'final')
         and coalesce(c.zamil_approved_amount, 0) > 0
         and not exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = c.id and l.active)))
       and (not f ? 'billed' or (f->'billed')::boolean = exists (select 1 from public.installation_copper_invoice_lines l
@@ -962,6 +967,82 @@ begin
 end;
 $$;
 
+-- Final review F9: the contractor reads show copper money. Both are copied from their current definitions (20261216140000 with
+-- the actor check widened to accountant and admin by 20261216160000); only the copper parts are added. Grants survive CREATE OR
+-- REPLACE and are repeated in the block below.
+-- A copper reimbursement is open while it is final with an amount > 0 and not yet paid: in no active addition (ready for the next
+-- settlement) or in a reserved settlement (awaiting the transfer).
+create or replace function public.inst_read_contractor_pay(p_contractor_technician_id bigint, p_actor_user_id bigint,
+  p_after_id bigint default 0, p_limit integer default 100)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare lim integer := least(greatest(coalesce(p_limit, 100), 1), 500);
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
+  return jsonb_build_object('contractorTechnicianId', p_contractor_technician_id,
+    'cycle', public.inst_settlement_cycle(p_contractor_technician_id),
+    'pay', coalesce((select jsonb_agg(x.j order by x.id) from (
+        select a.id, jsonb_build_object('accrualId', a.id, 'serviceOrderId', a.service_order_id, 'workType', a.work_type,
+          'customerAccountId', a.customer_account_id, 'executionDate', a.execution_date, 'amount', public.inst_money(a.amount),
+          'status', public.inst_pay_status(a.id), 'collection', public.inst_order_collection_status(a.service_order_id)) j
+        from public.installation_accruals a
+        where a.side = 'pay' and a.contractor_technician_id = p_contractor_technician_id and a.id > coalesce(p_after_id, 0)
+          and a.status in ('approved', 'reversed')
+        order by a.id limit lim) x), '[]'::jsonb),
+    'deductions', coalesce((select jsonb_agg(jsonb_build_object('deductionId', d.id, 'kind', d.kind, 'status', d.status,
+        'serviceOrderId', d.service_order_id, 'amount', public.inst_money(d.amount), 'open', public.inst_money(public.inst_deduction_open(d.id)),
+        'reason', d.reason, 'reference', d.reference, 'version', d.version) order by d.id)
+      from public.installation_contractor_deductions d where d.contractor_technician_id = p_contractor_technician_id
+        and (d.status = 'suggested' or public.inst_deduction_open(d.id) > 0)), '[]'::jsonb),
+    'awReceivables', coalesce((select jsonb_agg(jsonb_build_object('receivableId', v.id, 'requestId', v.request_id,
+        'remaining', public.inst_money(public.fin_receivable_remaining(v.id))) order by v.id)
+      from public.contractor_receivables v where v.contractor_technician_id = p_contractor_technician_id and v.status <> 'settled'
+        and public.fin_receivable_remaining(v.id) > 0), '[]'::jsonb),
+    'copper', coalesce((select jsonb_agg(jsonb_build_object('claimId', c.id, 'serviceOrderId', c.service_order_id,
+        'orderReference', coalesce(so.external_order_id::text, ''), 'zamilRequestNumber', c.zamil_request_number,
+        'amount', public.inst_money(c.reimbursement_amount), 'finalizedAt', c.finalized_at, 'settlementId', ad.settlement_id,
+        'status', case when ad.settlement_id is null then 'ready' else 'reserved' end) order by c.finalized_at, c.id)
+      from public.installation_copper_claims c join public.service_orders so on so.id = c.service_order_id
+      left join public.installation_settlement_additions ad on ad.copper_claim_id = c.id and ad.active
+      left join public.installation_settlements st on st.id = ad.settlement_id
+      where c.contractor_technician_id = p_contractor_technician_id and c.status = 'final' and c.reimbursement_amount > 0
+        and (ad.id is null or st.status = 'reserved')), '[]'::jsonb));
+end;
+$$;
+
+-- The contractors list also holds contractors whose only money is a ready copper reimbursement.
+create or replace function public.inst_read_settlement_overview(p_actor_user_id bigint)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
+  return jsonb_build_object(
+    'settlements', coalesce((select jsonb_agg(jsonb_build_object('settlementId', s.id, 'contractorTechnicianId', s.contractor_technician_id,
+        'status', s.status, 'number', s.number, 'periodStart', s.period_start, 'periodEnd', s.period_end,
+        'netTotal', public.inst_money(s.net_total), 'version', s.version) order by s.id desc)
+      from public.installation_settlements s where s.status in ('draft', 'reserved')), '[]'::jsonb),
+    'suggestedDeductions', (select count(*) from public.installation_contractor_deductions d where d.status = 'suggested'),
+    'contractors', coalesce((select jsonb_agg(jsonb_build_object('contractorTechnicianId', c.c, 'cycle', public.inst_settlement_cycle(c.c),
+        'awaitingCount', c.awaiting, 'readyCount', c.ready, 'copperReadyCount', c.copper_count,
+        'copperReadyTotal', public.inst_money(c.copper_total)) order by c.c) from (
+        select k.c, coalesce(p.awaiting, 0) awaiting, coalesce(p.ready, 0) ready, coalesce(q.n, 0) copper_count, coalesce(q.t, 0) copper_total
+        from (select a.contractor_technician_id c from public.installation_accruals a
+                where a.side = 'pay' and a.status = 'approved' and a.contractor_technician_id is not null
+              union
+              select x.contractor_technician_id from public.installation_copper_claims x
+                where x.status = 'final' and x.reimbursement_amount > 0
+                  and not exists (select 1 from public.installation_settlement_additions ad where ad.copper_claim_id = x.id and ad.active)) k
+        left join (select a.contractor_technician_id c,
+            count(*) filter (where public.inst_pay_status(a.id) = 'awaiting_collection') awaiting,
+            count(*) filter (where public.inst_pay_status(a.id) = 'ready') ready
+          from public.installation_accruals a where a.side = 'pay' and a.status = 'approved' and a.contractor_technician_id is not null
+          group by 1) p on p.c = k.c
+        left join (select x.contractor_technician_id c, count(*) n, sum(x.reimbursement_amount) t
+          from public.installation_copper_claims x
+          where x.status = 'final' and x.reimbursement_amount > 0
+            and not exists (select 1 from public.installation_settlement_additions ad where ad.copper_claim_id = x.id and ad.active)
+          group by 1) q on q.c = k.c) c), '[]'::jsonb));
+end;
+$$;
+
 -- Keep this block last: later copper tasks append their function signatures to the array.
 do $$
 declare fn text;
@@ -984,7 +1065,9 @@ begin
     'inst_copper_invoice_row(public.installation_copper_invoices)',
     'inst_read_copper_invoices(bigint, bigint, integer)',
     'inst_read_copper_invoice(bigint, bigint)',
-    'fin_attach_file(text, text, text, text, integer, text, bigint, text)'] loop
+    'fin_attach_file(text, text, text, text, integer, text, bigint, text)',
+    'inst_read_contractor_pay(bigint, bigint, bigint, integer)',
+    'inst_read_settlement_overview(bigint)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', fn);
     execute format('grant execute on function public.%s to service_role', fn);
   end loop;

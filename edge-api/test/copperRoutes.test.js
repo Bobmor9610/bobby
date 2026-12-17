@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { COPPER_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
 import { ROUTE_REQUEST_BODY_LIMITS } from "../src/modules/requestBodyLimit.js";
+import { enforceSecurityRateLimit } from "../src/modules/securityGateway.js";
 import { matchRoute } from "../src/routeMatcher.js";
 import { createRouteHandlers } from "../src/routeHandlers.js";
 import { createAwV2Service } from "../src/services/awV2Service.js";
@@ -221,7 +222,7 @@ test("technician record: stores the private file, attaches it as copper_receipt,
 
 test("technician record: a refused preflight keeps its status and stores nothing (C10, C11)", async () => {
   for (const [code, status] of [["INST_COPPER_NOT_FOUND", 404], ["INST_COPPER_NOT_YOURS", 403], ["INST_COPPER_NOT_ZAMIL", 409],
-    ["INST_COPPER_NO_CONTRACTOR", 409], ["INST_COPPER_NO_ACCOUNT", 409], ["AW_ACTOR_INVALID", 403]]) {
+    ["INST_COPPER_NO_CONTRACTOR", 409], ["INST_COPPER_NO_ACCOUNT", 409], ["INST_COPPER_ORDER_CLOSED", 409], ["AW_ACTOR_INVALID", 403]]) {
     const { routes, calls } = setup("technician", { reply: (method) => {
       if (method === "recordPreflight") throw Object.assign(new Error(code), { code: "P0001" });
       return { claimId: 1, replayed: false };
@@ -231,7 +232,7 @@ test("technician record: a refused preflight keeps its status and stores nothing
     assert.deepEqual(calls.map(([group, method]) => `${group}.${method}`), ["copper.recordPreflight"], code);
   }
   // The same codes raised by recordClaim itself (a race after the preflight) keep the same statuses.
-  for (const [code, status] of [["INST_COPPER_NOT_YOURS", 403], ["INST_COPPER_NOT_ZAMIL", 409], ["INST_COPPER_NO_CONTRACTOR", 409], ["INST_COPPER_NO_ACCOUNT", 409]]) {
+  for (const [code, status] of [["INST_COPPER_NOT_YOURS", 403], ["INST_COPPER_NOT_ZAMIL", 409], ["INST_COPPER_NO_CONTRACTOR", 409], ["INST_COPPER_NO_ACCOUNT", 409], ["INST_COPPER_ORDER_CLOSED", 409]]) {
     const { routes } = setup("technician", { reply: (method) => {
       if (method === "recordClaim") throw Object.assign(new Error(code), { code: "P0001" });
       return { ok: true };
@@ -372,4 +373,21 @@ test("SQL codes keep their status; the cancels send no idempotency key to SQL", 
     assert.equal("p_idempotency_key" in body, false, method);
     assert.equal("p_fingerprint" in body, false, method);
   }
+});
+
+test("the copper receipt upload uses the customerUpload rate limit; the other technician copper routes keep the technician one", async () => {
+  const hit = async (path, method) => {
+    const hits = { upload: 0, technician: 0, api: 0 };
+    const env = { EXCEL_RATE_LIMITER: { limit: async () => { hits.upload += 1; return { success: true }; } },
+      TECHNICIAN_RATE_LIMITER: { limit: async () => { hits.technician += 1; return { success: true }; } },
+      API_RATE_LIMITER: { limit: async () => { hits.api += 1; return { success: true }; } } };
+    const request = new Request(`https://api.test${path}`, { method, headers: { "CF-Connecting-IP": "10.0.0.5" } });
+    assert.deepEqual(await enforceSecurityRateLimit(request, env), { allowed: true });
+    return hits;
+  };
+  for (const path of ["/api/technician/orders/41/copper-claims", "/api/technician/orders/ORD-41/copper-claims"]) {
+    assert.deepEqual(await hit(path, "POST"), { upload: 1, technician: 0, api: 0 }, path);
+  }
+  assert.deepEqual(await hit("/api/technician/copper-claims", "GET"), { upload: 0, technician: 1, api: 0 });
+  assert.deepEqual(await hit("/api/technician/copper-claims/7/cancel", "POST"), { upload: 0, technician: 1, api: 0 });
 });
