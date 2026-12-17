@@ -43,6 +43,7 @@ MIGRATIONS="
 20261216120000_installation_collections.sql
 20261216140000_installation_contractor_settlements.sql
 20261216160000_installation_accountant_reads.sql
+20261217100000_daftra_client_sync.sql
 "
 count_sql="select count(*) from supabase_migrations.schema_migrations"
 count_before="$(docker exec "$container" psql -U postgres -d postgres -At -c "$count_sql")"
