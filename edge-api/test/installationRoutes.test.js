@@ -166,6 +166,14 @@ test("bodies: unknown keys, the actor in the body, numbers for money and bad dat
   assert.equal(await settings({ alertReservedDays: 2.5 }), 400);
   assert.equal(await settings({ startDate: "2026-01-01" }), 400);
   assert.equal(await settings({}), 400);
+  // A settlement holding only copper reimbursements has no pay lines: 0 lines is accepted for the reserve only.
+  const reserve = setup("accountant");
+  assert.equal((await reserve.routes.settlementReserve(post({ expectedVersion: 1, expectedLineCount: 0, expectedNet: "300.00" }), { id: "9" }, ON)).status, 200);
+  assert.equal(reserve.calls[0][1].expectedLineCount, 0);
+  for (const expectedLineCount of [-1, 1.5, "0", null]) {
+    assert.deepEqual(await send("settlementReserve", { expectedVersion: 1, expectedLineCount, expectedNet: "300.00" }, { id: "9" }), [400, "INST_PAYLOAD_INVALID"]);
+  }
+  assert.deepEqual(await send("claimIssue", { expectedVersion: 1, expectedLineCount: 0, expectedGross: "0.00" }, { id: "5" }), [400, "INST_PAYLOAD_INVALID"]);
   // Clearing a dispute sends no amount.
   const { routes, calls } = setup("accountant");
   assert.equal((await routes.claimLineAdjustment(post({ kind: "dispute_cleared", reason: "settled" }), { id: "6" }, ON)).status, 200);

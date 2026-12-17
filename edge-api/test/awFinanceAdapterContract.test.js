@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
-import { AW_V2_RPC, DAFTRA_RPC, FINANCE_RPC, INSTALLATION_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
+import { AW_V2_RPC, COPPER_RPC, DAFTRA_RPC, FINANCE_RPC, INSTALLATION_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
 
 const dir = new URL("../../supabase/migrations/", import.meta.url);
-const names = (await readdir(dir)).filter((n) => /^202612(09|12|16|17)\d{6}_(aw|fin|installation|daftra)_/.test(n)).sort();
+const names = (await readdir(dir)).filter((n) => /^202612(09|12|16|17|18)\d{6}_(aw|fin|installation|daftra)_/.test(n)).sort();
 const sql = (await Promise.all(names.map((n) => readFile(new URL(n, dir), "utf8")))).join("\n");
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
@@ -51,7 +51,7 @@ export function signatureIn(text, fn) {
 
 const signature = (fn) => signatureIn(sql, fn);
 
-const groups = [["awV2", AW_V2_RPC], ["finance", FINANCE_RPC], ["installation", INSTALLATION_RPC], ["daftra", DAFTRA_RPC]];
+const groups = [["awV2", AW_V2_RPC], ["finance", FINANCE_RPC], ["installation", INSTALLATION_RPC], ["copper", COPPER_RPC], ["daftra", DAFTRA_RPC]];
 
 test("every adapter method maps onto its RPC parameter names in SQL order", () => {
   for (const [group, specs] of groups) {
@@ -74,6 +74,8 @@ test("no two adapter methods share an RPC and the method sets are exact", () => 
     "prepareSettlementDrafts", "setSettlementCycle", "reserveSettlement", "confirmSettlementTransfer", "cancelSettlement", "recordDeduction",
     "decideDeduction", "adjustDeduction", "releasePay", "readSettlement", "readContractorPay", "readSettlementOverview",
     "readSettings", "saveSettings", "listPriceRules", "listAccruals", "readLookups", "readExceptionBox", "readSummary", "previewPriceRule"].sort());
+  assert.deepEqual(Object.keys(COPPER_RPC).sort(), ["recordClaim", "cancelClaim", "submitClaim", "recordDecision", "finalizeClaim", "readClaims",
+    "readClaim", "readTechnicianClaims", "createInvoice", "recordInvoiceNumber", "cancelInvoice", "readInvoices", "readInvoice"].sort());
   assert.deepEqual(Object.keys(DAFTRA_RPC).sort(), ["startPull", "ingestClients", "finishPull", "applyMatching", "readStatus", "readQueue", "decideLink", "createAccount"].sort());
   assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants", "claimAlerts", "knownFileKeys"].sort());
 });
@@ -153,6 +155,10 @@ test("adapter groups are wired after schoolOperations and keep the SQLSTATE", as
     assert.equal(await db.finance.getFile(0), null);
     assert.deepEqual(await db.finance.getFile(5), null);
     assert.match(calls.at(-1).url, /finance_files\?.*id=eq\.5/);
+    // Copper A: the copper store posts to its RPC; a cancel never forwards an idempotency key.
+    await db.copper.cancelInvoice({ invoiceId: 9, expectedVersion: 1, reason: "wrong claims", idempotencyKey: "k", fingerprint: "f", actorUserId: 3 });
+    assert.match(calls.at(-1).url, /\/rest\/v1\/rpc\/inst_cancel_copper_invoice$/);
+    assert.deepEqual(JSON.parse(calls.at(-1).body), { p_invoice_id: 9, p_expected_version: 1, p_reason: "wrong claims", p_actor_user_id: 3 });
   } finally {
     globalThis.fetch = original;
   }

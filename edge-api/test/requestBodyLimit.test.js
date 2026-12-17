@@ -123,7 +123,7 @@ describe("request body limits in the worker pipeline", () => {
 
 describe("finance upload body ceilings", () => {
   const MAX_PROOF = 10 * 1024 * 1024;
-  for (const routeId of ["awTechnicianRefundProof", "financeFileUpload"]) {
+  for (const routeId of ["awTechnicianRefundProof", "financeFileUpload", "copperTechRecord"]) {
     it(`${routeId} admits a 10 MiB proof plus multipart overhead and refuses more than 11 MiB`, async () => {
       assert.equal(ROUTE_REQUEST_BODY_LIMITS[routeId], 11 * 1024 * 1024);
       assert.ok(ROUTE_REQUEST_BODY_LIMITS[routeId] >= MAX_PROOF + 64 * 1024);

@@ -50,7 +50,7 @@ const matcherSource = await readFile(new URL("../src/routeMatcher.js", import.me
 function accountingRoutesFromMatcher(source) {
   const routes = [];
   for (const line of source.split(/\r?\n/)) {
-    const head = line.match(/^\s*\{ id: "((?:aw|finance)[A-Za-z]+)", method: "([A-Z]+)", (path|pattern): (.*?)(?:, paramNames: \[(.*?)\])? \},?$/);
+    const head = line.match(/^\s*\{ id: "((?:aw|finance|copper)[A-Za-z]+)", method: "([A-Z]+)", (path|pattern): (.*?)(?:, paramNames: \[(.*?)\])? \},?$/);
     if (!head) continue;
     const [, id, method, kind, rawValue, rawNames] = head;
     let template;
@@ -68,7 +68,7 @@ function accountingRoutesFromMatcher(source) {
 
 test("every accounting route id is handled and documented in API.md", () => {
   const routes = accountingRoutesFromMatcher(matcherSource);
-  const ids = [...matcherSource.matchAll(/id: "((?:aw|finance)[A-Za-z]+)"/g)].map((m) => m[1]);
+  const ids = [...matcherSource.matchAll(/id: "((?:aw|finance|copper)[A-Za-z]+)"/g)].map((m) => m[1]);
   assert.ok(ids.length >= 45, `found ${ids.length}`);
   assert.equal(routes.length, ids.length, "route parser must understand every accounting route definition");
   assert.equal(new Set(ids).size, ids.length, "route ids are unique");
@@ -103,6 +103,11 @@ test("the route parser turns patterns into documented templates", () => {
 // Owner decision 2026-12-16: the installation switches are set by the owner, never committed.
 test("installation switches are absent from wrangler.toml", () => {
   assert.doesNotMatch(toml, /INSTALLATION_HTTP_ENABLED|INSTALLATION_ACCRUALS_ENABLED/);
+});
+
+// Copper A (2026-12-17): the copper switch is set by the owner, never committed.
+test("the copper claims switch is absent from wrangler.toml", () => {
+  assert.doesNotMatch(toml, /INSTALLATION_COPPER_ENABLED/);
 });
 
 test("Daftra switches and connection settings are absent from wrangler.toml", () => {
