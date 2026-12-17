@@ -200,8 +200,10 @@ export function createInstallationRoutes({ runtime }) {
       { contractorTechnicianId: id(p), cycle: oneOf(b.cycle, CYCLES) })),
     settlementReserve: c("reserveSettlement", "inst_reserve_settlement", (b, p) => (onlyKeys(b, ["expectedVersion", "expectedLineCount", "expectedNet"], P),
       { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), expectedLineCount: count(b.expectedLineCount), expectedNet: moneyText(b.expectedNet) })),
+    // Accountant, or the system owner acting as admin (the same roles and owner check as financeRoutes batchTransfer). SQL stays the final check.
     settlementConfirm: c("confirmSettlementTransfer", "inst_confirm_settlement_transfer", (b, p) => (onlyKeys(b, ["expectedVersion", "bankTransactionId"], P),
-      { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), bankTransactionId: positiveId(b.bankTransactionId, P) })),
+      { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), bankTransactionId: positiveId(b.bankTransactionId, P) }),
+      { roles: [...AW_V2_ROLES.payoutConfirm], adminMustBeOwner: true }),
     settlementCancel: c("cancelSettlement", "inst_cancel_settlement", (b, p) => (onlyKeys(b, ["expectedVersion", "reason"], P),
       { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), reason: reason(b.reason) })),
     deductionCreate: c("recordDeduction", "inst_record_deduction", (b) => (onlyKeys(b, ["contractorTechnicianId", "serviceOrderId", "amount", "reason", "reference"], P),
