@@ -9,7 +9,7 @@ let mockId = 1;
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: mockRole ? { id: mockId, role: mockRole } : null }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const ALL_OFF = { awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, isSystemOwner: false };
+const ALL_OFF = { awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, daftraSync: false, isSystemOwner: false };
 function Harness({ report }) { report(useAwStatus()); return null; }
 async function mount(values) {
   const root = createRoot(document.createElement('div'));
@@ -24,7 +24,7 @@ test('two mounts share one request and expose the flags', async () => {
   const a = []; const b = [];
   await mount(a); await mount(b);
   expect(repository.status).toHaveBeenCalledTimes(1);
-  expect(a.at(-1)).toEqual({ loading: false, awHttp: true, awWrites: true, financeHttp: false, financeWrites: true, isSystemOwner: false });
+  expect(a.at(-1)).toEqual({ loading: false, awHttp: true, awWrites: true, financeHttp: false, financeWrites: true, daftraSync: false, isSystemOwner: false });
   expect(b.at(-1).awHttp).toBe(true);
 });
 

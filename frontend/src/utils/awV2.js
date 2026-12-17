@@ -145,6 +145,18 @@ const MESSAGES = Object.freeze({
   FIN_SOURCE_NOT_FOUND: ['مصدر السداد غير موجود.', 'The payment source was not found.'],
   FIN_VALUE_DATE_INVALID: ['تاريخ القيمة غير صالح أو في المستقبل.', 'The value date is invalid or in the future.'],
   ADDITIONAL_WORKS_LEGACY_READ_ONLY: ['المسار القديم للقراءة فقط. استخدم المسار الجديد.', 'The old flow is read-only.'],
+  DAFTRA_DISABLED: ['ربط عملاء دفترة غير مفعّل.', 'Daftra client matching is off.'],
+  DAFTRA_NOT_CONFIGURED: ['اتصال دفترة غير مضبوط بعد. تواصل مع مالك النظام.', 'The Daftra connection is not set up yet. Contact the system owner.'],
+  DAFTRA_PULL_RUNNING: ['يجري جلب من دفترة الآن. انتظر حتى ينتهي.', 'A Daftra pull is already running. Wait for it to finish.'],
+  DAFTRA_PULL_TOO_SOON: ['جُلبت البيانات قبل قليل. أعد المحاولة بعد خمس دقائق.', 'Data was pulled a moment ago. Try again in five minutes.'],
+  DAFTRA_LINK_TAKEN: ['أحد الطرفين مرتبط بالفعل بسجل آخر. أُعيد التحميل.', 'One side is already linked to another record. Reloaded.'],
+  DAFTRA_LINK_STATE_INVALID: ['تغيّرت حالة هذا الربط. أُعيد التحميل.', 'This link changed state. Reloaded.'],
+  DAFTRA_LINK_NOT_FOUND: ['الربط غير موجود.', 'The link was not found.'],
+  DAFTRA_REASON_REQUIRED: ['اكتب سببًا من 3 أحرف على الأقل.', 'Write a reason of at least 3 characters.'],
+  DAFTRA_CLIENT_NOT_FOUND: ['عميل دفترة غير موجود في آخر جلب.', 'The Daftra client is not in the last pull.'],
+  DAFTRA_CLIENT_NOT_BUSINESS: ['هذا العميل مسجّل في دفترة كفرد، لا كشركة.', 'This client is an individual in Daftra, not a business.'],
+  DAFTRA_CLIENT_ALREADY_LINKED: ['عميل دفترة هذا مرتبط بحساب بالفعل. أُعيد التحميل.', 'This Daftra client is already linked. Reloaded.'],
+  DAFTRA_PAYLOAD_INVALID: ['البيانات المرسلة غير صالحة.', 'The data sent is not valid.'],
 });
 // One wording for the finance values the request file and the settlement screens both show (SQL enums), Arabic first.
 export const AW_PAYABLE_STATUS = Object.freeze({ awaiting_funds: ['بانتظار التوريد', 'Awaiting funds'], ready: ['جاهز للصرف', 'Ready'],

@@ -9,6 +9,7 @@ import CustomerAccounts from '../components/awFinance/CustomerAccounts';
 import BankReconciliation from '../components/awFinance/BankReconciliation';
 import ContractorSettlement from '../components/awFinance/ContractorSettlement';
 import FinanceReports from '../components/awFinance/FinanceReports';
+import DaftraClients from '../components/awFinance/DaftraClients';
 import '../components/awFinance/AwFinance.css';
 
 const TITLES = {
@@ -18,6 +19,7 @@ const TITLES = {
   bank: ['البنك والمطابقة', 'Bank and reconciliation'],
   contractors: ['تسويات المقاولين', 'Contractor settlement'],
   reports: ['التقارير المالية', 'Finance reports'],
+  daftra: ['عملاء دفترة', 'Daftra clients'],
 };
 
 export default function FinanceWorkspace({ view = 'requests' }) {
@@ -31,7 +33,8 @@ export default function FinanceWorkspace({ view = 'requests' }) {
   const readOnly = role === 'admin';
   const basePath = readOnly ? '/admin/accounting' : '/accountant';
   // One switch for the whole accounting area: the three flags are flipped together.
-  const enabled = status.awHttp && status.awWrites && status.financeHttp;
+  // The Daftra view also needs its own switch (DAFTRA_SYNC_ENABLED).
+  const enabled = status.awHttp && status.awWrites && status.financeHttp && (view !== 'daftra' || status.daftraSync);
   const props = { lang, readOnly, basePath };
   return (
     <section className="page-shell finance-workspace" data-section="finance" dir={ar ? 'rtl' : 'ltr'}>
@@ -46,6 +49,7 @@ export default function FinanceWorkspace({ view = 'requests' }) {
               : view === 'bank' ? <BankReconciliation {...props} />
                 : view === 'contractors' ? <ContractorSettlement {...props} isSystemOwner={status.isSystemOwner} />
                   : view === 'reports' ? <FinanceReports {...props} />
+                    : view === 'daftra' ? <DaftraClients {...props} />
                     : <AwQueues {...props} />}
     </section>
   );

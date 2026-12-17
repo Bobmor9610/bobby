@@ -49,6 +49,7 @@ export default function WorkspaceSidebar() {
             bankReconciliation: 'البنك والمطابقة',
             contractorSettlement: 'تسويات المقاولين',
             financeReports: 'التقارير المالية',
+            daftraClients: 'عملاء دفترة',
             financeSettings: 'بيانات المنشأة المالية',
             additionalWorks: 'الأعمال الإضافية',
             technicianOverview: 'لوحة التشغيل',
@@ -138,6 +139,7 @@ export default function WorkspaceSidebar() {
             bankReconciliation: 'Bank and reconciliation',
             contractorSettlement: 'Contractor settlement',
             financeReports: 'Finance reports',
+            daftraClients: 'Daftra clients',
             financeSettings: 'Company finance settings',
             additionalWorks: 'Additional works',
             technicianOverview: 'Operations board',
@@ -210,10 +212,11 @@ export default function WorkspaceSidebar() {
 
   const awStatus = useAwStatus({ enabled: ['accountant', 'admin'].includes(user?.role) });
   const financeEnabled = awStatus.awHttp && awStatus.awWrites && awStatus.financeHttp;
+  const daftraEnabled = financeEnabled && awStatus.daftraSync;
 
   const sections = useMemo(
-    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled }),
-    [labels, location.pathname, user, workspaceBasePath, financeEnabled]
+    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled, daftraEnabled }),
+    [labels, location.pathname, user, workspaceBasePath, financeEnabled, daftraEnabled]
   );
 
   useEffect(() => {
