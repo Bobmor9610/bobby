@@ -15,7 +15,7 @@ jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'ar' }) }))
 let mockRole = 'accountant';
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
 jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn() } }));
+jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn(), exceptions: jest.fn(), exceptionGroups: jest.fn(), priceRules: jest.fn() } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ON = { loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, installationHttp: true, isSystemOwner: false };
@@ -41,6 +41,9 @@ beforeEach(() => {
   mockRole = 'accountant';
   useAwStatus.mockReturnValue(ON);
   repository.summary.mockResolvedValue(SUMMARY);
+  repository.lookups.mockResolvedValue({ accounts: [], contractors: [], bankProfiles: [] });
+  repository.exceptions.mockResolvedValue({ today: '2026-12-16', categories: [{ kind: 'blocked_accruals', count: 1, oldestDate: null, ageDays: null }] });
+  repository.priceRules.mockResolvedValue({ items: [], nextCursor: null });
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -83,6 +86,19 @@ test('an unknown section falls back to exceptions; a known one is shown', async 
   expect(container.querySelector('[data-testid="section-settlements"]')).not.toBeNull();
   await render('/accountant/installations');
   expect(container.querySelector('[data-testid="section-exceptions"]')).not.toBeNull();
+});
+
+test('exceptions and rules render their sections with one lookups call; admin gets no action buttons', async () => {
+  await render('/accountant/installations/exceptions');
+  expect(container.querySelector('[data-testid="exc-card-blocked_accruals"] button')).not.toBeNull();
+  await render('/accountant/installations/rules');
+  expect(container.querySelector('[data-testid="section-rules"]')).not.toBeNull();
+  expect(repository.lookups).toHaveBeenCalledTimes(2); // once per render() (a fresh mount), not once per section component
+  mockRole = 'admin';
+  await render('/admin/accounting/installations/exceptions');
+  expect(container.querySelector('[data-testid="exc-card-blocked_accruals"] button')).toBeNull();
+  await render('/admin/accounting/installations/rules');
+  expect(container.querySelector('[data-testid="section-rules"] button')).toBeNull();
 });
 
 test('a failed summary shows an Arabic error and the section still renders', async () => {

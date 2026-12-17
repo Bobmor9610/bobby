@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
 
 export const SECTIONS = ['exceptions', 'rules', 'claims', 'collections', 'settlements'];
@@ -44,4 +44,32 @@ export function useLookups() {
     const a = names(state.accounts); const c = names(state.contractors);
     return { ...state, accountName: (id) => a.get(String(id)) || `#${id}`, contractorName: (id) => c.get(String(id)) || `#${id}` };
   }, [state]);
+}
+
+// Words for the values the installation reads return, Arabic first.
+export const SIDE_WORDS = { claim: ['مطالبة العميل', 'Customer claim'], pay: ['دفع المقاول', 'Contractor pay'] };
+export const WORK_WORDS = { Installation: ['تركيب', 'Installation'], Delivery: ['توصيل', 'Delivery'] };
+export const BASIS_WORDS = { per_unit: ['لكل وحدة', 'Per unit'], per_order: ['لكل طلب', 'Per order'] };
+export const REASON_WORDS = {
+  ENTITY_UNMAPPED: ['جهة غير مربوطة', 'Unmapped entity'], CONTRACTOR_UNKNOWN: ['مقاول غير معروف', 'Unknown contractor'],
+  QUANTITY_INVALID: ['كمية غير صالحة', 'Invalid quantity'], PRICE_MISSING: ['لا يوجد سعر', 'No price'], PRICE_CONFLICT: ['تعارض أسعار', 'Price conflict'],
+};
+export const word = (map, key, lang = 'ar') => (map[key] ? map[key][lang === 'ar' ? 0 : 1] : key ?? '—');
+
+// The context useFinanceCommand expects (guard, message, locks), local to one section. reload runs after a 409 or other reload-kind failure.
+export function useSectionCtx(lang, reload) {
+  const guard = useRef(false);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  const [message, setMessage] = useState('');
+  const [locks, setLocks] = useState(() => new Set());
+  const setLock = useCallback((owner, on) => setLocks((old) => {
+    if (old.has(owner) === on) return old;
+    const next = new Set(old);
+    if (on) next.add(owner); else next.delete(owner);
+    return next;
+  }), []);
+  const reloadDetail = useCallback(() => reloadRef.current?.(), []);
+  const ctx = useMemo(() => ({ lang, guard, setMessage, setLock, locks, reloadDetail }), [lang, setLock, locks, reloadDetail]);
+  return { ctx, message, setMessage };
 }

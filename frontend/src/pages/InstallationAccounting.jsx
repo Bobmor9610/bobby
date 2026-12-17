@@ -5,11 +5,20 @@ import { useLang } from '../context/LangContext';
 import useAwStatus from '../hooks/useAwStatus';
 import SummaryBar from '../components/installationAccounting/SummaryBar';
 import SectionPlaceholder from '../components/installationAccounting/SectionPlaceholder';
-import { SECTIONS, SECTION_TITLES } from '../components/installationAccounting/shared';
+import ExceptionsSection from '../components/installationAccounting/ExceptionsSection';
+import PriceRulesSection from '../components/installationAccounting/PriceRulesSection';
+import { SECTIONS, SECTION_TITLES, useLookups } from '../components/installationAccounting/shared';
 import '../components/awFinance/AwFinance.css';
 
-// Sections render through this table; tasks 8-10 replace the placeholders.
-const SECTION_VIEWS = Object.fromEntries(SECTIONS.map((s) => [s, SectionPlaceholder]));
+// Sections render through this table; tasks 9-10 replace the remaining placeholders.
+const SECTION_VIEWS = { ...Object.fromEntries(SECTIONS.map((s) => [s, SectionPlaceholder])), exceptions: ExceptionsSection, rules: PriceRulesSection };
+
+// One lookups() call for the page while it is enabled; the sections that show names get it.
+function SectionBody({ section, ...props }) {
+  const lookups = useLookups();
+  const View = SECTION_VIEWS[section];
+  return <View section={section} lookups={lookups} {...props} />;
+}
 
 export default function InstallationAccounting({ section: sectionProp }) {
   const { lang } = useLang();
@@ -24,7 +33,6 @@ export default function InstallationAccounting({ section: sectionProp }) {
   const readOnly = role === 'admin';
   const basePath = readOnly ? '/admin/accounting/installations' : '/accountant/installations';
   const enabled = status.awHttp && status.awWrites && status.financeHttp && status.installationHttp;
-  const View = SECTION_VIEWS[section];
   return (
     <section className="page-shell finance-workspace" data-section="installation-accounting" dir={ar ? 'rtl' : 'ltr'}>
       <header className="panel">
@@ -43,7 +51,7 @@ export default function InstallationAccounting({ section: sectionProp }) {
                 ))}
               </nav>
               <SummaryBar lang={lang} />
-              <View section={section} lang={lang} readOnly={readOnly} basePath={basePath} />
+              <SectionBody section={section} lang={lang} readOnly={readOnly} basePath={basePath} />
             </>
           )}
     </section>
