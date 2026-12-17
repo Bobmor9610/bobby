@@ -20,6 +20,7 @@ import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
 import OrderWhatsAppChatPanel from '../components/OrderWhatsAppChatPanel';
 import TechnicianClosureDialog from '../components/TechnicianClosureDialog';
 import TechnicianSiteIssueCard from '../components/technician/TechnicianSiteIssueCard';
+import TechnicianCopperSection from '../components/copper/TechnicianCopperSection';
 import TechnicianClosureCenter from '../components/technician/TechnicianClosureCenter';
 import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
@@ -1696,6 +1697,8 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
             </button>
           </article>
         ) : null}
+
+        <TechnicianCopperSection key={selectedOrder.id} lang={lang} order={selectedOrder} />
 
         <TechnicianSiteIssueCard lang={lang} order={selectedOrder} />
 

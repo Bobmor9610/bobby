@@ -101,3 +101,18 @@ describe('shared finance words', () => {
     expect(AW_PAYABLE_STATUS.awaiting_funds[0]).toBe('بانتظار التوريد');
   });
 });
+
+test('every copper code has its own Arabic and English text', () => {
+  const codes = ['INSTALLATION_COPPER_DISABLED', 'INST_COPPER_NOT_FOUND', 'INST_COPPER_INVOICE_NOT_FOUND', 'INST_COPPER_NOT_YOURS',
+    'INST_COPPER_NOT_ZAMIL', 'INST_COPPER_NO_CONTRACTOR', 'INST_COPPER_NO_ACCOUNT', 'INST_COPPER_ORDER_CLOSED', 'INST_COPPER_STATE',
+    'INST_COPPER_FINAL', 'INST_COPPER_BILLED', 'INST_COPPER_CHANGED', 'INST_COPPER_INVOICE_STATE'];
+  const fallbacks = [awV2Message(withCode('NO_SUCH_CODE', 409), 'ar'), awV2Message(withCode('NO_SUCH_CODE', 503), 'ar')];
+  for (const code of codes) {
+    const ar = awV2Message(withCode(code, 409), 'ar');
+    const en = awV2Message(withCode(code, 409), 'en');
+    expect(fallbacks).not.toContain(ar);
+    expect(ar).toMatch(/[؀-ۿ]/);
+    expect(en).toMatch(/^[\x20-\x7E]+$/);
+  }
+  expect(awV2Message(withCode('INST_COPPER_NOT_ZAMIL', 409), 'ar')).toBe('مطالبة النحاس لطلبات الزامل فقط.');
+});

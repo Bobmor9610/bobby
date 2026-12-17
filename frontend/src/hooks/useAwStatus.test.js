@@ -9,7 +9,7 @@ let mockId = 1;
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: mockRole ? { id: mockId, role: mockRole } : null }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-const ALL_OFF = { awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, daftraSync: false, installationHttp: false, isSystemOwner: false };
+const ALL_OFF = { awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, daftraSync: false, installationHttp: false, installationCopper: false, isSystemOwner: false };
 function Harness({ report }) { report(useAwStatus()); return null; }
 async function mount(values) {
   const root = createRoot(document.createElement('div'));
@@ -24,7 +24,7 @@ test('two mounts share one request and expose the flags', async () => {
   const a = []; const b = [];
   await mount(a); await mount(b);
   expect(repository.status).toHaveBeenCalledTimes(1);
-  expect(a.at(-1)).toEqual({ loading: false, awHttp: true, awWrites: true, financeHttp: false, financeWrites: true, daftraSync: false, installationHttp: false, isSystemOwner: false });
+  expect(a.at(-1)).toEqual({ loading: false, awHttp: true, awWrites: true, financeHttp: false, financeWrites: true, daftraSync: false, installationHttp: false, installationCopper: false, isSystemOwner: false });
   expect(b.at(-1).awHttp).toBe(true);
 });
 
@@ -132,4 +132,16 @@ test('exposes the installation switch', async () => {
   const values = [];
   await mount(values);
   expect(values.at(-1).installationHttp).toBe(true);
+});
+
+test('exposes the copper switch, off unless it is exactly true', async () => {
+  repository.status.mockResolvedValue({ installationHttp: true, installationCopper: true });
+  const values = [];
+  await mount(values);
+  expect(values.at(-1).installationCopper).toBe(true);
+  resetAwStatusCache();
+  repository.status.mockResolvedValue({ installationCopper: 'true' });
+  const odd = [];
+  await mount(odd);
+  expect(odd.at(-1).installationCopper).toBe(false);
 });
