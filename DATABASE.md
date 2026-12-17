@@ -909,6 +909,8 @@ Functions (`security invoker`, empty `search_path`, `service_role` only): `inst_
 
 All new functions are `security invoker`, have an empty `search_path`, and are executable by `service_role` only. The Worker routes are listed in API.md, "Installation accounting (phase 6)".
 
+`20261217120000_installation_settlement_read_sources.sql` (read-only): `inst_read_settlement` also returns each line's `pricingSource` (`rule` or `manual`) and `manualReason`, and each deduction share's `reason` (the deduction's reason, or the AW receivable's `reason_kind`). Same signature and roles.
+
 ### Daftra client matching, D1 (local candidate, 2026-12-17)
 
 `20261217100000_daftra_client_sync.sql` (design: `docs/superpowers/specs/2026-12-17-daftra-client-sync-design.md`; plan: `docs/superpowers/plans/2026-12-17-daftra-client-sync-d1.md`) mirrors Daftra's clients and links them to `customer_accounts`. Daftra stays the invoice and ZATCA issuer; D1 only reads it. Four tables, RLS on, `service_role` grants only:

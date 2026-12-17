@@ -873,11 +873,11 @@ Expected: every SQL file rc=0, concurrency ok, Worker only the six known failure
 - **AccrualList actions:**
   - **"إنشاء قاعدة سعر"** opens the rule form pre-filled with the group's side, work type, account or contractor, and city.
   - **"تسعير يدوي"** opens a form for amount, basis and reason. The reason needs at least 3 characters.
-  - **"ربط الجهة"** appears for `ENTITY_UNMAPPED` and calls `saveEntitySource`.
-  - **Bulk approve** appears when `status=suggested`: select all on the page (up to 500), then call `approveAccruals`. The result panel lists the approved count and each skipped id with its reason. Skipped items stay visible.
+  - **"ربط الجهة"** appears for `ENTITY_UNMAPPED` and calls `entitySourceSave`.
+  - **Bulk approve** appears when `status=suggested`: select all on the page (up to 500), then call `accrualsApprove`. The result panel lists the approved count and each skipped id with its reason. Skipped items stay visible.
 - **Price rules:**
   - The list has side and status filters and pages through `nextCursor`.
-  - The create form has a "معاينة" button that calls `previewPriceRule` and shows the counts, totals and the 20-row sample.
+  - The create form has a "معاينة" button that calls `priceRulePreview` and shows the counts, totals and the 20-row sample.
   - "حفظ" is disabled until a preview exists for the current field values. Changing any field clears the preview (test: edit the amount after a preview, and "حفظ" is disabled again).
   - A duplicate preview shows "توجد قاعدة بنفس النطاق والتاريخ" and keeps "حفظ" disabled.
   - After saving, a `repriceAt: "now"` reply shows "يجري التسعير الآن"; `"next_sweep"` shows "تُطبّق في الدورة القادمة".
@@ -896,7 +896,7 @@ Steps: write the failing tests (RTL, mocked repository) → run, they fail → i
   - One row per account, with names from `useLookups`. Each row shows the cycle in a select that calls `claimCycle`, the open draft, unbilled count and total with the oldest date, and corrections.
 - **Claim statement:**
   - Paged lines; the header shows the count, net, VAT and gross.
-  - **"إصدار"** shows a confirmation with the expected count and gross, then sends `expectedVersion`, `expectedLineCount` and `expectedGross` taken from the loaded statement. On 409 `INST_CLAIM_CHANGED` it reloads.
+  - **"إصدار"** shows a confirmation with the expected count and gross, then sends `expectedVersion`, `expectedLineCount` and `expectedGross` taken from the loaded statement. On 409 `INST_STATEMENT_CHANGED` it reloads.
   - Invoice number, delivery (channel, recipient, outcome, note) and correction issue.
   - Line adjustment: kind, amount and reason.
   - A collection panel from `claimCollection`.
@@ -904,8 +904,8 @@ Steps: write the failing tests (RTL, mocked repository) → run, they fail → i
   - The imports list shows the period, counts, balance check and difference. A mismatch is highlighted.
   - **Import:**
     1. Choose the profile (Al Rajhi by default) and the file.
-    2. **"معاينة"** calls `importStatementPreview` and shows the line count, totals in and out, the balances, and the errors with their row numbers.
-    3. **"استيراد"** is enabled only after an error-free preview of the same file. It calls `importStatement`, and the result shows new and existing counts.
+    2. **"معاينة"** calls `bankImportPreview` and shows the line count, totals in and out, the balances, and the errors with their row numbers.
+    3. **"استيراد"** is enabled only after an error-free preview of the same file. It calls `bankImport`, and the result shows new and existing counts.
   - **Open receipts:** a receipt can be assigned to an account. Its suggestions come from `bankReceiptSuggestions`. Allocation is to selected lines of one statement, and the amount defaults to the smaller of the available amount and the selected remaining.
 - **Admin:** read-only (test).
 

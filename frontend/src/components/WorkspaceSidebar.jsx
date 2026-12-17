@@ -50,6 +50,7 @@ export default function WorkspaceSidebar() {
             contractorSettlement: 'تسويات المقاولين',
             financeReports: 'التقارير المالية',
             daftraClients: 'عملاء دفترة',
+            installationAccounting: 'محاسبة التركيب',
             financeSettings: 'بيانات المنشأة المالية',
             additionalWorks: 'الأعمال الإضافية',
             technicianOverview: 'لوحة التشغيل',
@@ -140,6 +141,7 @@ export default function WorkspaceSidebar() {
             contractorSettlement: 'Contractor settlement',
             financeReports: 'Finance reports',
             daftraClients: 'Daftra clients',
+            installationAccounting: 'Installation accounting',
             financeSettings: 'Company finance settings',
             additionalWorks: 'Additional works',
             technicianOverview: 'Operations board',
@@ -213,10 +215,11 @@ export default function WorkspaceSidebar() {
   const awStatus = useAwStatus({ enabled: ['accountant', 'admin'].includes(user?.role) });
   const financeEnabled = awStatus.awHttp && awStatus.awWrites && awStatus.financeHttp;
   const daftraEnabled = financeEnabled && awStatus.daftraSync;
+  const installationEnabled = financeEnabled && awStatus.installationHttp;
 
   const sections = useMemo(
-    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled, daftraEnabled }),
-    [labels, location.pathname, user, workspaceBasePath, financeEnabled, daftraEnabled]
+    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled, daftraEnabled, installationEnabled }),
+    [labels, location.pathname, user, workspaceBasePath, financeEnabled, daftraEnabled, installationEnabled]
   );
 
   useEffect(() => {

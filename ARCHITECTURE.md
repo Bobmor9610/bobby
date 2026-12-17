@@ -634,6 +634,7 @@ Source: `frontend/src/App.js`, `pages/FinanceWorkspace.jsx`, `pages/FinanceSetti
 | `/admin/accounting/{requests, requests/:requestId, customers, bank, contractors, reports}` | admin | the same six screens, with `readOnly` and `basePath=/admin/accounting` |
 | `/admin/finance-settings` | admin who is the system owner | company profile versions and accounting settings |
 | `/accountant/daftra-clients` and `/admin/accounting/daftra-clients` | accountant (admin read-only) | Daftra client matching (`view="daftra"`, `DaftraClients`): last pull, «جلب الآن», six lists, confirm/reject/unlink/accept, «إنشاء حساب» from a Daftra company. Shown only when `daftraSync` is also on. |
+| `/accountant/installations[/:section]` and `/admin/accounting/installations[/:section]` | accountant (admin read-only; the system owner may also confirm a settlement transfer) | installation accounting (`pages/InstallationAccounting.jsx`, `components/installationAccounting/`): five sections `exceptions`, `rules`, `claims`, `collections`, `settlements` (an unknown section shows `exceptions`), under one summary bar. Needs `installationHttp` plus `awHttp`, `awWrites` and `financeHttp`; the accountant's write controls also need `financeWrites` (else the writes-off notice and the read-only view). |
 
 `/accountant` and `/accountant/additional-works` still serve the November workspace and are unchanged.
 

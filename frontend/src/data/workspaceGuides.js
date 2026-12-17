@@ -1034,6 +1034,26 @@ export const PAGE_GUIDES = {
       mobile: ['Scroll the tabs sideways if they do not all fit.'],
     },
   },
+  'finance-installations': {
+    ar: {
+      title: 'محاسبة التركيب',
+      purpose: 'عند تفعيل هذه الشاشة: متابعة استثناءات التركيب، وقواعد الأسعار، والمطالبات، والتحصيلات، وتسويات المقاولين.',
+      steps: ['ابدأ بتبويب الاستثناءات وعالج كل بند.', 'راجع القواعد ثم المطالبات.', 'سجّل التحصيلات ثم راجع التسويات.'],
+      warnings: ['إن ظهرت عبارة "غير مفعّلة بعد" فالميزة لم تُفعَّل لحسابك.'],
+      tips: ['الأقسام: الاستثناءات، القواعد، المطالبات، التحصيلات، التسويات.'],
+      navigation: ['التبويبات تفتح الأقسام الخمسة من الشاشة نفسها.'],
+      mobile: ['مرّر التبويبات أفقيًا إذا لم تظهر كلها.'],
+    },
+    en: {
+      title: 'Installation accounting',
+      purpose: 'When this screen is enabled: installation exceptions, pricing rules, claims, collections and contractor settlements.',
+      steps: ['Start with the exceptions tab and resolve each item.', 'Review the rules, then the claims.', 'Record collections, then review the settlements.'],
+      warnings: ['If you see "not enabled yet", the feature is not on for your account.'],
+      tips: ['Sections: exceptions, rules, claims, collections, settlements.'],
+      navigation: ['The tabs open the five sections from the same screen.'],
+      mobile: ['Scroll the tabs sideways if they do not all fit.'],
+    },
+  },
   'finance-reports': {
     ar: {
       title: 'تقارير المحاسبة',
@@ -1219,6 +1239,7 @@ export function resolveWorkspaceGuideKey(pathname) {
   if (path === '/accountant/customers') return 'finance-customers';
   if (path === '/accountant/bank') return 'finance-bank';
   if (path === '/accountant/contractors') return 'finance-contractors';
+  if (/^\/accountant\/installations(\/[^/]+)?$/.test(path)) return 'finance-installations';
   if (path === '/accountant/reports') return 'finance-reports';
 
   if (path.startsWith('/technician')) {

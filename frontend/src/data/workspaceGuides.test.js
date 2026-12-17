@@ -41,6 +41,8 @@ describe('resolveWorkspaceGuideKey', () => {
     ['/accountant/bank', 'finance-bank'],
     ['/accountant/contractors', 'finance-contractors'],
     ['/accountant/reports', 'finance-reports'],
+    ['/accountant/installations', 'finance-installations'],
+    ['/accountant/installations/claims', 'finance-installations'],
     ['/admin/finance-settings', 'finance-settings'],
     ['/technician', 'tech-home'],
     ['/technician/closure', 'tech-closure'],

@@ -15,11 +15,11 @@ const CSV = [
   "06/12/2026,Fee,FEE-1,5.00,,1340.00",
 ].join("\n");
 
-const setup = (role, { reply = () => ({ ok: true, replayed: false }) } = {}) => {
+const setup = (role, { reply = () => ({ ok: true, replayed: false }), owner = false } = {}) => {
   const calls = [];
   const store = new Proxy({}, { get: (_t, method) => async (args) => { calls.push([method, args]); return reply(method, args); } });
   const service = createAwV2Service({ getDatabase: () => ({ awV2: store, finance: store, installation: store }), json,
-    systemAuthority: { isSystemOwner: async () => false },
+    systemAuthority: { isSystemOwner: async () => owner },
     requireRoles: async (_r, _e, roles) => (roles.includes(role) ? { sub: "22", role } : null) });
   return { routes: service.installation, calls };
 };
@@ -104,6 +104,24 @@ test("every write runs for the accountant and refuses the admin before reaching 
     const refused = await adm.routes[name](post(body), params, ON);
     assert.equal(refused.status, 403, name);
     assert.equal(adm.calls.length, 0, name);
+  }
+  // The one exception: the system owner (admin) may confirm a settlement transfer; a non-owner admin is refused before SQL.
+  const [confirmBody, confirmParams] = WRITES.settlementConfirm;
+  const owner = setup("admin", { owner: true });
+  assert.equal((await owner.routes.settlementConfirm(post(confirmBody), confirmParams, ON)).status, 200);
+  assert.equal(owner.calls.length, 1);
+  assert.equal(owner.calls[0][1].actorUserId, 22);
+  const notOwner = setup("admin");
+  const denied = await notOwner.routes.settlementConfirm(post(confirmBody), confirmParams, ON);
+  assert.equal(denied.status, 403); assert.equal(await codeOf(denied), "FIN_OWNER_REQUIRED");
+  assert.equal(notOwner.calls.length, 0);
+  // Every other write stays accountant-only even for the owner.
+  for (const [name, [body, params = {}]] of Object.entries(WRITES)) {
+    if (name === "settlementConfirm") continue;
+    const ownerTry = setup("admin", { owner: true });
+    const res = await ownerTry.routes[name](name === "settingsSave" ? req("PUT", body) : post(body), params, ON);
+    assert.equal(res.status, 403, `${name} as owner admin`);
+    assert.equal(ownerTry.calls.length, 0, name);
   }
   for (const name of ["priceRulePreview", "bankImportPreview", "bankImport"]) {
     const { routes, calls } = setup("admin");

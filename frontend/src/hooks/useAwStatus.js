@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import repository from '../repositories/awV2Repository';
 
-const OFF = Object.freeze({ awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, daftraSync: false, isSystemOwner: false });
+const OFF = Object.freeze({ awHttp: false, awWrites: false, financeHttp: false, financeWrites: false, daftraSync: false, installationHttp: false, isSystemOwner: false });
 export const AW_STATUS_TIMEOUT_MS = 5000;
 
 // One cached promise per page session and signed-in user (id plus workspace role). It is cleared on auth-invalidated

@@ -21,6 +21,7 @@ import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
 import AccountantWorkspace from './pages/AccountantWorkspace';
 import FinanceWorkspace from './pages/FinanceWorkspace';
 import FinanceAdminGate from './components/awFinance/FinanceAdminGate';
+import InstallationAccounting from './pages/InstallationAccounting';
 import FinanceSettingsPage from './pages/FinanceSettingsPage';
 import TechnicianAdditionalWorks from './pages/TechnicianAdditionalWorks';
 import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
@@ -240,6 +241,8 @@ function AppChrome() {
             <Route path="/accountant/bank" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="bank" /></ProtectedRoute>} />
             <Route path="/accountant/contractors" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="contractors" /></ProtectedRoute>} />
             <Route path="/accountant/reports" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="reports" /></ProtectedRoute>} />
+            <Route path="/accountant/installations" element={<ProtectedRoute allowedRoles={['accountant']}><InstallationAccounting /></ProtectedRoute>} />
+            <Route path="/accountant/installations/:section" element={<ProtectedRoute allowedRoles={['accountant']}><InstallationAccounting /></ProtectedRoute>} />
             <Route path="/accountant/daftra-clients" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="daftra" /></ProtectedRoute>} />
             <Route path="/admin/accounting" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace readOnly /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/additional-works" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace view="additional-works" readOnly /></FinanceAdminGate></ProtectedRoute>} />
@@ -250,6 +253,8 @@ function AppChrome() {
             <Route path="/admin/accounting/contractors" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="contractors" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/reports" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="reports" /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/daftra-clients" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceWorkspace view="daftra" /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/installations" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><InstallationAccounting /></FinanceAdminGate></ProtectedRoute>} />
+            <Route path="/admin/accounting/installations/:section" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><InstallationAccounting /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/finance-settings" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><FinanceSettingsPage /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
