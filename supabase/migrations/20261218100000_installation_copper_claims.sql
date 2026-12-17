@@ -142,13 +142,109 @@ begin
 end;
 $$;
 
+create or replace function public.inst_submit_copper_claim(p_claim_id bigint, p_expected_version integer, p_zamil_request_number text,
+  p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare replay jsonb; c public.installation_copper_claims%rowtype; num text := btrim(coalesce(p_zamil_request_number, '')); k text;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_submit_copper_claim', p_fingerprint);
+  if replay is not null then return replay; end if;
+  if length(num) not between 1 and 60 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  select * into c from public.installation_copper_claims where id = p_claim_id for update;
+  if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
+  if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
+  if c.status not in ('recorded', 'zamil_partial', 'zamil_rejected') then raise exception 'INST_COPPER_STATE' using errcode = 'PT409'; end if;
+  k := case when c.status = 'recorded' then 'submitted' else 'resubmitted' end;
+  update public.installation_copper_claims set status = 'submitted', zamil_request_number = num, zamil_approved_amount = null,
+    version = version + 1, updated_at = now() where id = c.id returning * into c;
+  insert into public.installation_copper_claim_events (claim_id, kind, zamil_request_number, actor_user_id)
+    values (c.id, k, num, p_actor_user_id);
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'inst_submit_copper_claim', p_fingerprint,
+    jsonb_build_object('claimId', c.id, 'status', c.status, 'version', c.version));
+end;
+$$;
+
+create or replace function public.inst_record_copper_decision(p_claim_id bigint, p_expected_version integer, p_decision text,
+  p_approved_amount text, p_note text, p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare replay jsonb; c public.installation_copper_claims%rowtype; amt numeric; why text := btrim(coalesce(p_note, ''));
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_record_copper_decision', p_fingerprint);
+  if replay is not null then return replay; end if;
+  if p_decision not in ('approved', 'partial', 'rejected') or length(why) > 500 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  if p_decision = 'rejected' then
+    if p_approved_amount is not null then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+    amt := 0;
+  else
+    amt := public.aw_parse_money(p_approved_amount, 100000);
+    if amt <= 0 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  end if;
+  select * into c from public.installation_copper_claims where id = p_claim_id for update;
+  if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
+  if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
+  if c.status <> 'submitted' then raise exception 'INST_COPPER_STATE' using errcode = 'PT409'; end if;
+  update public.installation_copper_claims set zamil_approved_amount = amt,
+    status = case p_decision when 'approved' then 'zamil_approved' when 'partial' then 'zamil_partial' else 'zamil_rejected' end,
+    version = version + 1, updated_at = now() where id = c.id returning * into c;
+  insert into public.installation_copper_claim_events (claim_id, kind, zamil_request_number, amount, note, actor_user_id)
+    values (c.id, 'decision', c.zamil_request_number, amt, why, p_actor_user_id);
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'inst_record_copper_decision', p_fingerprint,
+    jsonb_build_object('claimId', c.id, 'status', c.status, 'approvedAmount', public.inst_money(amt), 'version', c.version));
+end;
+$$;
+
+create or replace function public.inst_finalize_copper_claim(p_claim_id bigint, p_expected_version integer, p_choice text, p_reason text,
+  p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare replay jsonb; c public.installation_copper_claims%rowtype; why text := btrim(coalesce(p_reason, ''));
+  outcome text; reimb numeric; who text;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_finalize_copper_claim', p_fingerprint);
+  if replay is not null then return replay; end if;
+  if length(why) > 500 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  select * into c from public.installation_copper_claims where id = p_claim_id for update;
+  if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
+  if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
+  if c.status = 'zamil_approved' and p_choice = 'receipt' then
+    outcome := 'approved'; reimb := c.receipt_amount; who := case when c.zamil_approved_amount >= c.receipt_amount then 'none' else 'company' end;
+  elsif c.status = 'zamil_partial' and p_choice in ('receipt', 'approved') and length(why) >= 3 then
+    outcome := 'partial';
+    reimb := case when p_choice = 'receipt' then c.receipt_amount else least(c.zamil_approved_amount, c.receipt_amount) end;
+    who := case when p_choice = 'receipt' then 'company' else 'technician' end;
+  elsif c.status = 'zamil_rejected' and p_choice in ('company', 'technician') and length(why) >= 3 then
+    outcome := 'rejected'; reimb := case when p_choice = 'company' then c.receipt_amount else 0 end; who := p_choice;
+  elsif c.status in ('zamil_approved', 'zamil_partial', 'zamil_rejected') then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001';
+  else
+    raise exception 'INST_COPPER_STATE' using errcode = 'PT409';
+  end if;
+  update public.installation_copper_claims set status = 'final', final_outcome = outcome, reimbursement_amount = reimb, bearer = who,
+    final_reason = why, finalized_at = now(), finalized_by_user_id = p_actor_user_id, version = version + 1, updated_at = now()
+    where id = c.id returning * into c;
+  insert into public.installation_copper_claim_events (claim_id, kind, amount, note, actor_user_id)
+    values (c.id, 'final', reimb, why, p_actor_user_id);
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'inst_finalize_copper_claim', p_fingerprint,
+    jsonb_build_object('claimId', c.id, 'status', c.status, 'outcome', outcome, 'reimbursementAmount', public.inst_money(reimb),
+      'bearer', who, 'version', c.version));
+end;
+$$;
+
 -- Keep this block last: later copper tasks append their function signatures to the array.
 do $$
 declare fn text;
 begin
   foreach fn in array array['inst_copper_order_parties(bigint)',
     'inst_record_copper_claim(bigint, text, text, bigint, text, uuid, text, bigint, text)',
-    'inst_cancel_copper_claim(bigint, integer, text, bigint)'] loop
+    'inst_cancel_copper_claim(bigint, integer, text, bigint)',
+    'inst_submit_copper_claim(bigint, integer, text, uuid, text, bigint, text)',
+    'inst_record_copper_decision(bigint, integer, text, text, text, uuid, text, bigint, text)',
+    'inst_finalize_copper_claim(bigint, integer, text, text, uuid, text, bigint, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', fn);
     execute format('grant execute on function public.%s to service_role', fn);
   end loop;

@@ -140,4 +140,107 @@ begin
   perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, 2, ''again please'', %s)', cid, pg_temp.id('tech')), 'INST_COPPER_STATE');
 end;
 $$;
+
+-- Task 2: submit, Zamil decision, final decision.
+reset role;
+create function pg_temp.claim(p_name text) returns bigint language plpgsql as $$
+declare j jsonb; rf bigint;
+begin
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('copper_receipt', 'finance/copper_receipt/9/' || gen_random_uuid() || '/' || repeat('f', 64) || '.jpg', 'r.jpg', 'image/jpeg', 1000,
+      repeat('f', 64), pg_temp.id('tech')) returning id into rf;
+  j := public.inst_record_copper_claim(pg_temp.id('z1'), '10.00', '300.00', rf, '', gen_random_uuid(), repeat('f', 64), pg_temp.id('tech'));
+  insert into fx values (p_name, (j->>'claimId')::bigint);
+  return (j->>'claimId')::bigint;
+end;
+$$;
+create function pg_temp.v(p_name text) returns integer language sql stable as $$
+  select version from public.installation_copper_claims where id = pg_temp.id(p_name) $$;
+grant execute on function pg_temp.claim(text), pg_temp.v(text) to service_role;
+grant insert on public.finance_files to service_role;
+grant usage on all sequences in schema public to service_role;
+set local role service_role;
+do $$
+declare
+  a text := repeat('a', 64); acc bigint := pg_temp.id('acc'); j jsonb; c public.installation_copper_claims; k uuid := gen_random_uuid();
+begin
+  -- a: approved 300 of 300 -> final approved, reimburse 300, bearer none
+  perform pg_temp.claim('a');
+  perform public.inst_submit_copper_claim(pg_temp.id('a'), pg_temp.v('a'), 'ZM-1001', gen_random_uuid(), a, acc);
+  j := public.inst_record_copper_decision(pg_temp.id('a'), pg_temp.v('a'), 'approved', '300.00', '', gen_random_uuid(), a, acc);
+  if j ->> 'status' <> 'zamil_approved' then raise exception 'decision approved: %', j; end if;
+  perform pg_temp.expect(format('select public.inst_finalize_copper_claim(%s, %s, ''company'', ''why not'', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('a'), pg_temp.v('a'), acc), 'INST_PAYLOAD_INVALID');
+  j := public.inst_finalize_copper_claim(pg_temp.id('a'), pg_temp.v('a'), 'receipt', '', gen_random_uuid(), a, acc);
+  if j ->> 'reimbursementAmount' <> '300.00' or j ->> 'bearer' <> 'none' or j ->> 'outcome' <> 'approved' then raise exception 'approved final wrong: %', j; end if;
+
+  -- p: partial 200 of 300, choice approved -> reimburse 200, bearer technician; reason required
+  perform pg_temp.claim('p');
+  perform public.inst_submit_copper_claim(pg_temp.id('p'), pg_temp.v('p'), 'ZM-1002', gen_random_uuid(), a, acc);
+  perform public.inst_record_copper_decision(pg_temp.id('p'), pg_temp.v('p'), 'partial', '200.00', 'only 8 m', gen_random_uuid(), a, acc);
+  perform pg_temp.expect(format('select public.inst_finalize_copper_claim(%s, %s, ''approved'', '''', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('p'), pg_temp.v('p'), acc), 'INST_PAYLOAD_INVALID');
+  j := public.inst_submit_copper_claim(pg_temp.id('p'), pg_temp.v('p'), 'ZM-1002-B', gen_random_uuid(), a, acc);
+  if j ->> 'status' <> 'submitted' then raise exception 'resubmit failed: %', j; end if;
+  select * into c from public.installation_copper_claims where id = pg_temp.id('p');
+  if c.zamil_approved_amount is not null or c.zamil_request_number <> 'ZM-1002-B' then raise exception 'resubmit did not clear approved amount'; end if;
+  if (select count(*) from public.installation_copper_claim_events where claim_id = c.id and kind = 'resubmitted') <> 1 then raise exception 'resubmitted event missing'; end if;
+  perform public.inst_record_copper_decision(pg_temp.id('p'), pg_temp.v('p'), 'partial', '200.00', '', gen_random_uuid(), a, acc);
+  j := public.inst_finalize_copper_claim(pg_temp.id('p'), pg_temp.v('p'), 'approved', 'Zamil final: 8 m', gen_random_uuid(), a, acc);
+  if j ->> 'reimbursementAmount' <> '200.00' or j ->> 'bearer' <> 'technician' or j ->> 'outcome' <> 'partial' then raise exception 'partial final wrong: %', j; end if;
+
+  -- q: partial, choice receipt -> reimburse 300, bearer company
+  perform pg_temp.claim('q');
+  perform public.inst_submit_copper_claim(pg_temp.id('q'), pg_temp.v('q'), 'ZM-1004', gen_random_uuid(), a, acc);
+  perform public.inst_record_copper_decision(pg_temp.id('q'), pg_temp.v('q'), 'partial', '100.00', '', gen_random_uuid(), a, acc);
+  j := public.inst_finalize_copper_claim(pg_temp.id('q'), pg_temp.v('q'), 'receipt', 'company absorbs', gen_random_uuid(), a, acc);
+  if j ->> 'reimbursementAmount' <> '300.00' or j ->> 'bearer' <> 'company' then raise exception 'partial receipt final wrong: %', j; end if;
+
+  -- r: rejected, choice company -> reimburse 300, bearer company; decision amount stored as 0
+  perform pg_temp.claim('r');
+  perform public.inst_submit_copper_claim(pg_temp.id('r'), pg_temp.v('r'), 'ZM-1003', gen_random_uuid(), a, acc);
+  perform public.inst_record_copper_decision(pg_temp.id('r'), pg_temp.v('r'), 'rejected', null, 'no photo', gen_random_uuid(), a, acc);
+  if (select zamil_approved_amount from public.installation_copper_claims where id = pg_temp.id('r')) <> 0 then raise exception 'rejected amount not 0'; end if;
+  j := public.inst_finalize_copper_claim(pg_temp.id('r'), pg_temp.v('r'), 'company', 'site needed it', gen_random_uuid(), a, acc);
+  if j ->> 'bearer' <> 'company' or j ->> 'reimbursementAmount' <> '300.00' then raise exception 'rejected final wrong: %', j; end if;
+
+  -- s: rejected, choice technician -> reimburse 0
+  perform pg_temp.claim('s');
+  perform public.inst_submit_copper_claim(pg_temp.id('s'), pg_temp.v('s'), 'ZM-1005', gen_random_uuid(), a, acc);
+  perform public.inst_record_copper_decision(pg_temp.id('s'), pg_temp.v('s'), 'rejected', null, '', gen_random_uuid(), a, acc);
+  perform pg_temp.expect(format('select public.inst_finalize_copper_claim(%s, %s, ''technician'', '''', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('s'), pg_temp.v('s'), acc), 'INST_PAYLOAD_INVALID');
+  j := public.inst_finalize_copper_claim(pg_temp.id('s'), pg_temp.v('s'), 'technician', 'technician error', gen_random_uuid(), a, acc);
+  if j ->> 'bearer' <> 'technician' or j ->> 'reimbursementAmount' <> '0.00' then raise exception 'rejected technician final wrong: %', j; end if;
+
+  -- refusals
+  perform pg_temp.expect(format('select public.inst_finalize_copper_claim(%s, %s, ''company'', ''again'', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('r'), pg_temp.v('r'), acc), 'INST_COPPER_FINAL');
+  perform pg_temp.claim('t');
+  perform pg_temp.expect(format('select public.inst_submit_copper_claim(%s, %s, ''ZM-9'', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('t'), pg_temp.v('t'), pg_temp.id('tech')), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.inst_submit_copper_claim(%s, 99, ''ZM-9'', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('t'), acc), 'INST_VERSION_CONFLICT');
+  perform pg_temp.expect(format('select public.inst_record_copper_decision(%s, %s, ''approved'', ''10.00'', '''', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('t'), pg_temp.v('t'), acc), 'INST_COPPER_STATE');
+  perform pg_temp.expect(format('select public.inst_submit_copper_claim(%s, %s, '''', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('t'), pg_temp.v('t'), acc), 'INST_PAYLOAD_INVALID');
+  perform public.inst_submit_copper_claim(pg_temp.id('t'), pg_temp.v('t'), 'ZM-1006', gen_random_uuid(), a, acc);
+  perform pg_temp.expect(format('select public.inst_record_copper_decision(%s, %s, ''approved'', ''0.00'', '''', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('t'), pg_temp.v('t'), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_record_copper_decision(%s, %s, ''bogus'', ''10.00'', '''', gen_random_uuid(), repeat(''a'',64), %s)',
+    pg_temp.id('t'), pg_temp.v('t'), acc), 'INST_PAYLOAD_INVALID');
+  perform pg_temp.expect(format('select public.inst_cancel_copper_claim(%s, %s, ''too late now'', %s)', pg_temp.id('t'), pg_temp.v('t'), acc), 'INST_COPPER_STATE');
+  -- replay of a submit returns the same result without a second event
+  perform pg_temp.claim('u');
+  j := public.inst_submit_copper_claim(pg_temp.id('u'), pg_temp.v('u'), 'ZM-1007', k, repeat('b',64), acc);
+  j := public.inst_submit_copper_claim(pg_temp.id('u'), 1, 'ZM-1007', k, repeat('b',64), acc);
+  if not (j ->> 'replayed')::boolean or (select count(*) from public.installation_copper_claim_events where claim_id = pg_temp.id('u') and kind = 'submitted') <> 1 then
+    raise exception 'submit replay wrong: %', j; end if;
+  if has_function_privilege('authenticated', 'public.inst_submit_copper_claim(bigint, integer, text, uuid, text, bigint, text)', 'execute')
+     or has_function_privilege('authenticated', 'public.inst_record_copper_decision(bigint, integer, text, text, text, uuid, text, bigint, text)', 'execute')
+     or has_function_privilege('authenticated', 'public.inst_finalize_copper_claim(bigint, integer, text, text, uuid, text, bigint, text)', 'execute') then
+    raise exception 'browser executes a copper command'; end if;
+end;
+$$;
 rollback;
