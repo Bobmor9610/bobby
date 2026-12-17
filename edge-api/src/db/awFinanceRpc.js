@@ -116,6 +116,26 @@ export const INSTALLATION_RPC = Object.freeze({
   previewPriceRule: spec("inst_preview_price_rule", ["rule", "actorUserId"]),
 });
 
+// Zamil copper claims, copper A (supabase/migrations/20261218100000_installation_copper_claims.sql). The two cancels
+// take no idempotency key in SQL, so none is sent.
+export const COPPER_RPC = Object.freeze({
+  // Read-only: the actor, order and party checks of recordClaim, run before the receipt is stored (ruling C11).
+  recordPreflight: spec("inst_copper_record_preflight", ["serviceOrderId", "actorUserId"]),
+  recordClaim: spec("inst_record_copper_claim", ["serviceOrderId", "meters", "receiptAmount", "receiptFileId", "note", ...K]),
+  cancelClaim: spec("inst_cancel_copper_claim", ["claimId", "expectedVersion", "reason", "actorUserId"]),
+  submitClaim: spec("inst_submit_copper_claim", ["claimId", "expectedVersion", "zamilRequestNumber", ...K]),
+  recordDecision: spec("inst_record_copper_decision", ["claimId", "expectedVersion", "decision", "approvedAmount", "note", ...K]),
+  finalizeClaim: spec("inst_finalize_copper_claim", ["claimId", "expectedVersion", "choice", "reason", ...K]),
+  readClaims: spec("inst_read_copper_claims", ["actorUserId", "filter", "afterId", "limit"]),
+  readClaim: spec("inst_read_copper_claim", ["claimId", "actorUserId"]),
+  readTechnicianClaims: spec("inst_read_technician_copper_claims", ["actorUserId", "serviceOrderId"]),
+  createInvoice: spec("inst_create_copper_invoice", ["claimIds", "expectedNet", ...K]),
+  recordInvoiceNumber: spec("inst_record_copper_invoice_number", ["invoiceId", "expectedVersion", "invoiceNumber", ...K]),
+  cancelInvoice: spec("inst_cancel_copper_invoice", ["invoiceId", "expectedVersion", "reason", "actorUserId"]),
+  readInvoices: spec("inst_read_copper_invoices", ["actorUserId", "afterId", "limit"]),
+  readInvoice: spec("inst_read_copper_invoice", ["invoiceId", "actorUserId"]),
+});
+
 // Daftra client sync D1 (supabase/migrations/20261217100000_daftra_client_sync.sql). startPull, ingestClients,
 // finishPull and applyMatching are the system pull (no actor unless an accountant asked for the pull).
 export const DAFTRA_RPC = Object.freeze({

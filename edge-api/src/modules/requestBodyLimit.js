@@ -31,6 +31,7 @@ export const ROUTE_REQUEST_BODY_LIMITS = Object.freeze({
   technicianAdditionalWorkFileUpload: 6 * MiB, // 5 MiB photo + form overhead
   awTechnicianRefundProof: 11 * MiB, // 10 MiB proof + multipart overhead (awV2Common MAX_PROOF_BYTES + 64 KiB)
   financeFileUpload: 11 * MiB, // same ceiling as the refund proof
+  copperTechRecord: 11 * MiB, // copper receipt: same ceiling as the refund proof
   financeInstBankImportPreview: 6 * MiB, // 5 MiB bank statement (bankStatementCsv MAX_STATEMENT_BYTES)
   financeInstBankImport: 6 * MiB,
 });

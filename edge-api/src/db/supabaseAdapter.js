@@ -1,4 +1,4 @@
-import { AW_V2_RPC, DAFTRA_RPC, FINANCE_RPC, INSTALLATION_RPC, buildRpcBody } from "./awFinanceRpc.js";
+import { AW_V2_RPC, COPPER_RPC, DAFTRA_RPC, FINANCE_RPC, INSTALLATION_RPC, buildRpcBody } from "./awFinanceRpc.js";
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
 import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
 import { isZamilAwaitingOtpStatus } from "../services/zamilClosureEngine.js";
@@ -2587,6 +2587,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     },
     // Installation accounting phases 2-6: service-role RPCs only (supabase/migrations/20261212160000_*.sql through 20261216160000_*.sql).
     installation: Object.fromEntries(Object.entries(INSTALLATION_RPC).map(([method, rpc]) => [method,
+      async (args = {}) => (await request(`rpc/${rpc.fn}`, { method: 'POST', body: buildRpcBody(rpc, args) })).body])),
+    // Zamil copper claims (copper A): service-role RPCs only (supabase/migrations/20261218100000_installation_copper_claims.sql).
+    copper: Object.fromEntries(Object.entries(COPPER_RPC).map(([method, rpc]) => [method,
       async (args = {}) => (await request(`rpc/${rpc.fn}`, { method: 'POST', body: buildRpcBody(rpc, args) })).body])),
     // Daftra client sync D1: service-role RPCs only (supabase/migrations/20261217100000_daftra_client_sync.sql).
     daftra: Object.fromEntries(Object.entries(DAFTRA_RPC).map(([method, rpc]) => [method,

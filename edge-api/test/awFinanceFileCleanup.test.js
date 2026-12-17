@@ -69,8 +69,8 @@ function recordingLogger() {
 const deleted = (calls) => calls.filter(([op]) => op === "delete").map(([, key]) => key);
 const headed = (calls) => calls.filter(([op]) => op === "head").map(([, key]) => key);
 
-test("the key pattern is the finance_files.object_key check, limited to the four stored purposes", () => {
-  for (const purpose of ["company_approval", "bank_proof", "refund_proof", "offset_proof"]) {
+test("the key pattern is the finance_files.object_key check, limited to the five stored purposes", () => {
+  for (const purpose of ["company_approval", "bank_proof", "refund_proof", "offset_proof", "copper_receipt"]) {
     for (const ext of ["jpg", "png", "webp", "pdf"]) assert.ok(FINANCE_FILE_KEY_PATTERN.test(financeKey(1, { purpose, ext })), `${purpose} ${ext}`);
   }
   const rejected = [

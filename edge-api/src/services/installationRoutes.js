@@ -28,6 +28,8 @@ const id = (params) => positiveId(params.id, "AW_PAYLOAD_INVALID");
 const oneOf = (value, allowed) => (allowed.includes(value) ? value : invalid(P));
 const reason = (value) => { const r = text(value, 500, { required: true }); if (r.length < 3) invalid(P); return r; };
 const count = (value) => (Number.isSafeInteger(value) && value >= 1 ? value : invalid(P));
+// A settlement that holds only copper reimbursements (additions) has no pay lines: 0 is allowed there only.
+const countOrZero = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : invalid(P));
 const queryOne = (url, name, allowed) => {
   const value = url.searchParams.get(name);
   if (value === null || value === "") return null;
@@ -199,7 +201,7 @@ export function createInstallationRoutes({ runtime }) {
     settlementCycle: c("setSettlementCycle", "inst_set_settlement_cycle", (b, p) => (onlyKeys(b, ["cycle"], P),
       { contractorTechnicianId: id(p), cycle: oneOf(b.cycle, CYCLES) })),
     settlementReserve: c("reserveSettlement", "inst_reserve_settlement", (b, p) => (onlyKeys(b, ["expectedVersion", "expectedLineCount", "expectedNet"], P),
-      { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), expectedLineCount: count(b.expectedLineCount), expectedNet: moneyText(b.expectedNet) })),
+      { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), expectedLineCount: countOrZero(b.expectedLineCount), expectedNet: moneyText(b.expectedNet) })),
     // Accountant, or the system owner acting as admin (the same roles and owner check as financeRoutes batchTransfer). SQL stays the final check.
     settlementConfirm: c("confirmSettlementTransfer", "inst_confirm_settlement_transfer", (b, p) => (onlyKeys(b, ["expectedVersion", "bankTransactionId"], P),
       { settlementId: id(p), expectedVersion: expectedVersion(b.expectedVersion), bankTransactionId: positiveId(b.bankTransactionId, P) }),
