@@ -606,7 +606,11 @@ create table public.installation_copper_invoices (
   constraint installation_copper_invoices_issued check (
     (status = 'issued') = (invoice_number is not null and issued_at is not null and issued_by_user_id is not null)),
   constraint installation_copper_invoices_cancelled check (
-    (status = 'cancelled') = (cancelled_at is not null and cancelled_by_user_id is not null and length(btrim(cancel_reason)) >= 3))
+    (status = 'cancelled') = (cancelled_at is not null and cancelled_by_user_id is not null and length(btrim(cancel_reason)) >= 3)),
+  -- Issue fields only on an issued invoice, cancel fields only on a cancelled one.
+  constraint installation_copper_invoices_state check (
+    (status = 'issued' or (invoice_number is null and issued_at is null and issued_by_user_id is null))
+    and (status = 'cancelled' or (cancel_reason = '' and cancelled_at is null and cancelled_by_user_id is null)))
 );
 create index installation_copper_invoices_account on public.installation_copper_invoices (customer_account_id);
 
@@ -630,8 +634,11 @@ revoke all on public.installation_copper_invoices, public.installation_copper_in
 grant select, insert, update on public.installation_copper_invoices, public.installation_copper_invoice_lines to service_role;
 
 -- Totals and parties never change after creation; only draft -> issued and draft -> cancelled; rows are never deleted.
+-- Issuing requires the active lines to add up to the header (as guard_installation_claim_statement does); the issue fields go
+-- only with issued and the cancel fields only with cancelled.
 create or replace function public.guard_installation_copper_invoice()
 returns trigger language plpgsql security invoker set search_path = '' as $$
+declare c integer; n numeric; v numeric; g numeric;
 begin
   if tg_op = 'DELETE' then raise exception 'installation_copper_invoices rows are never deleted' using errcode = 'P0001'; end if;
   if (new.id, new.customer_account_id, new.line_count, new.net_total, new.vat_rate, new.vat_total, new.gross_total, new.created_by_user_id,
@@ -640,9 +647,19 @@ begin
       old.created_by_user_id, old.created_at) then
     raise exception 'INST_FIELDS_IMMUTABLE' using errcode = 'P0001'; end if;
   if new.version <> old.version + 1 then raise exception 'installation_copper_invoices version must advance by one' using errcode = 'P0001'; end if;
-  if old.status <> 'draft' or new.status not in ('issued', 'cancelled') then
-    if old.status <> 'draft' and new.status = old.status then raise exception 'INST_FIELDS_IMMUTABLE' using errcode = 'P0001'; end if;
+  if old.status <> 'draft' then
+    if new.status = old.status then raise exception 'INST_FIELDS_IMMUTABLE' using errcode = 'P0001'; end if;
     raise exception 'INST_TRANSITION_INVALID' using errcode = 'PT409'; end if;
+  if new.status not in ('issued', 'cancelled')
+     or (new.status = 'issued' and (new.cancel_reason <> '' or new.cancelled_at is not null or new.cancelled_by_user_id is not null))
+     or (new.status = 'cancelled' and (new.invoice_number is not null or new.issued_at is not null or new.issued_by_user_id is not null)) then
+    raise exception 'INST_TRANSITION_INVALID' using errcode = 'PT409'; end if;
+  if new.status = 'issued' then
+    select count(*), coalesce(sum(net_amount), 0), coalesce(sum(vat_amount), 0), coalesce(sum(gross_amount), 0) into c, n, v, g
+      from public.installation_copper_invoice_lines where invoice_id = new.id and active;
+    if (c, n, v, g) is distinct from (new.line_count, new.net_total, new.vat_total, new.gross_total) then
+      raise exception 'INST_LINE_INVALID' using errcode = 'P0001', detail = 'totals do not match lines'; end if;
+  end if;
   return new;
 end;
 $$;
@@ -780,7 +797,8 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
 $$;
 
 -- Filters: status (one of the seven, or 'open' = not final or cancelled), contractorTechnicianId, serviceOrderId, billable (true:
--- billable now, i.e. approved amount > 0 and not in an active invoice line; false: the rest). Newest first; p_after_id continues below.
+-- billable now, i.e. approved amount > 0 and not in an active invoice line; false: the rest), billed (true: in an active invoice
+-- line; false: not). Newest first; p_after_id continues below.
 create or replace function public.inst_read_copper_claims(p_actor_user_id bigint, p_filter jsonb, p_after_id bigint, p_limit integer)
 returns jsonb language plpgsql stable security invoker set search_path = '' as $$
 declare lim integer := least(greatest(coalesce(p_limit, 100), 1), 100); f jsonb := coalesce(p_filter, '{}'::jsonb);
@@ -789,8 +807,8 @@ begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant', 'admin']);
   if jsonb_typeof(f) <> 'object' then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   for k in select jsonb_object_keys(f) loop
-    if k not in ('status', 'contractorTechnicianId', 'serviceOrderId', 'billable') then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
-    if jsonb_typeof(f->k) <> (case k when 'status' then 'string' when 'billable' then 'boolean' else 'number' end) then
+    if k not in ('status', 'contractorTechnicianId', 'serviceOrderId', 'billable', 'billed') then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+    if jsonb_typeof(f->k) <> (case k when 'status' then 'string' when 'billable' then 'boolean' when 'billed' then 'boolean' else 'number' end) then
       raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   end loop;
   if f ? 'status' and f->>'status' not in ('recorded', 'submitted', 'zamil_approved', 'zamil_partial', 'zamil_rejected', 'final', 'cancelled', 'open') then
@@ -807,6 +825,8 @@ begin
       and (not f ? 'billable' or (f->'billable')::boolean = (c.status in ('zamil_approved', 'zamil_partial', 'final')
         and coalesce(c.zamil_approved_amount, 0) > 0
         and not exists (select 1 from public.installation_copper_invoice_lines l where l.claim_id = c.id and l.active)))
+      and (not f ? 'billed' or (f->'billed')::boolean = exists (select 1 from public.installation_copper_invoice_lines l
+        where l.claim_id = c.id and l.active))
       and (p_after_id is null or c.id < p_after_id)
     order by c.id desc limit lim + 1)
   select coalesce(jsonb_agg(public.inst_copper_claim_row(p.id) order by p.id desc) filter (where p.rn <= lim), '[]'::jsonb),

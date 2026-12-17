@@ -686,6 +686,17 @@ begin
      or e->>'zamilRequestNumber' <> 'ZM-1001' or e->>'orderReference' <> 'SO-CU-1' or (e->>'contractorTechnicianId')::bigint <> pg_temp.id('contractor')
      or e->>'createdAt' is null or e->>'finalizedAt' is null or (e->>'version')::int <> pg_temp.v('a') then raise exception 'claim row a: %', e; end if;
   if exists (select 1 from jsonb_array_elements(r->'items') x where x->>'status' <> 'final') then raise exception 'status filter'; end if;
+  -- billed: in an active invoice line (a, p issued; q in the draft); not billed: the rest
+  r := public.inst_read_copper_claims(acc, '{"billed": true}', null, 100);
+  select array_agg((x->>'claimId')::bigint) into ids from jsonb_array_elements(r->'items') x;
+  if not (pg_temp.id('a') = any(ids) and pg_temp.id('p') = any(ids) and pg_temp.id('q') = any(ids)) or pg_temp.id('w') = any(ids)
+     or pg_temp.id('k') = any(ids) or exists (select 1 from jsonb_array_elements(r->'items') x where x->>'invoiceId' is null) then
+    raise exception 'billed filter: %', ids; end if;
+  r := public.inst_read_copper_claims(acc, '{"billed": false}', null, 100);
+  select array_agg((x->>'claimId')::bigint) into ids from jsonb_array_elements(r->'items') x;
+  if pg_temp.id('a') = any(ids) or pg_temp.id('q') = any(ids) or not (pg_temp.id('w') = any(ids) and pg_temp.id('k') = any(ids))
+     or exists (select 1 from jsonb_array_elements(r->'items') x where x->>'invoiceId' is not null) then raise exception 'not billed filter: %', ids; end if;
+  perform pg_temp.expect(format('select public.inst_read_copper_claims(%s, ''{"billed": 1}'', null, 10)', acc), 'INST_PAYLOAD_INVALID');
   r := public.inst_read_copper_claims(acc, '{"status": "open"}', null, 100);
   if exists (select 1 from jsonb_array_elements(r->'items') x where x->>'status' in ('final', 'cancelled'))
      or not exists (select 1 from jsonb_array_elements(r->'items') x where (x->>'claimId')::bigint = pg_temp.id('t')) then raise exception 'open filter: %', r; end if;
@@ -768,6 +779,83 @@ begin
     values (%s, %s, 350, 52.50, 402.50)', i1, pg_temp.id('w')), 'INST_LINE_INVALID');
   perform pg_temp.expect(format('insert into public.installation_copper_invoice_lines (invoice_id, claim_id, net_amount, vat_amount, gross_amount)
     values (%s, %s, 1, 0.15, 1.15)', i3, pg_temp.id('w')), 'INST_LINE_INVALID');
+end;
+$$;
+-- Fix round 1.
+-- F2: VAT is rounded per line. Three claims of 0.10 at 15%: 3 x round(0.015, 2) = 0.06, while round(0.30 x 0.15, 2) = 0.05.
+reset role;
+do $$
+declare rf bigint; cid bigint; i integer;
+begin
+  for i in 1..3 loop
+    insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+      values ('copper_receipt', 'finance/copper_receipt/3/' || gen_random_uuid() || '/' || repeat('3', 64) || '.jpg', 'r3.jpg', 'image/jpeg', 1000,
+        repeat('3', 64), pg_temp.id('tech')) returning id into rf;
+    insert into public.installation_copper_claims (service_order_id, contractor_technician_id, customer_account_id, recorded_by_user_id, meters,
+      receipt_amount, receipt_file_id, status, zamil_request_number, zamil_approved_amount)
+      values (pg_temp.id('z1'), pg_temp.id('contractor'), pg_temp.id('zacct'), pg_temp.id('tech'), 0.5, 0.10, rf, 'zamil_approved', 'ZM-600' || i, 0.10)
+      returning id into cid;
+    insert into fx values ('dime' || i, cid);
+  end loop;
+end;
+$$;
+set local role service_role;
+do $$
+declare v jsonb;
+begin
+  v := public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('dime1'), pg_temp.id('dime2'), pg_temp.id('dime3')), '0.30',
+    gen_random_uuid(), repeat('c', 64), pg_temp.id('acc'));
+  if v->>'netTotal' <> '0.30' or v->>'vatTotal' <> '0.06' or v->>'grossTotal' <> '0.36' then raise exception 'per-line VAT: %', v; end if;
+  if public.inst_money(round(0.30 * (v->>'vatRate')::numeric, 2)) = v->>'vatTotal' then raise exception 'VAT on the total would agree: %', v; end if;
+  if exists (select 1 from public.installation_copper_invoice_lines where invoice_id = (v->>'invoiceId')::bigint and vat_amount <> 0.02) then
+    raise exception 'line VAT not 0.02'; end if;
+end;
+$$;
+
+-- F2: the unique index backstop. A concurrent create that passed the exists check meets the index on insert; that race is simulated
+-- with a temporary trigger raising unique_violation on the line insert. The error must be INST_COPPER_BILLED, not a raw 23505.
+reset role;
+create function pg_temp.raise_unique() returns trigger language plpgsql as $$
+begin raise exception 'duplicate key value violates unique constraint "installation_copper_invoice_lines_one_active"' using errcode = 'unique_violation'; end;
+$$;
+create trigger zz_race before insert on public.installation_copper_invoice_lines for each row execute function pg_temp.raise_unique();
+do $$
+declare caught text; st text;
+begin
+  begin
+    perform public.inst_create_copper_invoice(jsonb_build_array(pg_temp.id('other_acct_claim')), '80.00', gen_random_uuid(), repeat('c', 64), pg_temp.id('acc'));
+  exception when others then caught := sqlerrm; st := sqlstate;
+  end;
+  if caught is distinct from 'INST_COPPER_BILLED' or st <> 'PT409' then raise exception 'race not mapped: % / %', st, caught; end if;
+end;
+$$;
+drop trigger zz_race on public.installation_copper_invoice_lines;
+
+-- F4 and F1, against the draft inv3 (claim q, 100.00).
+do $$
+declare i3 bigint := pg_temp.id('inv3'); acc bigint := pg_temp.id('acc');
+begin
+  -- F4: a number only with issued, cancel fields only with cancelled
+  perform pg_temp.expect(format('update public.installation_copper_invoices set status = ''cancelled'', cancel_reason = ''wrong claims'', cancelled_at = now(),
+    cancelled_by_user_id = %s, invoice_number = ''DFT-CU-7'', version = version + 1 where id = %s', acc, i3), 'INST_TRANSITION_INVALID');
+  perform pg_temp.expect(format('update public.installation_copper_invoices set status = ''issued'', invoice_number = ''DFT-CU-7'', issued_at = now(),
+    issued_by_user_id = %s, cancel_reason = ''stray reason'', version = version + 1 where id = %s', acc, i3), 'INST_TRANSITION_INVALID');
+  perform pg_temp.expect(format('update public.installation_copper_invoices set status = ''issued'', invoice_number = ''DFT-CU-7'', issued_at = now(),
+    issued_by_user_id = %s, cancelled_at = now(), version = version + 1 where id = %s', acc, i3), 'INST_TRANSITION_INVALID');
+  perform pg_temp.expect(format('insert into public.installation_copper_invoices (customer_account_id, line_count, net_total, vat_rate, vat_total,
+    gross_total, created_by_user_id, invoice_number) values (%s, 1, 10, 0.15, 1.50, 11.50, %s, ''DFT-CU-8'')', pg_temp.id('zacct'), acc),
+    'installation_copper_invoices_state');
+  perform pg_temp.expect(format('insert into public.installation_copper_invoices (customer_account_id, line_count, net_total, vat_rate, vat_total,
+    gross_total, created_by_user_id, cancel_reason) values (%s, 1, 10, 0.15, 1.50, 11.50, %s, ''early'')', pg_temp.id('zacct'), acc),
+    'installation_copper_invoices_state');
+  -- F1 (the reviewer's probe): a valid extra line inserted directly into the draft; the line is accepted, the create path still
+  -- refuses the claim as billed, and issuing is refused because the lines no longer add up to the header.
+  insert into public.installation_copper_invoice_lines (invoice_id, claim_id, net_amount, vat_amount, gross_amount) values (i3, pg_temp.id('w'), 350, 52.50, 402.50);
+  perform pg_temp.expect(format('select public.inst_create_copper_invoice(%L, ''350.00'', gen_random_uuid(), repeat(''c'',64), %s)',
+    jsonb_build_array(pg_temp.id('w')), acc), 'INST_COPPER_BILLED');
+  perform pg_temp.expect(format('select public.inst_record_copper_invoice_number(%s, %s, ''DFT-CU-7'', gen_random_uuid(), repeat(''c'',64), %s)',
+    i3, pg_temp.iver(i3), acc), 'INST_LINE_INVALID');
+  if (select status from public.installation_copper_invoices where id = i3) <> 'draft' then raise exception 'mismatched draft issued'; end if;
 end;
 $$;
 rollback;
