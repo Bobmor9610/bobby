@@ -3,7 +3,7 @@ import repository from '../../repositories/installationAccountingRepository';
 import useFinanceCommand from '../awFinance/useFinanceCommand';
 import { moneyField } from '../awFinance/settlementShared';
 import PriceRuleForm from './PriceRuleForm';
-import { BASIS_WORDS, REASON_WORDS, SIDE_WORDS, WORK_WORDS, money, num, useSectionCtx, word } from './shared';
+import { BASIS_WORDS, REASON_WORDS, REPRICE_WORDS, SIDE_WORDS, WORK_WORDS, money, num, useSectionCtx, word } from './shared';
 
 // Open accruals of one exception group (or of the suggested ones), with the fixes: a price rule, a manual price, an entity link, and bulk approval.
 const SKIP_WORDS = { INST_VERSION_CONFLICT: ['تغيّر السجل', 'The record changed'], INST_ACCRUAL_NOT_FOUND: ['غير موجود', 'Not found'], INST_ACCRUAL_NOT_PRICEABLE: ['لم يعد مقترحًا', 'No longer suggested'] };
@@ -16,6 +16,7 @@ export default function AccrualList({ lang = 'ar', readOnly = false, lookups, gr
   const [selected, setSelected] = useState([]);
   const [panel, setPanel] = useState(null); // { kind: 'rule' | 'manual' | 'entity', row? }
   const [result, setResult] = useState(null);
+  const [notice, setNotice] = useState('');
   const [form, setForm] = useState({ amount: '', basis: 'per_unit', reason: '', account: '' });
   const query = { side: group.side, reason: status === 'blocked' ? group.reason : undefined, workType: group.workType, sourceKey: group.sourceKey,
     cityCode: group.cityCode ?? '', contractorId: group.contractorTechnicianId ?? undefined, status, cursor: cursor || undefined, limit: 500 };
@@ -52,12 +53,13 @@ export default function AccrualList({ lang = 'ar', readOnly = false, lookups, gr
           {ar ? 'اعتماد المحدد' : 'Approve selected'}</button> : null}
       </div>
       {message ? <p role="alert" className="aw2-error">{message}</p> : null}
+      {notice ? <p role="status">{notice}</p> : null}
       {result ? (
         <div data-testid="approve-result" role="status">
           <p>{ar ? `اعتُمد ${num(result.approved, lang)}` : `Approved ${result.approved}`}</p>
           {(result.skipped || []).length ? <ul>{result.skipped.map((s) => <li key={s.id}>{`#${num(s.id, lang)} — ${word(SKIP_WORDS, s.reason, lang)}`}</li>)}</ul> : null}
         </div>) : null}
-      {!readOnly && panel?.kind === 'rule' ? <PriceRuleForm lang={lang} ctx={ctx} lookups={lookups} initial={ruleInitial} onSaved={closeAndReload} onCancel={() => setPanel(null)} /> : null}
+      {!readOnly && panel?.kind === 'rule' ? <PriceRuleForm lang={lang} ctx={ctx} lookups={lookups} initial={ruleInitial} onSaved={(saved) => { setNotice(word(REPRICE_WORDS, saved?.repriceAt, lang)); closeAndReload(); }} onCancel={() => setPanel(null)} /> : null}
       {!readOnly && panel?.kind === 'manual' ? (
         <form className="panel" data-form="manual-price" onSubmit={(e) => e.preventDefault()}>
           <h3>{ar ? 'تسعير يدوي' : 'Manual price'} #{num(panel.row.accrualId, lang)}</h3>

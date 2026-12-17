@@ -5,6 +5,8 @@ import InstallationAccounting from './InstallationAccounting';
 import useAwStatus from '../hooks/useAwStatus';
 import repository from '../repositories/installationAccountingRepository';
 import { money } from '../components/installationAccounting/shared';
+import { byText, change, click, tick } from '../components/installationAccounting/testUi';
+import { riyadhToday } from '../utils/riyadhDate';
 
 jest.mock('react-router-dom', () => {
   const { TextDecoder, TextEncoder } = jest.requireActual('util');
@@ -16,7 +18,7 @@ let mockRole = 'accountant';
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
 jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn(), exceptions: jest.fn(), exceptionGroups: jest.fn(), priceRules: jest.fn(),
-  claims: jest.fn(), settlements: jest.fn(), bankImports: jest.fn(), bankReceipts: jest.fn() } }));
+  claims: jest.fn(), settlements: jest.fn(), settlement: jest.fn(), bankImports: jest.fn(), bankReceipts: jest.fn() } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ON = { loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, installationHttp: true, isSystemOwner: false };
@@ -131,4 +133,56 @@ test('money formats two-decimal strings without Number arithmetic', () => {
   expect(money('99999999999999999999.99', 'en')).toBe('99,999,999,999,999,999,999.99');
   expect(money(null)).toBe('—');
   expect(money('abc')).toBe('—');
+});
+
+test('accountant with financeWrites off sees no write control and the writes-off notice; the admin badge is unchanged', async () => {
+  useAwStatus.mockReturnValue({ ...ON, financeWrites: false });
+  await render('/accountant/installations/rules');
+  expect(byText(container, 'button', 'قاعدة جديدة')).toBeUndefined();
+  expect(container.textContent).toContain('الحفظ غير مفعّل حاليًا.');
+  expect(container.querySelector('.aw2-badge')).toBeNull();
+  useAwStatus.mockReturnValue(ON);
+  await render('/accountant/installations/rules');
+  expect(byText(container, 'button', 'قاعدة جديدة')).toBeDefined();
+  expect(container.textContent).not.toContain('الحفظ غير مفعّل حاليًا.');
+});
+
+test('the summary defaults to the last 7 days and the chooser reloads it', async () => {
+  await render();
+  const today = riyadhToday();
+  expect(repository.summary).toHaveBeenLastCalledWith({ from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), to: today });
+  const { from } = repository.summary.mock.calls[0][0];
+  expect((Date.parse(today) - Date.parse(from)) / 86400000).toBe(6);
+  await change(container.querySelector('[name="summaryFrom"]'), '2026-12-01');
+  expect(repository.summary).toHaveBeenLastCalledWith({ from: '2026-12-01', to: today });
+});
+
+describe('settlement confirm for the admin', () => {
+  const OVERVIEW = { settlements: [{ settlementId: 21, contractorTechnicianId: 7, status: 'reserved', number: 'ST-21', periodStart: '2026-12-01', periodEnd: '2026-12-07', netTotal: '9.00', version: 5 }],
+    suggestedDeductions: 0, contractors: [{ contractorTechnicianId: 7, cycle: 'weekly', awaitingCount: 0, readyCount: 0 }] };
+  const FILE = { settlementId: 21, contractorTechnicianId: 7, status: 'reserved', number: 'ST-21', periodStart: '2026-12-01', periodEnd: '2026-12-07', periodOpen: false,
+    lineCount: 0, payTotal: '0.00', deductionTotal: '0.00', netTotal: '0.00', version: 5, lines: [], deductions: [], transferCandidates: [] };
+  const open = async () => {
+    repository.settlements.mockResolvedValue(OVERVIEW);
+    repository.settlement.mockResolvedValue(FILE);
+    await render('/admin/accounting/installations/settlements');
+    await click(container.querySelector('[data-testid="settlement-row-7"] [data-testid="open-files"] button'));
+    await tick();
+  };
+  test('the system owner sees only the confirm action', async () => {
+    mockRole = 'admin';
+    useAwStatus.mockReturnValue({ ...ON, isSystemOwner: true });
+    await open();
+    expect(container.querySelector('[data-action="confirm"]')).not.toBeNull();
+    expect(container.querySelector('[data-action="cancel"]')).toBeNull();
+  });
+  test('a non-owner admin, or the owner with finance writes off, sees none', async () => {
+    mockRole = 'admin';
+    useAwStatus.mockReturnValue({ ...ON, isSystemOwner: false });
+    await open();
+    expect(container.querySelector('[data-action="confirm"]')).toBeNull();
+    useAwStatus.mockReturnValue({ ...ON, isSystemOwner: true, financeWrites: false });
+    await open();
+    expect(container.querySelector('[data-action="confirm"]')).toBeNull();
+  });
 });

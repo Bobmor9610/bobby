@@ -10,7 +10,7 @@ const SOURCE_WORDS = { deduction: ['خصم', 'Deduction'], aw_receivable: ['مس
 
 // One settlement file: header, lines grouped by work type with the deductions applied to each, the footer (pay - deductions = net, summed
 // from the active lines in halalas), and the reserve / confirm / cancel actions.
-export default function SettlementFile({ lang = 'ar', readOnly = false, lookups, settlementId, onBack }) {
+export default function SettlementFile({ lang = 'ar', readOnly = false, canConfirm = false, lookups, settlementId, onBack }) {
   const ar = lang === 'ar';
   const [file, setFile] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -55,7 +55,7 @@ export default function SettlementFile({ lang = 'ar', readOnly = false, lookups,
         {' − '}{ar ? 'الخصومات' : 'Deductions'}: <span data-testid="footer-deductions">{money(fromHalalas(ded), lang)}</span>
         {' = '}{ar ? 'الصافي' : 'Net'}: <strong data-testid="footer-net">{money(fromHalalas(net), lang)}</strong>
       </footer>
-      {!readOnly ? <SettlementActions lang={lang} ctx={ctx} file={file} onDone={load} /> : null}
+      {!readOnly || (canConfirm && file.status === 'reserved') ? <SettlementActions lang={lang} ctx={ctx} file={file} confirmOnly={readOnly} onDone={load} /> : null}
     </article>
   );
 }

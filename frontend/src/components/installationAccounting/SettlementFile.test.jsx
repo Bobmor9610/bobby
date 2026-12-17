@@ -132,3 +132,22 @@ test('admin: the file is shown without any action button', async () => {
   expect(q('[data-action="cancel"]')).toBeNull();
   expect(q('[data-testid="footer"]')).not.toBeNull();
 });
+
+test('read-only with canConfirm (the system owner): a reserved file shows only the confirm action', async () => {
+  repository.settlement.mockResolvedValue(RESERVED);
+  await show({ readOnly: true, canConfirm: true });
+  expect(q('[data-action="confirm"]')).not.toBeNull();
+  expect(q('[data-action="cancel"]')).toBeNull();
+  expect(q('[data-action="reserve"]')).toBeNull();
+});
+
+test('read-only without canConfirm (a non-owner admin) shows no action at all', async () => {
+  repository.settlement.mockResolvedValue(RESERVED);
+  await show({ readOnly: true });
+  expect(q('[data-testid="settlement-actions"]')).toBeNull();
+});
+
+test('read-only with canConfirm still shows nothing on a draft (no confirm exists there)', async () => {
+  await show({ readOnly: true, canConfirm: true });
+  expect(q('[data-testid="settlement-actions"]')).toBeNull();
+});

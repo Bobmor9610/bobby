@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import repository from '../../repositories/installationAccountingRepository';
 import SettlementsSection from './SettlementsSection';
-import { change, click, tick } from './testUi';
+import { byText, change, click, tick } from './testUi';
 
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => 'k-1', default: {} }));
 jest.mock('../../repositories/installationAccountingRepository', () => ({ __esModule: true, default: {
@@ -75,7 +75,7 @@ test('the pay tab lists each accrual status and release needs a reason on awaiti
   await show();
   await click(rowOf(7).querySelector('[data-action="open-pay"]'));
   await tick();
-  expect(repository.contractorPay).toHaveBeenCalledWith(7);
+  expect(repository.contractorPay).toHaveBeenCalledWith(7, { limit: 100 });
   const r1 = container.querySelector('[data-testid="pay-row-101"]');
   const r2 = container.querySelector('[data-testid="pay-row-102"]');
   expect(r1.textContent).toContain('بانتظار التحصيل');
@@ -98,4 +98,25 @@ test('admin: cycle is text and there are no write buttons, including release', a
   await tick();
   expect(container.querySelector('[data-action="release"]')).toBeNull();
   expect(rowOf(7)).toBeNull();
+});
+
+test('a 409 on the cycle change shows the same conflict text as every other section', async () => {
+  repository.settlementCycle.mockRejectedValue({ response: { status: 409, data: { code: 'INST_VERSION_CONFLICT' } } });
+  await show();
+  await change(rowOf(7).querySelector('select[name="cycle"]'), 'monthly');
+  expect(container.querySelector('[role="alert"]').textContent).toContain('تغيّرت البيانات وأُعيد تحميلها');
+});
+
+test('the pay tab pages with the last accrualId as the cursor, so later rows are reachable', async () => {
+  const page = (from) => Array.from({ length: 100 }, (_, i) => ({ accrualId: from + i, serviceOrderId: 5, workType: 'Installation', executionDate: '2026-12-02', amount: '10.00', status: 'ready' }));
+  repository.contractorPay.mockResolvedValueOnce({ ...PAY, pay: page(1) }).mockResolvedValueOnce({ ...PAY, pay: [{ accrualId: 101, serviceOrderId: 9, workType: 'Delivery', executionDate: '2026-12-09', amount: '5.00', status: 'awaiting_collection' }] });
+  await show();
+  await click(rowOf(7).querySelector('[data-action="open-pay"]'));
+  await tick();
+  expect(container.querySelectorAll('[data-testid^="pay-row-"]')).toHaveLength(100);
+  await click(byText(container, 'button', 'تحميل المزيد'));
+  expect(repository.contractorPay).toHaveBeenLastCalledWith(7, { limit: 100, cursor: 100 });
+  expect(container.querySelectorAll('[data-testid^="pay-row-"]')).toHaveLength(101);
+  expect(container.querySelector('[data-testid="pay-row-101"] [data-action="release"]')).not.toBeNull();
+  expect(byText(container, 'button', 'تحميل المزيد')).toBeUndefined();
 });

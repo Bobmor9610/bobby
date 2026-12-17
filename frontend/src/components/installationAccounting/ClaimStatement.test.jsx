@@ -60,13 +60,13 @@ test('"إصدار" asks for confirmation with the expected count and gross, then
   expect(repository.claim).toHaveBeenCalledTimes(2);
 });
 
-test('on 409 INST_CLAIM_CHANGED the statement is reloaded', async () => {
-  repository.claimIssue.mockRejectedValue({ response: { status: 409, data: { code: 'INST_CLAIM_CHANGED' } } });
+test('on 409 INST_STATEMENT_CHANGED the statement is reloaded and the conflict text shows', async () => {
+  repository.claimIssue.mockRejectedValue({ response: { status: 409, data: { code: 'INST_STATEMENT_CHANGED' } } });
   await show();
   await click(byText(container, 'button', 'إصدار'));
   await click(container.querySelector('[data-action="issue-confirm"]'));
   expect(repository.claim).toHaveBeenCalledTimes(2);
-  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(container.querySelector('[role="alert"]').textContent).toContain('تغيّرت البيانات وأُعيد تحميلها');
 });
 
 test('issued statement: invoice number is sent with the version', async () => {
@@ -136,4 +136,12 @@ test('admin: reads the statement and the collection panel but sees no action but
   await show({ readOnly: true });
   expect(container.querySelector('[data-testid="stmt-collection"]')).not.toBeNull();
   expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['رجوع']);
+});
+
+test('the delivery and invoice inputs carry the Worker length limits', async () => {
+  repository.claim.mockResolvedValue(ISSUED);
+  await show();
+  expect(field('invoiceNumber').maxLength).toBe(60);
+  expect(field('recipient').maxLength).toBe(300);
+  expect(field('note').maxLength).toBe(500);
 });

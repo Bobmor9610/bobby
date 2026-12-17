@@ -10,6 +10,7 @@ import ClaimsSection from '../components/installationAccounting/ClaimsSection';
 import CollectionsSection from '../components/installationAccounting/CollectionsSection';
 import SettlementsSection from '../components/installationAccounting/SettlementsSection';
 import { SECTIONS, SECTION_TITLES, useLookups } from '../components/installationAccounting/shared';
+import { AW_WRITES_OFF_TEXT } from '../utils/awV2';
 import '../components/awFinance/AwFinance.css';
 
 // Sections render through this table.
@@ -32,14 +33,18 @@ export default function InstallationAccounting({ section: sectionProp }) {
   if (role !== 'accountant' && role !== 'admin') return null;
   const requested = sectionProp || params.section;
   const section = SECTIONS.includes(requested) ? requested : 'exceptions';
-  const readOnly = role === 'admin';
-  const basePath = readOnly ? '/admin/accounting/installations' : '/accountant/installations';
+  const isAdmin = role === 'admin';
+  // The accountant's write controls follow the finance writes flag; with it off they see what the admin sees, plus the notice.
+  const readOnly = isAdmin || !status.financeWrites;
+  // The system owner (admin) may still confirm a settlement transfer (as the contractor settlement screen allows); nothing else.
+  const canConfirm = status.financeWrites && (!isAdmin || status.isSystemOwner === true);
+  const basePath = isAdmin ? '/admin/accounting/installations' : '/accountant/installations';
   const enabled = status.awHttp && status.awWrites && status.financeHttp && status.installationHttp;
   return (
     <section className="page-shell finance-workspace" data-section="installation-accounting" dir={ar ? 'rtl' : 'ltr'}>
       <header className="panel">
         <h1>{ar ? 'محاسبة التركيب' : 'Installation accounting'}</h1>
-        {readOnly ? <p className="aw2-badge aw2-state-info">{ar ? 'عرض فقط' : 'Read-only'}</p> : null}
+        {isAdmin ? <p className="aw2-badge aw2-state-info">{ar ? 'عرض فقط' : 'Read-only'}</p> : null}
       </header>
       {status.loading ? <p role="status">{ar ? 'جارٍ التحميل...' : 'Loading...'}</p>
         : !enabled ? <article className="panel"><p role="status">{ar ? 'هذه الشاشة غير مفعّلة بعد.' : 'This screen is not enabled yet.'}</p></article>
@@ -52,8 +57,9 @@ export default function InstallationAccounting({ section: sectionProp }) {
                   </Link>
                 ))}
               </nav>
+              {!isAdmin && readOnly ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
               <SummaryBar lang={lang} />
-              <SectionBody section={section} lang={lang} readOnly={readOnly} basePath={basePath} />
+              <SectionBody section={section} lang={lang} readOnly={readOnly} canConfirm={canConfirm} basePath={basePath} />
             </>
           )}
     </section>

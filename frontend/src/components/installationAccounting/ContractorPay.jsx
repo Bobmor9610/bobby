@@ -3,6 +3,7 @@ import repository from '../../repositories/installationAccountingRepository';
 import useFinanceCommand from '../awFinance/useFinanceCommand';
 import { WORK_WORDS, money, num, useSectionCtx, word } from './shared';
 
+const PAGE = 100;
 const PAY_WORDS = {
   awaiting_collection: ['بانتظار التحصيل', 'Awaiting collection'], ready: ['جاهز', 'Ready'], reserved: ['محجوز', 'Reserved'], covered: ['مغطّى', 'Covered'],
   paid: ['مدفوع', 'Paid'], reversed: ['معكوس', 'Reversed'], approved: ['معتمد', 'Approved'],
@@ -12,10 +13,14 @@ const PAY_WORDS = {
 export default function ContractorPay({ lang = 'ar', readOnly = false, lookups, contractorId, onBack }) {
   const ar = lang === 'ar';
   const [state, setState] = useState({ loading: true, error: false, pay: [] });
+  const [moreError, setMoreError] = useState(false);
   const [releasing, setReleasing] = useState(null);
   const [reason, setReason] = useState('');
-  const load = useCallback(() => repository.contractorPay(contractorId).then(
+  const load = useCallback(() => repository.contractorPay(contractorId, { limit: PAGE }).then(
     (r) => setState({ loading: false, error: false, pay: r?.pay || [] }), () => setState({ loading: false, error: true, pay: [] })), [contractorId]);
+  // Oldest first, so later rows are reached with the last accrualId as the cursor.
+  const more = () => repository.contractorPay(contractorId, { limit: PAGE, cursor: state.pay[state.pay.length - 1].accrualId })
+    .then((r) => { setMoreError(false); setState((s) => ({ ...s, pay: [...s.pay, ...(r?.pay || [])] })); }, () => setMoreError(true));
   useEffect(() => { load(); }, [load]);
   const { ctx, message } = useSectionCtx(lang, load);
   const release = useFinanceCommand(ctx, 'release-pay', { onApplied: () => { setReleasing(null); setReason(''); load(); } });
@@ -35,6 +40,8 @@ export default function ContractorPay({ lang = 'ar', readOnly = false, lookups, 
                 <button type="button" data-action="release" onClick={() => { release.touch(); setReason(''); setReleasing(p.accrualId); }}>{ar ? 'إفراج' : 'Release'}</button>) : null}</td>
             </tr>))}</tbody>
         </table>)}
+      {moreError ? <p role="alert" className="aw2-error">{ar ? 'تعذّر تحميل المزيد.' : 'More could not be loaded.'}</p> : null}
+      {!state.loading && state.pay.length >= PAGE && state.pay.length % PAGE === 0 ? <button type="button" onClick={more}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
       {!readOnly && releasing ? (
         <div className="panel" data-testid="release-panel">
           <h3>{ar ? 'إفراج عن مستحق' : 'Release pay'} #{num(releasing, lang)}</h3>

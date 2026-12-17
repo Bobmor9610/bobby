@@ -11,7 +11,8 @@ const sendConfirm = (settlementId, body, key) => repository.settlementConfirm(se
 });
 
 // Reserve (draft), confirm the transfer (reserved) and cancel (either). Each sends the version it saw; the server refuses a moved file.
-export default function SettlementActions({ lang, ctx, file, onDone }) {
+// confirmOnly: the system owner acting as admin may confirm the transfer and nothing else.
+export default function SettlementActions({ lang, ctx, file, confirmOnly = false, onDone }) {
   const ar = lang === 'ar';
   const [panel, setPanel] = useState(null); // 'reserve' | 'confirm' | 'cancel'
   const [pick, setPick] = useState('');
@@ -29,12 +30,12 @@ export default function SettlementActions({ lang, ctx, file, onDone }) {
   return (
     <div data-testid="settlement-actions">
       <div className="aw2-actions">
-        {draft ? <button type="button" data-action="reserve" disabled={file.periodOpen || file.lineCount === 0} onClick={open('reserve')}>{ar ? 'حجز' : 'Reserve'}</button> : null}
+        {draft && !confirmOnly ? <button type="button" data-action="reserve" disabled={file.periodOpen || file.lineCount === 0} onClick={open('reserve')}>{ar ? 'حجز' : 'Reserve'}</button> : null}
         {reserved ? <button type="button" data-action="confirm" onClick={open('confirm')}>{ar ? 'تأكيد الحوالة' : 'Confirm transfer'}</button> : null}
-        <button type="button" data-action="cancel" onClick={open('cancel')}>{ar ? 'إلغاء' : 'Cancel'}</button>
+        {!confirmOnly ? <button type="button" data-action="cancel" onClick={open('cancel')}>{ar ? 'إلغاء' : 'Cancel'}</button> : null}
       </div>
       {draft && file.periodOpen ? <p>{ar ? 'الفترة ما زالت مفتوحة.' : 'The period is still open.'}</p> : null}
-      {panel === 'reserve' && draft ? (
+      {panel === 'reserve' && draft && !confirmOnly ? (
         <div className="panel" data-testid="reserve-confirm">
           <p>{ar ? `سيُحجز ${num(file.lineCount, lang)} بند بصافي ${money(file.netTotal, lang)}.` : `This reserves ${file.lineCount} line(s) with a net of ${money(file.netTotal, lang)}.`}</p>
           <button type="button" data-action="reserve-submit" disabled={reserve.busy}
@@ -56,7 +57,7 @@ export default function SettlementActions({ lang, ctx, file, onDone }) {
             {ar ? 'تأكيد التحويل المحدد' : 'Confirm selected transfer'}</button>
           <button type="button" onClick={close}>{ar ? 'إغلاق' : 'Close'}</button>
         </div>) : null}
-      {panel === 'cancel' ? (
+      {panel === 'cancel' && !confirmOnly ? (
         <div className="panel" data-testid="cancel-panel">
           <label className="aw2-field"><span>{ar ? 'السبب' : 'Reason'}</span>
             <textarea name="reason" value={reason} onChange={(e) => { cancel.touch(); setReason(e.target.value); }} /></label>

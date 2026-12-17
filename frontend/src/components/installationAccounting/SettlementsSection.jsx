@@ -10,7 +10,7 @@ const STATUS_WORDS = { draft: ['مسودة', 'Draft'], reserved: ['محجوزة'
 
 // One row per contractor: cycle, awaiting and ready counts, and the open drafts and reservations (each opens its file).
 // The badge opens the deductions panel; "المستحقات" opens the contractor's pay tab.
-export default function SettlementsSection({ lang = 'ar', readOnly = false, lookups }) {
+export default function SettlementsSection({ lang = 'ar', readOnly = false, canConfirm = false, lookups }) {
   const ar = lang === 'ar';
   const [state, setState] = useState({ loading: true, error: false, data: null });
   const [view, setView] = useState({ kind: 'overview' });
@@ -20,7 +20,7 @@ export default function SettlementsSection({ lang = 'ar', readOnly = false, look
   const { ctx, message } = useSectionCtx(lang, load);
   const cycle = useFinanceCommand(ctx, 'settlement-cycle', { onApplied: load });
   const back = () => { setView({ kind: 'overview' }); load(); };
-  if (view.kind === 'file') return <SettlementFile lang={lang} readOnly={readOnly} lookups={lookups} settlementId={view.id} onBack={back} />;
+  if (view.kind === 'file') return <SettlementFile lang={lang} readOnly={readOnly} canConfirm={canConfirm} lookups={lookups} settlementId={view.id} onBack={back} />;
   if (view.kind === 'pay') return <ContractorPay lang={lang} readOnly={readOnly} lookups={lookups} contractorId={view.id} onBack={back} />;
   if (view.kind === 'deductions') return <DeductionsPanel lang={lang} readOnly={readOnly} lookups={lookups} contractorId={view.id} onBack={back} />;
   if (state.loading) return <p role="status">{ar ? 'جارٍ التحميل...' : 'Loading...'}</p>;

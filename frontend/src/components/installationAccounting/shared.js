@@ -85,4 +85,7 @@ export function fromHalalas(halalas) {
   const abs = Math.abs(halalas);
   return `${halalas < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
+// What a saved price rule says about when the open accruals are repriced (shared by the rules screen and the accrual list).
+export const REPRICE_WORDS = { now: ['يجري التسعير الآن', 'Pricing is running now'], next_sweep: ['تُطبّق في الدورة القادمة', 'Applied in the next sweep'] };
+export const MAX_STATEMENT_BYTES = 5 * 1024 * 1024; // edge-api bankStatementCsv.js
 export const CYCLE_WORDS = { weekly: ['أسبوعي', 'Weekly'], semimonthly: ['نصف شهري', 'Twice a month'], monthly: ['شهري', 'Monthly'] };

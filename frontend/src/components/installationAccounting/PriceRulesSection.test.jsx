@@ -112,11 +112,19 @@ test('a 409 reply reloads the list and says the data changed', async () => {
   await show();
   await click(container.querySelector('[data-testid="rule-2"] [data-action="rule-retire"]'));
   expect(repository.priceRules).toHaveBeenCalledTimes(2);
-  expect(container.querySelector('[role="alert"]').textContent).toContain('تغيّرت البيانات');
+  expect(container.querySelector('[role="alert"]').textContent).toContain('تغيّرت البيانات وأُعيد تحميلها');
 });
 
 test('admin: the list shows but no action button exists', async () => {
   await show({ readOnly: true });
   expect(container.querySelectorAll('[data-testid^="rule-"]').length).toBeGreaterThan(0);
   expect(container.querySelectorAll('button')).toHaveLength(0);
+});
+
+test('a failed preview shows the Worker code message (more than 5000 open accruals)', async () => {
+  repository.priceRulePreview.mockRejectedValue({ response: { status: 409, data: { code: 'INST_PREVIEW_TOO_LARGE' } } });
+  await show();
+  await fill();
+  await click(previewButton());
+  expect(container.querySelector('[role="alert"]').textContent).toContain('5000');
 });

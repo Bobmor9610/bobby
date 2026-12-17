@@ -150,3 +150,60 @@ test('admin: sees imports and receipts but no import form and no action button',
   expect(container.querySelector('input[type="file"]')).toBeNull();
   expect(container.querySelectorAll('button')).toHaveLength(0);
 });
+
+test('a 413 import reply shows the 5 MB limit', async () => {
+  repository.bankImportPreview.mockResolvedValue(PREVIEW);
+  repository.bankImport.mockRejectedValue({ response: { status: 413, data: { code: 'INST_STATEMENT_TOO_LARGE' } } });
+  await show();
+  await chooseFile(field('statementFile'), FILE);
+  await click(byText(container, 'button', 'معاينة'));
+  await click(byText(container, 'button', 'استيراد'));
+  expect(container.querySelector('[role="alert"]').textContent).toContain('5 ميجابايت');
+});
+
+test('a file above 5 MB is refused before any call', async () => {
+  await show();
+  const big = new File(['x'], 'big.csv', { type: 'text/csv' });
+  Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 });
+  await chooseFile(field('statementFile'), big);
+  expect(container.querySelector('[role="alert"]').textContent).toContain('5 ميجابايت');
+  expect(byText(container, 'button', 'معاينة').disabled).toBe(true);
+  expect(repository.bankImportPreview).not.toHaveBeenCalled();
+});
+
+test('the preview shows the warnings and the skipped count the Worker returns', async () => {
+  repository.bankImportPreview.mockResolvedValue({ ...PREVIEW, warnings: [{ row: 0, code: 'BALANCE_CHAIN_BROKEN' }] });
+  await show();
+  await chooseFile(field('statementFile'), FILE);
+  await click(byText(container, 'button', 'معاينة'));
+  const out = container.querySelector('[data-testid="import-preview"]');
+  expect(out.querySelector('[data-testid="import-warning"]')).not.toBeNull();
+  expect(out.textContent).toContain('متجاهَلة');
+});
+
+test('allocation: the limit message prints money, and more than 500 selected lines disables the submit with a hint', async () => {
+  const lines = Array.from({ length: 501 }, (_, i) => ({ claimLineId: 1000 + i, orderReference: `X${i}`, gross: '1.00', allocated: '0.00', writtenOff: '0.00', due: '1.00', disputed: '0.00', status: 'open' }));
+  repository.claimCollection.mockResolvedValue({ ...COLLECTION, lines });
+  repository.bankReceipts.mockResolvedValue([{ ...RECEIPT, available: '9999.00' }]);
+  await show();
+  await click(container.querySelector('[data-testid="receipt-31"] [data-action="match"]'));
+  await click(container.querySelector('[data-testid="suggestion-11"] button'));
+  const pickLines = (from, to) => act(async () => { for (let i = from; i < to; i += 1) container.querySelector(`[data-testid="alloc-line-${1000 + i}"] input`).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  await pickLines(0, 500);
+  expect(container.querySelector('[data-action="allocate-submit"]').disabled).toBe(false);
+  await pickLines(500, 501);
+  expect(container.querySelector('[data-action="allocate-submit"]').disabled).toBe(true);
+  expect(container.querySelector('[data-testid="alloc-limit-hint"]').textContent).toContain('٥٠٠');
+}, 60000);
+
+test('allocation: the amount above the limit says the limit in the page money format', async () => {
+  repository.bankReceipts.mockResolvedValue([{ ...RECEIPT, available: '1234.50' }]);
+  await show();
+  await click(container.querySelector('[data-testid="receipt-31"] [data-action="match"]'));
+  await click(container.querySelector('[data-testid="suggestion-11"] button'));
+  await click(container.querySelector('[data-testid="alloc-line-901"] input'));
+  await change(field('allocAmount'), '200');
+  const alert = [...container.querySelectorAll('[role="alert"]')].map((e) => e.textContent).join('|');
+  expect(alert).toContain('١١٥٫٠٠');
+  expect(container.querySelector('[data-action="allocate-submit"]').disabled).toBe(true);
+});

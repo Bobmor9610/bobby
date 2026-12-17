@@ -96,3 +96,15 @@ test('admin: rows show but no action button, checkbox or form entry exists', asy
   expect(container.querySelector('input[type="checkbox"]')).toBeNull();
   expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['رجوع']);
 });
+
+test('creating a rule from the list shows the same repriceAt notice as the rules screen', async () => {
+  repository.priceRulePreview.mockResolvedValue({ duplicate: false, resolves: { count: 1, total: '40.00' }, changes: { count: 0, oldTotal: '0.00', newTotal: '0.00' }, unchanged: 0, sample: [] });
+  repository.priceRuleCreate.mockResolvedValue({ ruleId: 9, repriceAt: 'next_sweep' });
+  await show();
+  await click(byText(container, 'button', 'إنشاء قاعدة سعر'));
+  await change(field('amount'), '40');
+  await change(field('sourceReference'), 'عقد');
+  await click(byText(container, 'button', 'معاينة'));
+  await click(container.querySelector('[data-action="rule-save"]'));
+  expect(container.querySelector('[role="status"]').textContent).toContain('تُطبّق في الدورة القادمة');
+});

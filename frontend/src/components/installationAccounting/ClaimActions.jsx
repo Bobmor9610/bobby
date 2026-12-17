@@ -24,7 +24,7 @@ export default function ClaimActions({ lang, ctx, stmt, onDone }) {
     <div data-testid="claim-actions">
       <form className="panel" onSubmit={(e) => e.preventDefault()}>
         <h3>{ar ? 'رقم الفاتورة' : 'Invoice number'}</h3>
-        <input name="invoiceNumber" value={invoice} onChange={(e) => { invoiceCmd.touch(); setInvoice(e.target.value); }} />
+        <input name="invoiceNumber" maxLength={60} value={invoice} onChange={(e) => { invoiceCmd.touch(); setInvoice(e.target.value); }} />
         <button type="button" data-action="invoice-submit" disabled={!invoice.trim() || invoiceCmd.busy}
           onClick={() => invoiceCmd.run(() => ({ expectedVersion: stmt.version, invoiceNumber: invoice.trim() }), (body, key) => repository.claimInvoice(stmt.statementId, body, key))}>
           {ar ? 'تسجيل رقم الفاتورة' : 'Record invoice number'}</button>
@@ -32,9 +32,9 @@ export default function ClaimActions({ lang, ctx, stmt, onDone }) {
       <form className="panel" onSubmit={(e) => e.preventDefault()}>
         <h3>{ar ? 'تسجيل الإرسال' : 'Record delivery'}</h3>
         <label className="aw2-field"><span>{ar ? 'القناة' : 'Channel'}</span>{select('channel', CHANNELS)}</label>
-        <label className="aw2-field"><span>{ar ? 'المستلم' : 'Recipient'}</span><input name="recipient" value={delivery.recipient} onChange={editDelivery('recipient')} /></label>
+        <label className="aw2-field"><span>{ar ? 'المستلم' : 'Recipient'}</span><input name="recipient" maxLength={300} value={delivery.recipient} onChange={editDelivery('recipient')} /></label>
         <label className="aw2-field"><span>{ar ? 'النتيجة' : 'Outcome'}</span>{select('outcome', OUTCOMES)}</label>
-        <label className="aw2-field"><span>{ar ? 'ملاحظة' : 'Note'}</span><input name="note" value={delivery.note} onChange={editDelivery('note')} /></label>
+        <label className="aw2-field"><span>{ar ? 'ملاحظة' : 'Note'}</span><input name="note" maxLength={500} value={delivery.note} onChange={editDelivery('note')} /></label>
         <button type="button" data-action="delivery-submit" disabled={!delivery.recipient.trim() || deliveryCmd.busy}
           onClick={() => deliveryCmd.run(() => ({ channel: delivery.channel, recipient: delivery.recipient.trim(), outcome: delivery.outcome, note: delivery.note.trim() }),
             (body, key) => repository.claimDelivery(stmt.statementId, body, key))}>{ar ? 'تسجيل الإرسال' : 'Record delivery'}</button>

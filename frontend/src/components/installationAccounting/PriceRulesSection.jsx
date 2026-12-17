@@ -2,13 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
 import useFinanceCommand from '../awFinance/useFinanceCommand';
 import PriceRuleForm from './PriceRuleForm';
-import { BASIS_WORDS, SIDE_WORDS, WORK_WORDS, money, num, useSectionCtx, word } from './shared';
-
-const REPRICE = { now: ['يجري التسعير الآن', 'Pricing is running now'], next_sweep: ['تُطبّق في الدورة القادمة', 'Applied in the next sweep'] };
+import { BASIS_WORDS, REPRICE_WORDS, SIDE_WORDS, WORK_WORDS, money, num, useSectionCtx, word } from './shared';
 
 function RuleRow({ rule, lookups, lang, readOnly, ctx, reload, onNotice }) {
   const ar = lang === 'ar';
-  const act = useFinanceCommand(ctx, `rule-${rule.ruleId}`, { onApplied: () => { onNotice(''); reload(); }, onConflict: () => { ctx.setMessage(ar ? 'تغيّرت البيانات. أُعيد تحميل القائمة.' : 'The data changed. The list was reloaded.'); reload(); } });
+  const act = useFinanceCommand(ctx, `rule-${rule.ruleId}`, { onApplied: () => { onNotice(''); reload(); } });
   const send = (action) => act.run(() => ({ expectedVersion: rule.version, action }), (body, key) => repository.priceRuleAction(rule.ruleId, body, key));
   const who = rule.side === 'claim' ? (rule.customerAccountId ? lookups.accountName(rule.customerAccountId) : '—') : (rule.contractorTechnicianId ? lookups.contractorName(rule.contractorTechnicianId) : (ar ? 'كل المقاولين' : 'All contractors'));
   return (
@@ -41,7 +39,7 @@ export default function PriceRulesSection({ lang = 'ar', readOnly = false, looku
   const reload = useCallback(() => load(filters), [filters, load]);
   const { ctx, message } = useSectionCtx(lang, reload);
   const setFilter = (name) => (event) => setFilters((f) => ({ ...f, [name]: event.target.value, cursor: '' }));
-  const saved = (result) => { setNotice(word(REPRICE, result?.repriceAt, lang)); setCreating(false); reload(); };
+  const saved = (result) => { setNotice(word(REPRICE_WORDS, result?.repriceAt, lang)); setCreating(false); reload(); };
   const filter = (name, map, all) => (
     <select name={name} value={filters[name === 'filterSide' ? 'side' : 'status']} onChange={setFilter(name === 'filterSide' ? 'side' : 'status')} aria-label={all}>
       <option value="">{all}</option>{Object.entries(map).map(([k, v]) => <option key={k} value={k}>{v[ar ? 0 : 1]}</option>)}</select>);

@@ -9,7 +9,7 @@ const KIND_WORDS = {
   pending_corrections: ['تصحيحات معلّقة', 'Pending corrections'], failed_deliveries: ['إرسالات فاشلة', 'Failed deliveries'],
 };
 
-// The six exception cards. The blocked-accruals card opens its groups (accountant only); a group opens the accrual list for that scope.
+// The six exception cards. The blocked-accruals card opens its groups (the admin can read them too); a group opens the accrual list for that scope.
 export default function ExceptionsSection({ lang = 'ar', readOnly = false, lookups }) {
   const ar = lang === 'ar';
   const [box, setBox] = useState({ loading: true, error: false, categories: [] });

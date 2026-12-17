@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
 import useFinanceCommand from '../awFinance/useFinanceCommand';
 import { moneyField } from '../awFinance/settlementShared';
-import { fromHalalas, money, toHalalas } from './shared';
+import { fromHalalas, money, num, toHalalas } from './shared';
+
+const MAX_LINES = 500; // the Worker allocation limit
 
 // Allocates one open receipt to selected lines of ONE statement. Suggestions come from the server; the amount defaults to the smaller of
 // the receipt's available amount and the selected remaining, computed in integer halalas (never floats).
@@ -26,7 +28,9 @@ export default function AllocatePanel({ lang, ctx, receipt, onClose, onDone }) {
   const limit = Math.min(toHalalas(receipt.available), remaining);
   const amountText = typed === null ? (chosen.length ? fromHalalas(limit) : '') : typed;
   const field = moneyField(amountText, { ar });
-  const tooMuch = !field.error && toHalalas(field.value) > limit;
+  // The bound itself is moneyField's; the message below prints it in the page money format.
+  const tooMuch = !field.error && Boolean(moneyField(amountText, { ar, max: fromHalalas(limit) }).error);
+  const overLines = selected.length > MAX_LINES;
   const toggle = (id) => { cmd.touch(); setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])); setTyped(null); };
   const { data } = suggest;
   return (
@@ -50,8 +54,9 @@ export default function AllocatePanel({ lang, ctx, receipt, onClose, onDone }) {
           <label className="aw2-field"><span>{ar ? 'المبلغ' : 'Amount'}</span>
             <input name="allocAmount" inputMode="decimal" value={amountText} onChange={(e) => { cmd.touch(); setTyped(e.target.value); }} /></label>
           {amountText && field.error ? <p role="alert" className="aw2-error">{field.error}</p> : null}
-          {tooMuch ? <p role="alert" className="aw2-error">{ar ? `المبلغ أكبر من المتاح أو المتبقي (${fromHalalas(limit)}).` : `The amount is above what is available or remaining (${fromHalalas(limit)}).`}</p> : null}
-          <button type="button" data-action="allocate-submit" disabled={!chosen.length || Boolean(field.error) || tooMuch || cmd.busy}
+          {tooMuch ? <p role="alert" className="aw2-error">{ar ? `المبلغ أكبر من المتاح أو المتبقي (${money(fromHalalas(limit), lang)}).` : `The amount is above what is available or remaining (${money(fromHalalas(limit), lang)}).`}</p> : null}
+          {overLines ? <p role="alert" className="aw2-error" data-testid="alloc-limit-hint">{ar ? `الحد الأقصى ${num(MAX_LINES, lang)} بندًا في المطابقة الواحدة. ألغِ تحديد بعضها.` : `At most ${MAX_LINES} lines per match. Unselect some.`}</p> : null}
+          <button type="button" data-action="allocate-submit" disabled={!chosen.length || overLines || Boolean(field.error) || tooMuch || cmd.busy}
             onClick={() => cmd.run(() => ({ statementId: statement.statementId, lineIds: chosen.map((l) => l.claimLineId), amount: field.value }),
               (body, key) => repository.bankAllocate(receipt.bankTransactionId, body, key))}>{ar ? 'تخصيص' : 'Allocate'}</button>
         </div>) : null}

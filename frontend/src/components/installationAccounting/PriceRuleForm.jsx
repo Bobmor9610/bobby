@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
+import { awV2Message } from '../../utils/awV2';
 import { riyadhToday } from '../../utils/riyadhDate';
 import useFinanceCommand from '../awFinance/useFinanceCommand';
 import { moneyField } from '../awFinance/settlementShared';
@@ -58,8 +59,8 @@ export default function PriceRuleForm({ lang = 'ar', ctx, lookups, initial = {},
     try {
       const result = await repository.priceRulePreview(rule);
       if (mark === edits.current) setPreview(result);
-    } catch {
-      if (mark === edits.current) setPreviewError(ar ? 'تعذّرت المعاينة. تحقّق من القيم وأعد المحاولة.' : 'The preview failed. Check the values and retry.');
+    } catch (error) {
+      if (mark === edits.current) setPreviewError(awV2Message(error, lang));
     } finally { setPreviewBusy(false); }
   };
   const save = () => cmd.run(() => rule, (body, key) => repository.priceRuleCreate(body, key));

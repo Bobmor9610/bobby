@@ -8,7 +8,7 @@ const STATUS_WORDS = { suggested: ['مقترح', 'Suggested'], approved: ['مع�
 const EMPTY = { contractor: '', serviceOrderId: '', amount: '', reason: '', reference: '' };
 
 // The contractor's open and suggested deductions (from contractorPay), and the three writes: record one, decide a suggested one
-// (approve, or dismiss with a note of at least 3 characters), and adjust one by a signed amount with a reason.
+// (approve, or dismiss with a note of at least 3 characters), and adjust one by a positive reduction with a reason.
 export default function DeductionsPanel({ lang = 'ar', readOnly = false, lookups, contractorId, onBack }) {
   const ar = lang === 'ar';
   const [viewed, setViewed] = useState(String(contractorId));
