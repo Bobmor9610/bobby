@@ -174,7 +174,7 @@ begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant']);
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_record_copper_decision', p_fingerprint);
   if replay is not null then return replay; end if;
-  if p_decision not in ('approved', 'partial', 'rejected') or length(why) > 500 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  if p_decision is null or p_decision not in ('approved', 'partial', 'rejected') or length(why) > 500 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   if p_decision = 'rejected' then
     if p_approved_amount is not null then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
     amt := 0;
@@ -187,6 +187,8 @@ begin
   if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
   if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
   if c.status <> 'submitted' then raise exception 'INST_COPPER_STATE' using errcode = 'PT409'; end if;
+  if (p_decision = 'approved' and amt < c.receipt_amount) or (p_decision = 'partial' and amt >= c.receipt_amount) then
+    raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   update public.installation_copper_claims set zamil_approved_amount = amt,
     status = case p_decision when 'approved' then 'zamil_approved' when 'partial' then 'zamil_partial' else 'zamil_rejected' end,
     version = version + 1, updated_at = now() where id = c.id returning * into c;
@@ -206,13 +208,13 @@ begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant']);
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'inst_finalize_copper_claim', p_fingerprint);
   if replay is not null then return replay; end if;
-  if length(why) > 500 then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  if length(why) > 500 or p_choice is null then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   select * into c from public.installation_copper_claims where id = p_claim_id for update;
   if not found then raise exception 'INST_COPPER_NOT_FOUND' using errcode = 'P0001'; end if;
   if c.version is distinct from p_expected_version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
   if c.status = 'final' then raise exception 'INST_COPPER_FINAL' using errcode = 'PT409'; end if;
   if c.status = 'zamil_approved' and p_choice = 'receipt' then
-    outcome := 'approved'; reimb := c.receipt_amount; who := case when c.zamil_approved_amount >= c.receipt_amount then 'none' else 'company' end;
+    outcome := 'approved'; reimb := c.receipt_amount; who := 'none';
   elsif c.status = 'zamil_partial' and p_choice in ('receipt', 'approved') and length(why) >= 3 then
     outcome := 'partial';
     reimb := case when p_choice = 'receipt' then c.receipt_amount else least(c.zamil_approved_amount, c.receipt_amount) end;

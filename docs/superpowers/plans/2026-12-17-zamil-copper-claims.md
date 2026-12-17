@@ -273,12 +273,12 @@ $$;
 **Interfaces — Produces:**
 - `inst_submit_copper_claim(p_claim_id bigint, p_expected_version integer, p_zamil_request_number text, p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '') returns jsonb`. It is allowed from `recorded` (event `submitted`) and from `zamil_partial` / `zamil_rejected` (event `resubmitted`, which clears `zamil_approved_amount`).
 - `inst_record_copper_decision(p_claim_id bigint, p_expected_version integer, p_decision text, p_approved_amount text, p_note text, p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '') returns jsonb`. The decision is one of `approved`, `partial` or `rejected`, from `submitted`. It sets `zamil_approved_amount`:
-  - `approved`: the given amount, which must be > 0;
-  - `partial`: the given amount, which must be > 0;
+  - `approved`: the given amount, which must be ≥ the receipt amount;
+  - `partial`: the given amount, which must be strictly between 0 and the receipt amount;
   - `rejected`: 0.
   - The status becomes `zamil_approved`, `zamil_partial` or `zamil_rejected`.
 - `inst_finalize_copper_claim(p_claim_id bigint, p_expected_version integer, p_choice text, p_reason text, p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '') returns jsonb`. It is allowed from `zamil_approved`, `zamil_partial` and `zamil_rejected`. The rules:
-  - From `zamil_approved`: `p_choice` must be `receipt`. Outcome `approved`, reimbursement = the receipt, bearer `none` when approved ≥ receipt, else `company`.
+  - From `zamil_approved`: `p_choice` must be `receipt`. Outcome `approved`, reimbursement = the receipt, bearer `none`.
   - From `zamil_partial`: `p_choice` is `receipt` (reimbursement = receipt, bearer `company`) or `approved` (reimbursement = least(approved, receipt), bearer `technician`). The reason is required.
   - From `zamil_rejected`: `p_choice` is `company` (reimbursement = receipt, bearer `company`) or `technician` (reimbursement 0, bearer `technician`). The reason is required.
   - Any other combination → `INST_PAYLOAD_INVALID`. A claim already `final` → `INST_COPPER_FINAL`.
