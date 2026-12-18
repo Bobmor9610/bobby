@@ -10,14 +10,16 @@ const PAY_WORDS = {
 };
 
 // A contractor's pay accruals with each status. "إفراج" (with a reason) releases a pay that waits for the customer's collection.
+// Below them, «تعويضات النحاس»: final copper reimbursements, ready for the next settlement or reserved in one.
 export default function ContractorPay({ lang = 'ar', readOnly = false, lookups, contractorId, onBack }) {
   const ar = lang === 'ar';
-  const [state, setState] = useState({ loading: true, error: false, pay: [] });
+  const [state, setState] = useState({ loading: true, error: false, pay: [], copper: [] });
   const [moreError, setMoreError] = useState(false);
   const [releasing, setReleasing] = useState(null);
   const [reason, setReason] = useState('');
   const load = useCallback(() => repository.contractorPay(contractorId, { limit: PAGE }).then(
-    (r) => setState({ loading: false, error: false, pay: r?.pay || [] }), () => setState({ loading: false, error: true, pay: [] })), [contractorId]);
+    (r) => setState({ loading: false, error: false, pay: r?.pay || [], copper: r?.copper || [] }),
+    () => setState({ loading: false, error: true, pay: [], copper: [] })), [contractorId]);
   // Oldest first, so later rows are reached with the last accrualId as the cursor.
   const more = () => repository.contractorPay(contractorId, { limit: PAGE, cursor: state.pay[state.pay.length - 1].accrualId })
     .then((r) => { setMoreError(false); setState((s) => ({ ...s, pay: [...s.pay, ...(r?.pay || [])] })); }, () => setMoreError(true));
@@ -40,6 +42,16 @@ export default function ContractorPay({ lang = 'ar', readOnly = false, lookups, 
                 <button type="button" data-action="release" onClick={() => { release.touch(); setReason(''); setReleasing(p.accrualId); }}>{ar ? 'إفراج' : 'Release'}</button>) : null}</td>
             </tr>))}</tbody>
         </table>)}
+      {!state.loading && !state.error && state.copper.length ? (
+        <table data-testid="copper-pay">
+          <caption>{ar ? 'تعويضات النحاس' : 'Copper reimbursements'}</caption>
+          <thead><tr>{(ar ? ['الطلب', 'طلب الزامل', 'المبلغ', 'الحالة'] : ['Order', 'Zamil request', 'Amount', 'Status']).map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>{state.copper.map((c) => (
+            <tr key={c.claimId} data-testid={`copper-row-${c.claimId}`}>
+              <td>{c.orderReference || `#${num(c.serviceOrderId, lang)}`}</td><td>{c.zamilRequestNumber || '—'}</td><td>{money(c.amount, lang)}</td>
+              <td>{c.status === 'reserved' ? (ar ? `محجوز في تسوية #${num(c.settlementId, lang)}` : `Reserved in settlement #${c.settlementId}`) : (ar ? 'جاهز للتسوية' : 'Ready for settlement')}</td>
+            </tr>))}</tbody>
+        </table>) : null}
       {moreError ? <p role="alert" className="aw2-error">{ar ? 'تعذّر تحميل المزيد.' : 'More could not be loaded.'}</p> : null}
       {!state.loading && state.pay.length >= PAGE && state.pay.length % PAGE === 0 ? <button type="button" onClick={more}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
       {!readOnly && releasing ? (

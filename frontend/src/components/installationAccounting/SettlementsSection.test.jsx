@@ -18,14 +18,17 @@ const OVERVIEW = {
   ],
   suggestedDeductions: 3,
   contractors: [
-    { contractorTechnicianId: 7, cycle: 'weekly', awaitingCount: 4, readyCount: 6 },
+    { contractorTechnicianId: 7, cycle: 'weekly', awaitingCount: 4, readyCount: 6, copperReadyCount: 2, copperReadyTotal: '120.50' },
     { contractorTechnicianId: 8, cycle: 'monthly', awaitingCount: 0, readyCount: 1 },
   ],
 };
 const PAY = { contractorTechnicianId: 7, cycle: 'weekly', pay: [
   { accrualId: 101, serviceOrderId: 5, workType: 'Installation', executionDate: '2026-12-02', amount: '300.00', status: 'awaiting_collection', collection: 'open' },
   { accrualId: 102, serviceOrderId: 6, workType: 'Delivery', executionDate: '2026-12-03', amount: '100.00', status: 'ready', collection: 'collected' }],
-  deductions: [], awReceivables: [] };
+  deductions: [], awReceivables: [],
+  copper: [
+    { claimId: 61, serviceOrderId: 5, orderReference: 'SO-1', zamilRequestNumber: 'ZR-501', amount: '75.25', finalizedAt: '2026-12-05T10:00:00Z', settlementId: null, status: 'ready' },
+    { claimId: 62, serviceOrderId: 6, orderReference: '', zamilRequestNumber: 'ZR-502', amount: '45.25', finalizedAt: '2026-12-06T10:00:00Z', settlementId: 22, status: 'reserved' }] };
 const lookups = { accountName: (id) => `A${id}`, contractorName: (id) => `C${id}`, accounts: [], contractors: [{ id: 7, name: 'C7' }, { id: 8, name: 'C8' }], bankProfiles: [] };
 let container; let root;
 beforeEach(() => {
@@ -119,4 +122,37 @@ test('the pay tab pages with the last accrualId as the cursor, so later rows are
   expect(container.querySelectorAll('[data-testid^="pay-row-"]')).toHaveLength(101);
   expect(container.querySelector('[data-testid="pay-row-101"] [data-action="release"]')).not.toBeNull();
   expect(byText(container, 'button', 'تحميل المزيد')).toBeUndefined();
+});
+
+test('the ready column shows the copper ready count next to the pay ready count when the overview has one', async () => {
+  await show();
+  expect(rowOf(7).querySelector('[data-testid="ready"]').textContent).toBe('٦');
+  expect(rowOf(7).querySelector('[data-testid="copper-ready"]').textContent).toBe('نحاس: ٢ · ١٢٠٫٥٠');
+  expect(rowOf(8).querySelector('[data-testid="copper-ready"]')).toBeNull();
+  expect(rowOf(8).querySelector('[data-testid="ready"]').textContent).toBe('١');
+});
+
+test('the pay tab lists copper reimbursements: order or Zamil number, amount, and ready or reserved in a settlement', async () => {
+  await show();
+  await click(rowOf(7).querySelector('[data-action="open-pay"]'));
+  await tick();
+  const table = container.querySelector('[data-testid="copper-pay"]');
+  expect(table.querySelector('caption').textContent).toBe('تعويضات النحاس');
+  const c1 = container.querySelector('[data-testid="copper-row-61"]').textContent;
+  expect(c1).toContain('SO-1');
+  expect(c1).toContain('ZR-501');
+  expect(c1).toContain('٧٥٫٢٥');
+  expect(c1).toContain('جاهز للتسوية');
+  const c2 = container.querySelector('[data-testid="copper-row-62"]').textContent;
+  expect(c2).toContain('#٦');
+  expect(c2).toContain('ZR-502');
+  expect(c2).toContain('محجوز في تسوية #٢٢');
+});
+
+test('the pay tab shows no copper table when the contractor has no copper reimbursement', async () => {
+  repository.contractorPay.mockResolvedValue({ ...PAY, copper: [] });
+  await show();
+  await click(rowOf(7).querySelector('[data-action="open-pay"]'));
+  await tick();
+  expect(container.querySelector('[data-testid="copper-pay"]')).toBeNull();
 });

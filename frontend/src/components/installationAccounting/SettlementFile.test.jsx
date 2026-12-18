@@ -151,3 +151,80 @@ test('read-only with canConfirm still shows nothing on a draft (no confirm exist
   await show({ readOnly: true, canConfirm: true });
   expect(q('[data-testid="settlement-actions"]')).toBeNull();
 });
+
+const addition = (o) => ({ additionId: null, claimId: 61, serviceOrderId: 5, orderReference: 'SO-1', zamilRequestNumber: 'ZR-501', amount: '75.25', active: true, ...o });
+const WITH_COPPER = { ...DRAFT, additionTotal: '120.50', netTotal: '770.30',
+  additions: [addition({ claimId: 61, zamilRequestNumber: 'ZR-501', amount: '75.25' }), addition({ claimId: 62, serviceOrderId: 6, orderReference: 'SO-2', zamilRequestNumber: 'ZR-502', amount: '45.25' })] };
+const ONLY_COPPER = { ...DRAFT, lineCount: 0, payTotal: '0.00', deductionTotal: '0.00', additionTotal: '75.25', netTotal: '75.25', lines: [], deductions: [],
+  additions: [addition({ claimId: 61, amount: '75.25' })] };
+
+test('copper additions are listed under «إضافات» with the Zamil request number and the amount', async () => {
+  repository.settlement.mockResolvedValue(WITH_COPPER);
+  await show();
+  const section = q('[data-testid="additions"]');
+  expect(section.querySelector('h3').textContent).toBe('إضافات');
+  const a1 = q('[data-testid="addition-61"]').textContent;
+  expect(a1).toContain('تعويض نحاس – طلب الزامل رقم ZR-501');
+  expect(a1).toContain('SO-1');
+  expect(a1).toContain('٧٥٫٢٥');
+  expect(q('[data-testid="addition-62"]').textContent).toContain('ZR-502');
+});
+
+test('no additions: the «إضافات» section is not shown and the footer additions read zero', async () => {
+  await show();
+  expect(q('[data-testid="additions"]')).toBeNull();
+  expect(q('[data-testid="footer-additions"]').textContent).toBe('٠٫٠٠');
+});
+
+test('the footer is pay + additions − deductions, and the net equals Σ line nets + Σ additions in halalas', async () => {
+  repository.settlement.mockResolvedValue(WITH_COPPER);
+  await show();
+  const footer = q('[data-testid="footer"]');
+  const lineNets = WITH_COPPER.lines.reduce((s, l) => s + toHalalas(l.netAmount), 0);
+  const adds = WITH_COPPER.additions.reduce((s, a) => s + toHalalas(a.amount), 0);
+  const pay = WITH_COPPER.lines.reduce((s, l) => s + toHalalas(l.payAmount), 0);
+  const ded = WITH_COPPER.lines.reduce((s, l) => s + toHalalas(l.deductionAmount), 0);
+  expect(lineNets + adds).toBe(77030);
+  expect(pay + adds - ded).toBe(lineNets + adds);
+  expect(toHalalas(WITH_COPPER.netTotal)).toBe(lineNets + adds);
+  expect(footer.querySelector('[data-testid="footer-pay"]').textContent).toBe('٧٠٠٫١٠');
+  expect(footer.querySelector('[data-testid="footer-additions"]').textContent).toBe('١٢٠٫٥٠');
+  expect(footer.querySelector('[data-testid="footer-deductions"]').textContent).toBe('٥٠٫٣٠');
+  expect(footer.querySelector('[data-testid="footer-net"]').textContent).toBe('٧٧٠٫٣٠');
+});
+
+test('an inactive addition (a canceled settlement) is not counted in the footer', async () => {
+  repository.settlement.mockResolvedValue({ ...WITH_COPPER, status: 'canceled', additions: [addition({ claimId: 61, amount: '75.25', active: false })] });
+  await show();
+  expect(q('[data-testid="footer-additions"]').textContent).toBe('٠٫٠٠');
+  expect(q('[data-testid="footer-net"]').textContent).toBe('٦٤٩٫٨٠');
+});
+
+test('reserve shows the net including additions and sends it', async () => {
+  repository.settlement.mockResolvedValue(WITH_COPPER);
+  repository.settlementReserve.mockResolvedValue({});
+  await show();
+  await click(q('[data-action="reserve"]'));
+  const panel = q('[data-testid="reserve-confirm"]').textContent;
+  expect(panel).toContain('٧٧٠٫٣٠');
+  expect(panel).toContain('٢ إضافة');
+  await click(q('[data-action="reserve-submit"]'));
+  expect(repository.settlementReserve).toHaveBeenCalledWith(21, { expectedVersion: 2, expectedLineCount: 3, expectedNet: '770.30' }, 'k-1');
+});
+
+test('a settlement with only copper additions can be reserved with an expected line count of 0', async () => {
+  repository.settlement.mockResolvedValue(ONLY_COPPER);
+  repository.settlementReserve.mockResolvedValue({});
+  await show();
+  const btn = q('[data-action="reserve"]');
+  expect(btn.disabled).toBe(false);
+  await click(btn);
+  await click(q('[data-action="reserve-submit"]'));
+  expect(repository.settlementReserve).toHaveBeenCalledWith(21, { expectedVersion: 2, expectedLineCount: 0, expectedNet: '75.25' }, 'k-1');
+});
+
+test('reserve is disabled only when there are neither pay lines nor additions', async () => {
+  repository.settlement.mockResolvedValue({ ...ONLY_COPPER, additionTotal: '0.00', netTotal: '0.00', additions: [] });
+  await show();
+  expect(q('[data-action="reserve"]').disabled).toBe(true);
+});

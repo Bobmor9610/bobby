@@ -1,4 +1,4 @@
-import { riyadhDate, riyadhToday } from './riyadhDate';
+import { riyadhDate, riyadhDateTime, riyadhToday } from './riyadhDate';
 
 test('the Riyadh day starts at 21:00 UTC: one minute before stays on the same day, 21:00 moves to the next', () => {
   expect(riyadhDate('2026-12-09T20:59:59Z')).toBe('2026-12-09');
@@ -41,4 +41,13 @@ describe('riyadhToday', () => {
   test('has the YYYY-MM-DD shape', () => {
     expect(riyadhToday()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+});
+
+test('riyadhDateTime shows the Riyadh date and 24-hour time, moving the date past 21:00 UTC', () => {
+  expect(riyadhDateTime('2026-12-17T22:30:00Z')).toBe('2026-12-18 01:30');
+  expect(riyadhDateTime('2026-12-17T10:20:00+00:00')).toBe('2026-12-17 13:20');
+  expect(riyadhDateTime('2026-12-17T21:00:00Z')).toBe('2026-12-18 00:00');
+  expect(riyadhDateTime('')).toBe('');
+  expect(riyadhDateTime(null)).toBe('');
+  expect(riyadhDateTime('not a date')).toBe('');
 });

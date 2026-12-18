@@ -82,6 +82,7 @@ const MESSAGES = Object.freeze({
   FIN_FILE_INVALID: ['الملف غير صالح. ارفع صورة JPEG أو PNG أو WebP أو ملف PDF.', 'Invalid file. Upload JPEG, PNG, WebP or PDF.'],
   FIN_FILE_TOO_LARGE: ['الملف أكبر من 10 ميجابايت.', 'The file is larger than 10 MB.'],
   FIN_FILE_ALREADY_USED: ['هذا الملف استُخدم من قبل. ارفع ملفًا جديدًا.', 'This file was already used. Upload a new one.'],
+  FIN_FILE_NOT_FOUND: ['الملف غير موجود.', 'The file was not found.'],
   FIN_MULTIPART_REQUIRED: ['تعذر إرسال الملف بصيغته المطلوبة. أعد المحاولة.', 'The file upload format is invalid. Retry.'],
   FIN_SUPPLIER_PROFILE_REQUIRED: ['بيانات المنشأة غير مكتملة. اطلب من مالك النظام حفظها.', 'The supplier profile is missing. Ask the system owner to save it.'],
   AW_QUERY_TOO_LARGE: ['النتائج كثيرة جدًا للعرض.', 'Too many results to show.'],
@@ -156,10 +157,23 @@ const MESSAGES = Object.freeze({
   INST_ALLOCATION_EXCEEDS_DUE: ['المبلغ يتجاوز المستحق على البنود المختارة. أُعيد التحميل.', 'The amount exceeds what is due on the selected lines. Reloaded.'],
   INST_ALLOCATION_EXCEEDS_SOURCE: ['المبلغ يتجاوز المتاح من المقبوض.', 'The amount exceeds what is available on the receipt.'],
   INST_DEDUCTION_EXCEEDS_OPEN: ['الخصم أكبر من المتبقي المفتوح على المقاول.', 'The deduction exceeds the contractor open balance.'],
-  INST_INVOICE_DUPLICATE: ['رقم الفاتورة مستخدم في مطالبة أخرى.', 'This invoice number is already used on another statement.'],
+  INST_INVOICE_DUPLICATE: ['رقم الفاتورة مستخدم من قبل.', 'This invoice number is already used.'],
   INST_INVOICE_RECORDED: ['سُجّل رقم فاتورة لهذه المطالبة من قبل.', 'An invoice number is already recorded for this statement.'],
   INST_STATEMENT_TOO_LARGE: ['الملف أكبر من 5 ميجابايت.', 'The file is larger than 5 MB.'],
   INST_STATEMENT_INVALID: ['كشف الحساب غير صالح. راجع الأخطاء المعروضة في المعاينة.', 'The bank statement is not valid. Check the errors shown in the preview.'],
+  INSTALLATION_COPPER_DISABLED: ['مطالبات النحاس غير مفعّلة.', 'Copper claims are off.'],
+  INST_COPPER_NOT_FOUND: ['مطالبة النحاس أو الطلب غير موجود.', 'The copper claim or order was not found.'],
+  INST_COPPER_INVOICE_NOT_FOUND: ['فاتورة النحاس غير موجودة.', 'The copper invoice was not found.'],
+  INST_COPPER_NOT_YOURS: ['هذا الطلب ليس من طلباتك.', 'This order is not one of yours.'],
+  INST_COPPER_NOT_ZAMIL: ['مطالبة النحاس لطلبات الزامل فقط.', 'Copper claims are for Zamil orders only.'],
+  INST_COPPER_NO_CONTRACTOR: ['لا يوجد مقاول مرتبط بهذا الطلب. تواصل مع المحاسبة.', 'No contractor is linked to this order. Contact accounting.'],
+  INST_COPPER_NO_ACCOUNT: ['لا يوجد حساب عميل مرتبط بهذا الطلب. تواصل مع المحاسبة.', 'No customer account is linked to this order. Contact accounting.'],
+  INST_COPPER_ORDER_CLOSED: ['الطلب ملغى، ولا تُسجَّل عليه مطالبة نحاس.', 'The order is cancelled; no copper claim can be recorded on it.'],
+  INST_COPPER_STATE: ['حالة مطالبة النحاس لا تسمح بهذا الإجراء. أُعيد التحميل.', 'The copper claim status does not allow this action. Reloaded.'],
+  INST_COPPER_FINAL: ['مطالبة النحاس نهائية ولا تُعدَّل.', 'The copper claim is final and cannot be changed.'],
+  INST_COPPER_BILLED: ['مطالبة النحاس مدرجة في فاتورة نحاس قائمة.', 'The copper claim is on an active copper invoice.'],
+  INST_COPPER_CHANGED: ['تغيّر صافي فاتورة النحاس وأُعيد التحميل. راجع ثم أعد المحاولة.', 'The copper invoice net changed and was reloaded. Review, then retry.'],
+  INST_COPPER_INVOICE_STATE: ['حالة فاتورة النحاس لا تسمح بهذا الإجراء. أُعيد التحميل.', 'The copper invoice status does not allow this action. Reloaded.'],
   DAFTRA_DISABLED: ['ربط عملاء دفترة غير مفعّل.', 'Daftra client matching is off.'],
   DAFTRA_NOT_CONFIGURED: ['اتصال دفترة غير مضبوط بعد. تواصل مع مالك النظام.', 'The Daftra connection is not set up yet. Contact the system owner.'],
   DAFTRA_PULL_RUNNING: ['يجري جلب من دفترة الآن. انتظر حتى ينتهي.', 'A Daftra pull is already running. Wait for it to finish.'],
@@ -194,15 +208,18 @@ const STATUS_TEXT = Object.freeze({
 });
 const RETRY_TEXT = ['تعذر إكمال العملية. أعد المحاولة؛ لن تتكرر العملية.', 'The action did not complete. Retry; it will not run twice.'];
 const CHECK_TEXT = ['تعذر الحفظ. راجع البيانات وأعد المحاولة.', 'Could not save. Check the data and retry.'];
+// For a read (a file or receipt download): an unknown failure never speaks of saving.
+export const AW_READ_FAILED_TEXT = Object.freeze(['تعذّر فتح الملف. أعد المحاولة.', 'The file could not be opened. Retry.']);
 const codeOf = (error) => String(error?.response?.data?.code || error?.code || '');
 const statusOf = (error) => Number(error?.response?.status) || 0;
 
 // Unknown code: a server or network failure (503, 5xx, no response) is retryable; any other 4xx is a data problem.
-export function awV2Message(error, lang) {
+// A read passes { fallback } (e.g. AW_READ_FAILED_TEXT) to replace both save-worded fallbacks.
+export function awV2Message(error, lang, { fallback } = {}) {
   const code = codeOf(error);
   const status = statusOf(error);
   return pick(MESSAGES[code], lang) || pick(STATUS_TEXT[status], lang)
-    || pick(status >= 400 && status < 500 ? CHECK_TEXT : RETRY_TEXT, lang);
+    || pick(fallback || (status >= 400 && status < 500 ? CHECK_TEXT : RETRY_TEXT), lang);
 }
 
 // How a screen should react: keep the same key and body (retry), reload the request (reload), or fix input (input).

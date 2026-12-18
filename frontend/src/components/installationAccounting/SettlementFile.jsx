@@ -8,8 +8,8 @@ const PRICE_WORDS = { rule: ['قاعدة', 'Rule'], manual: ['يدوي', 'Manual
 const RECEIVABLE_REASONS = { line_cancel: ['إلغاء بند', 'Line canceled'], full_cancel: ['إلغاء كامل', 'Full cancellation'], quantity_correction: ['تصحيح كمية', 'Quantity correction'] };
 const SOURCE_WORDS = { deduction: ['خصم', 'Deduction'], aw_receivable: ['مستحق عهدة', 'AW receivable'] };
 
-// One settlement file: header, lines grouped by work type with the deductions applied to each, the footer (pay - deductions = net, summed
-// from the active lines in halalas), and the reserve / confirm / cancel actions.
+// One settlement file: header, lines grouped by work type with the deductions applied to each, the copper additions («إضافات»), the footer
+// (pay + additions - deductions = net, summed from the active lines and additions in halalas), and the reserve / confirm / cancel actions.
 export default function SettlementFile({ lang = 'ar', readOnly = false, canConfirm = false, lookups, settlementId, onBack }) {
   const ar = lang === 'ar';
   const [file, setFile] = useState(null);
@@ -23,7 +23,9 @@ export default function SettlementFile({ lang = 'ar', readOnly = false, canConfi
   const sharesOf = (l) => (file.deductions || []).filter((s) => s.active !== false && (l.lineId !== undefined ? s.lineId === l.lineId : s.accrualId === l.accrualId));
   const groups = [...new Set(lines.map((l) => l.workType))];
   const sum = (key) => lines.reduce((total, l) => total + toHalalas(l[key]), 0);
-  const pay = sum('payAmount'); const ded = sum('deductionAmount'); const net = sum('netAmount');
+  const additions = (file.additions || []).filter((a) => a.active !== false);
+  const add = additions.reduce((total, a) => total + toHalalas(a.amount), 0);
+  const pay = sum('payAmount'); const ded = sum('deductionAmount'); const net = sum('netAmount') + add;
   return (
     <article className="panel" data-testid="settlement-file">
       <button type="button" onClick={onBack}>{ar ? 'رجوع' : 'Back'}</button>
@@ -50,8 +52,22 @@ export default function SettlementFile({ lang = 'ar', readOnly = false, canConfi
               </tr>))}</tbody>
           </table>
         </section>))}
+      {additions.length ? (
+        <section data-testid="additions">
+          <h3>{ar ? 'إضافات' : 'Additions'}</h3>
+          <table>
+            <thead><tr>{(ar ? ['البند', 'الطلب', 'المبلغ'] : ['Item', 'Order', 'Amount']).map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{additions.map((a) => (
+              <tr key={a.additionId ?? `c${a.claimId}`} data-testid={`addition-${a.claimId}`}>
+                <td>{ar ? `تعويض نحاس – طلب الزامل رقم ${a.zamilRequestNumber || '—'}` : `Copper reimbursement – Zamil request ${a.zamilRequestNumber || '—'}`}</td>
+                <td>{a.orderReference || `#${num(a.serviceOrderId, lang)}`}</td>
+                <td>{money(a.amount, lang)}</td>
+              </tr>))}</tbody>
+          </table>
+        </section>) : null}
       <footer data-testid="footer">
         {ar ? 'إجمالي الدفع' : 'Pay total'}: <span data-testid="footer-pay">{money(fromHalalas(pay), lang)}</span>
+        {' + '}{ar ? 'الإضافات' : 'Additions'}: <span data-testid="footer-additions">{money(fromHalalas(add), lang)}</span>
         {' − '}{ar ? 'الخصومات' : 'Deductions'}: <span data-testid="footer-deductions">{money(fromHalalas(ded), lang)}</span>
         {' = '}{ar ? 'الصافي' : 'Net'}: <strong data-testid="footer-net">{money(fromHalalas(net), lang)}</strong>
       </footer>
