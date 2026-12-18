@@ -19,23 +19,20 @@ export const SECTION_TITLES = {
   copper: ['النحاس', 'Copper'],
 };
 
-const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-const toArabic = (s) => s.replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
-
 // Formats a money string such as "-1234.5" or "1234.50" with two decimals and thousands grouping, by string work only
-// (never Number arithmetic, so no rounding). Arabic digits and separators when lang is 'ar'. Non-money input shows '—'.
-export function money(text, lang = 'ar') {
+// (never Number arithmetic, so no rounding). Latin digits in both languages, as the finance screens (formatSar) show amounts.
+// Non-money input shows '—'. lang is kept for callers; it does not change the digits.
+export function money(text, lang = 'ar') { // eslint-disable-line no-unused-vars
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(text ?? '').trim());
   if (!match) return '—';
   const [, sign, whole, frac = ''] = match;
   const grouped = whole.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const out = `${grouped}.${frac.padEnd(2, '0')}`;
-  const signed = sign && /[1-9]/.test(out) ? `-${out}` : out;
-  return lang === 'ar' ? toArabic(signed).replace(/,/g, '٬').replace(/\./g, '٫') : signed;
+  return sign && /[1-9]/.test(out) ? `-${out}` : out;
 }
 
-// Numbers (counts, days) in the page language.
-export const num = (value, lang = 'ar') => (value === null || value === undefined ? '—' : lang === 'ar' ? toArabic(String(value)) : String(value));
+// Numbers (counts, days), Latin digits in both languages.
+export const num = (value, lang = 'ar') => (value === null || value === undefined ? '—' : String(value)); // eslint-disable-line no-unused-vars
 
 // One lookups() call per mount: names by id for accounts and contractors, and the saved bank profiles.
 export function useLookups() {

@@ -33,9 +33,9 @@ test('the new tab lists recorded claims with order, contractor (lookups), metres
   await show();
   expect(repository.claims).toHaveBeenCalledWith({ status: 'recorded', limit: 50 });
   const cells = (id) => [...container.querySelectorAll(`[data-testid="copper-row-${id}"] td`)].map((td) => td.textContent);
-  expect(cells(1).slice(0, 6)).toEqual(['Z-1', 'C7', '١٢٫٥٠', '١٠٠٫٠٠', '—', '—']);
+  expect(cells(1).slice(0, 6)).toEqual(['Z-1', 'C7', '12.50', '100.00', '—', '—']);
   // Contractor 9 is not in the page lookups: the row's own name.
-  expect(cells(2).slice(0, 6)).toEqual(['Z-2', 'Row name', '١٢٫٥٠', '١٠٠٫٠٠', 'ZR-9', '٨٠٫٠٠']);
+  expect(cells(2).slice(0, 6)).toEqual(['Z-2', 'Row name', '12.50', '100.00', 'ZR-9', '80.00']);
 });
 
 test('each status tab asks the Worker for its filter; the decided tab has one chip per decided status', async () => {
@@ -123,10 +123,10 @@ test('the billable tab selects claims into the invoice preview and mounts the in
   expect(container.querySelector('[data-testid="copper-invoices"]')).not.toBeNull();
   expect(container.querySelector('button[data-action="invoice-create"]')).toBeNull();
   await pick(1); await pick(2);
-  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('٢');
-  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('١٥٫٥٠');
+  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('2');
+  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('15.50');
   await pick(1);
-  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('١');
+  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('1');
 });
 
 test('selecting claims of two accounts disables «إنشاء فاتورة» with the hint', async () => {
@@ -217,10 +217,10 @@ test('after INST_COPPER_CHANGED the reload replaces a picked claim\'s figures; t
   await show();
   await click(tab('billable')); await tick(); await tick();
   await pick(1);
-  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('١٠٫٠٠');
+  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('10.00');
   await click(container.querySelector('button[data-action="invoice-create"]')); await tick(); await tick();
   expect(repository.invoiceCreate).toHaveBeenLastCalledWith({ claimIds: [1], expectedNet: '10.00' }, 'k-1');
-  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('١٢٫٠٠');
+  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('12.00');
   expect(container.querySelector('[data-testid="copper-selection-notice"]')).toBeNull();
   await click(container.querySelector('button[data-action="invoice-create"]')); await tick();
   expect(repository.invoiceCreate).toHaveBeenLastCalledWith({ claimIds: [1], expectedNet: '12.00' }, 'k-1');
@@ -240,8 +240,8 @@ test('a reload that drops picked claims no longer in the list says how many; a n
   // Claim 1 came from the second page; the reload fetches the first page only.
   await click(container.querySelector('button[data-action="invoice-create"]')); await tick(); await tick();
   const notice = container.querySelector('[data-testid="copper-selection-notice"]');
-  expect(notice.textContent).toBe('تغيّرت القائمة – راجع اختيارك (أُزيلت ١ من المطالبات المختارة)');
-  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('١');
+  expect(notice.textContent).toBe('تغيّرت القائمة – راجع اختيارك (أُزيلت 1 من المطالبات المختارة)');
+  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('1');
   await pick(2);
   expect(container.querySelector('[data-testid="copper-selection-notice"]')).toBeNull();
 });

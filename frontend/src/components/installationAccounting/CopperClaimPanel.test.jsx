@@ -124,7 +124,7 @@ test('final decision for zamil_approved: only the receipt choice, the receipt re
   repository.finalize.mockResolvedValue({});
   await show({ status: 'zamil_approved', zamilRequestNumber: 'ZR-1', approvedAmount: '120.00' });
   expect([...container.querySelectorAll('input[name="choice"]')].map((i) => i.value)).toEqual(['receipt']);
-  expect($('[data-testid="choice-effect-receipt"]').textContent).toBe('التعويض: ١٠٠٫٠٠ · المتحمّل: لا أحد');
+  expect($('[data-testid="choice-effect-receipt"]').textContent).toBe('التعويض: 100.00 · المتحمّل: لا أحد');
   expect($('textarea[name="finalReason"]')).toBeNull();
   await click($('button[data-action="finalize"]'));
   expect(repository.finalize).toHaveBeenCalledWith(11, { expectedVersion: 3, choice: 'receipt' }, 'k-1');
@@ -135,9 +135,9 @@ test('final decision for zamil_partial: receipt (company) or min(approved, recei
   await show({ status: 'zamil_partial', zamilRequestNumber: 'ZR-1', approvedAmount: '80.50' });
   expect([...container.querySelectorAll('input[name="choice"]')].map((i) => i.value)).toEqual(['receipt', 'approved']);
   expect($('[data-choice="receipt"]').textContent).toContain('الشركة تتحمّل الفرق – يُعوَّض الفني بمبلغ الإيصال');
-  expect($('[data-testid="choice-effect-receipt"]').textContent).toBe('التعويض: ١٠٠٫٠٠ · المتحمّل: الشركة');
+  expect($('[data-testid="choice-effect-receipt"]').textContent).toBe('التعويض: 100.00 · المتحمّل: الشركة');
   expect($('[data-choice="approved"]').textContent).toContain('الفني يتحمّل الفرق – يُعوَّض بالمبلغ المعتمد');
-  expect($('[data-testid="choice-effect-approved"]').textContent).toBe('التعويض: ٨٠٫٥٠ · المتحمّل: الفني');
+  expect($('[data-testid="choice-effect-approved"]').textContent).toBe('التعويض: 80.50 · المتحمّل: الفني');
   await click($('input[value="approved"]'));
   expect($('button[data-action="finalize"]').disabled).toBe(true);
   await change($('textarea[name="finalReason"]'), 'ab');
@@ -158,8 +158,8 @@ test('final decision for zamil_rejected: company (receipt) or technician (0), re
 test('zamil_rejected form shows the two choices and their effect', async () => {
   repository.finalize.mockResolvedValue({});
   await show({ status: 'zamil_rejected', zamilRequestNumber: 'ZR-1', approvedAmount: '0.00' });
-  expect($('[data-testid="choice-effect-company"]').textContent).toBe('التعويض: ١٠٠٫٠٠ · المتحمّل: الشركة');
-  expect($('[data-testid="choice-effect-technician"]').textContent).toBe('التعويض: ٠٫٠٠ · المتحمّل: الفني');
+  expect($('[data-testid="choice-effect-company"]').textContent).toBe('التعويض: 100.00 · المتحمّل: الشركة');
+  expect($('[data-testid="choice-effect-technician"]').textContent).toBe('التعويض: 0.00 · المتحمّل: الفني');
   await click($('input[value="company"]'));
   await change($('textarea[name="finalReason"]'), 'Zamil policy');
   await click($('button[data-action="finalize"]'));
@@ -200,7 +200,7 @@ test('read-only (admin, or finance writes off) shows no action, only the receipt
 
 test('a final claim shows its outcome, reimbursement and bearer, and no action', async () => {
   await show({ status: 'final', zamilRequestNumber: 'ZR-1', approvedAmount: '80.00', outcome: 'partial', reimbursementAmount: '80.00', bearer: 'technician', finalReason: 'overuse' });
-  expect($('[data-testid="copper-final"]').textContent).toBe('النتيجة: جزئية · التعويض: ٨٠٫٠٠ · المتحمّل: الفني · overuse');
+  expect($('[data-testid="copper-final"]').textContent).toBe('النتيجة: جزئية · التعويض: 80.00 · المتحمّل: الفني · overuse');
   expect(actionButtons()).toEqual([]);
 });
 
@@ -230,5 +230,5 @@ test('while a submit with an uncertain outcome holds its lock, the cancel on the
 test('a rejected claim shows «—» for the approved amount, not 0.00', async () => {
   await show({ status: 'zamil_rejected', zamilRequestNumber: 'ZR-1', approvedAmount: '0.00' });
   expect($('[data-testid="copper-claim-header"]').textContent).toContain('المعتمد: —');
-  expect($('[data-testid="copper-claim-header"]').textContent).not.toContain('المعتمد: ٠٫٠٠');
+  expect($('[data-testid="copper-claim-header"]').textContent).not.toContain('المعتمد: 0.00');
 });

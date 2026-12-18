@@ -6,6 +6,7 @@ import { moneyField, proofError } from '../awFinance/settlementShared';
 import { copperEnabled, fromHalalas, money, toHalalas, useSectionCtx } from '../installationAccounting/shared';
 import { normalizeDecimalInput } from '../../utils/awMoneyText';
 import { AW_WRITES_OFF_TEXT, awV2Message } from '../../utils/awV2';
+import '../installationAccounting/InstallationAccounting.css';
 
 // Zamil copper claims, technician side (copper B, design §6): record extra copper metres with the receipt on one of the
 // technician's own Zamil orders, see the claims of this order, and cancel one while it is still `recorded`.

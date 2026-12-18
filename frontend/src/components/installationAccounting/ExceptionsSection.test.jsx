@@ -33,9 +33,9 @@ test('shows six cards, each with its count and its age', async () => {
   const cards = container.querySelectorAll('[data-testid^="exc-card-"]');
   expect(cards).toHaveLength(6);
   const blocked = container.querySelector('[data-testid="exc-card-blocked_accruals"]');
-  expect(blocked.textContent).toContain('١');
-  expect(blocked.textContent).toContain('منذ ٥ يوم');
-  expect(container.querySelector('[data-testid="exc-card-failed_deliveries"]').textContent).toContain('٦');
+  expect(blocked.textContent).toContain('1');
+  expect(blocked.textContent).toContain('منذ 5 يوم');
+  expect(container.querySelector('[data-testid="exc-card-failed_deliveries"]').textContent).toContain('6');
   expect(container.querySelector('[data-testid="exc-card-failed_deliveries"]').textContent).not.toContain('منذ');
 });
 

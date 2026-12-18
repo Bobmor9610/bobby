@@ -95,9 +95,9 @@ test('the list shows each status in Arabic; final claims show the reimbursement 
   const words = ['مسجّلة', 'مرفوعة للزامل – بانتظار القرار', 'موافقة الزامل – بانتظار القرار النهائي',
     'موافقة جزئية – بانتظار القرار النهائي', 'مرفوضة – بانتظار القرار النهائي', 'نهائية', 'ملغاة'];
   words.forEach((w, i) => expect(q(`[data-claim="${i + 1}"] [data-status]`).textContent).toBe(w));
-  expect(q('[data-claim="6"]').textContent).toContain('٩٥٫٥٠');
+  expect(q('[data-claim="6"]').textContent).toContain('95.50');
   expect(q('[data-claim="1"] [data-reimbursement]')).toBeNull();
-  expect(q('[data-claim="1"] [data-meters]').textContent).toBe('٣٫٥٠ م');
+  expect(q('[data-claim="1"] [data-meters]').textContent).toBe('3.50 م');
 });
 
 test('a recorded claim has «إلغاء» with a reason of at least 3 characters; other statuses have none', async () => {
