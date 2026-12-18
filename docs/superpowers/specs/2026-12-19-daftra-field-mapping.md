@@ -77,7 +77,7 @@ Full PUT test (only `address2` changed, everything else echoed from the GET):
 - address2 before: displayed as space + invisible char + `حي الاختبار - 5678`; sent in the PUT: `حي الاختبار - 5679`
   (plain, no prefix); after: displayed as space + invisible char + `حي الاختبار - 5679`.
 - PUT carried the full record as returned by GET (all keys, including id, created, modified, site_id,
-  client_number). Success response returned only `links`. Re-GET: only address2 differed.
+  client_number). Success response returned only `links`. Re-GET: only address2 differed, apart from the normalisations listed below (null → "", extra_details null → "{}").
 - No field was cleared. Normalisations: `null` becomes `""` for first_name, last_name, phone1, phone2, secondary_*,
   default_currency_code, category, photo, map_location, link, national_id, last_ip, bn1_label, bn2_label;
   `extra_details` null becomes `"{}"`; `last_login` becomes `"0000-00-00 00:00:00"`; `birth_date` becomes
