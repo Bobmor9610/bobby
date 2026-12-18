@@ -89,7 +89,7 @@ begin
   foreach f in array array['public.cust_read_identity(bigint, bigint)',
     'public.cust_approve_identity(bigint, integer, jsonb, jsonb, uuid, text, bigint, text)',
     'public.cust_identity_state(bigint)', 'public.cust_statement_buyer(bigint)', 'public.daftra_outbox_claim()',
-    'public.daftra_outbox_record(bigint, text, text, text, jsonb)',
+    'public.daftra_outbox_record(bigint, integer, text, text, text, jsonb)',
     'public.daftra_outbox_retry(bigint, integer, jsonb, uuid, text, bigint, text)'] loop
     if has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute') then
       raise exception 'browser role can execute %', f; end if;
@@ -285,26 +285,43 @@ begin
   if j is null or j->>'status' <> 'sending' or (j->>'attempts')::int <> 1 or (j->>'daftraClientId')::bigint <> 990001 then
     raise exception 'claim wrong: %', j; end if;
   if public.daftra_outbox_claim() is not null then raise exception 'a second claim found work while one is sending'; end if;
-  perform public.daftra_outbox_record((j->>'id')::bigint, 'retry', 'DAFTRA_HTTP_503', '', null);
+  perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int, 'retry', 'DAFTRA_HTTP_503', '', null);
   select * into o from public.daftra_outbox where id = (j->>'id')::bigint;
-  if o.status <> 'retry' or o.next_attempt_at < now() + interval '4 minutes' or o.next_attempt_at > now() + interval '6 minutes' then
-    raise exception 'first retry should be ~5 minutes'; end if;
+  if o.status <> 'retry' or o.claimed_at is not null or o.next_attempt_at < now() + interval '4 minutes 59 seconds'
+     or o.next_attempt_at > now() + interval '5 minutes 1 second' then
+    raise exception 'first retry should be 5 minutes'; end if;
   for i in 2..6 loop
     update public.daftra_outbox set next_attempt_at = now() - interval '1 second' where id = o.id;
     j := public.daftra_outbox_claim();
-    perform public.daftra_outbox_record((j->>'id')::bigint, 'retry', 'DAFTRA_TIMEOUT', '', null);
+    -- a stale claim token is refused
+    begin
+      perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int - 1, 'retry', 'DAFTRA_TIMEOUT', '', null);
+      raise exception 'stale version accepted';
+    exception when others then
+      if sqlerrm <> 'DAFTRA_OUTBOX_NOT_SENDING' then raise; end if;
+    end;
+    perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int, 'retry', 'DAFTRA_TIMEOUT', '', null);
+    select * into o from public.daftra_outbox where id = o.id;
+    if i < 6 and (o.claimed_at is not null or o.status <> 'retry'
+       or o.next_attempt_at < now() + (array['15 minutes', '1 hour', '6 hours', '6 hours'])[i - 1]::interval - interval '1 second'
+       or o.next_attempt_at > now() + (array['15 minutes', '1 hour', '6 hours', '6 hours'])[i - 1]::interval + interval '1 second') then
+      raise exception 'retry delay wrong after attempt %: %', i, o.next_attempt_at - now(); end if;
   end loop;
   select * into o from public.daftra_outbox where id = o.id;
   if o.status <> 'needs_attention' or o.attempts <> 6 or o.last_error <> 'DAFTRA_TIMEOUT' then
     raise exception 'after 6 attempts expected needs_attention, got % / %', o.status, o.attempts; end if;
 end $$;
 select pg_temp.expect($q$ select public.daftra_outbox_record((select id from public.daftra_outbox where status = 'needs_attention'),
-  'done', '', '', null) $q$, 'DAFTRA_OUTBOX_NOT_SENDING');
+  (select version from public.daftra_outbox where status = 'needs_attention'), 'done', '', '', null) $q$, 'DAFTRA_OUTBOX_NOT_SENDING');
+select pg_temp.expect($q$ select public.daftra_outbox_record(1, 1, null, '', '', null) $q$, 'DAFTRA_OUTCOME_INVALID');
 select pg_temp.expect($q$ select public.daftra_outbox_retry((select id from public.daftra_outbox where status = 'needs_attention'),
   1, null, gen_random_uuid(), repeat('a', 64), pg_temp.id('tech'), '') $q$, 'AW_ACTOR');
 select pg_temp.expect($q$ select public.daftra_outbox_retry((select id from public.daftra_outbox where status = 'superseded'),
   (select version from public.daftra_outbox where status = 'superseded'), null, gen_random_uuid(), repeat('a', 64), pg_temp.id('acc'), '') $q$,
   'DAFTRA_OUTBOX_NOT_RETRYABLE');
+select pg_temp.expect($q$ select public.daftra_outbox_retry((select id from public.daftra_outbox where status = 'needs_attention'),
+  (select version + 7 from public.daftra_outbox where status = 'needs_attention'), null, gen_random_uuid(), repeat('a', 64), pg_temp.id('acc'), '') $q$,
+  'AW_VERSION_CONFLICT');
 do $$
 declare o public.daftra_outbox%rowtype; j jsonb;
 begin
@@ -313,8 +330,10 @@ begin
     gen_random_uuid(), repeat('b', 64), pg_temp.id('acc'), 'req-r');
   select * into o from public.daftra_outbox where id = o.id;
   if o.status <> 'queued' or o.attempts <> 0 or o.before->>'business_name' <> 'Changed in Daftra' then raise exception 'retry did not requeue'; end if;
+  if (select count(*) from public.audit_logs where action = 'write_requeued' and target_type = 'daftra_outbox' and target_id = o.id::text) <> 1 then
+    raise exception 'retry wrote no audit row'; end if;
   j := public.daftra_outbox_claim();
-  perform public.daftra_outbox_record((j->>'id')::bigint, 'done', '', '', jsonb_build_object('bn2', '7010000011'));
+  perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int, 'done', '', '', jsonb_build_object('bn2', '7010000011'));
   if (select status from public.daftra_outbox where id = o.id) <> 'done' then raise exception 'done not recorded'; end if;
 end $$;
 
@@ -336,8 +355,20 @@ update public.daftra_outbox set status = 'sending', claimed_at = now() - interva
 set local role service_role;
 do $$ begin
   perform public.daftra_outbox_claim();
-  if (select last_error from public.daftra_outbox where daftra_client_id = 990001) <> 'DAFTRA_SENDING_STALE' then
+  if (select last_error || ':' || attempts from public.daftra_outbox where daftra_client_id = 990001) <> 'DAFTRA_SENDING_STALE:2' then
     raise exception 'stale sending row not recovered'; end if;
+  -- recovery returned the row to retry and the same call re-claimed it
+  if (select status from public.daftra_outbox where daftra_client_id = 990001) <> 'sending' then raise exception 'stale row not re-claimed'; end if;
+end $$;
+
+-- 12. A stale row that already used its 6 attempts is parked, not retried.
+reset role;
+update public.daftra_outbox set status = 'sending', attempts = 6, claimed_at = now() - interval '16 minutes' where daftra_client_id = 990001;
+set local role service_role;
+do $$ begin
+  perform public.daftra_outbox_claim();
+  if (select status || ':' || last_error || ':' || attempts from public.daftra_outbox where daftra_client_id = 990001)
+     <> 'needs_attention:DAFTRA_SENDING_STALE:6' then raise exception 'stale row at the limit not parked'; end if;
 end $$;
 
 rollback;
