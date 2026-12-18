@@ -243,6 +243,7 @@ begin
 
   idn := p_payload->'identity';
   addr := idn->'nationalAddress';
+  if jsonb_typeof(addr) is distinct from 'object' then raise exception 'FIN_IDENTITY_INVALID' using errcode = 'P0001'; end if;
   why := btrim(coalesce(p_payload->>'reason', ''));
   if length(why) < 3 then raise exception 'AW_REASON_REQUIRED' using errcode = 'P0001'; end if;
   begin
@@ -268,9 +269,10 @@ begin
     if jsonb_typeof(p_daftra_before) is distinct from 'object' or jsonb_typeof(p_payload->'daftraPayload') is distinct from 'object'
        or p_payload->'daftraPayload' = '{}'::jsonb then
       raise exception 'DAFTRA_BEFORE_REQUIRED' using errcode = 'P0001'; end if;
-    if exists (select 1 from public.daftra_outbox x where x.customer_account_id = acct.id and x.status = 'sending') then
-      raise exception 'DAFTRA_WRITE_IN_PROGRESS' using errcode = 'PT409'; end if;
   end if;
+  -- Any approval supersedes queued writes; one already being sent would finish with a superseded identity.
+  if exists (select 1 from public.daftra_outbox x where x.customer_account_id = acct.id and x.status = 'sending') then
+    raise exception 'DAFTRA_WRITE_IN_PROGRESS' using errcode = 'PT409'; end if;
   foreach d in array dup_ids loop
     if d = daftra_id or not exists (select 1 from public.daftra_client_links x where x.daftra_client_id = d
         and x.customer_account_id = acct.id and x.status in ('suggested', 'needs_review', 'conflict', 'rejected')) then

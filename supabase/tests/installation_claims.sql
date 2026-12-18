@@ -305,14 +305,5 @@ begin
 end;
 $$;
 
--- Billing identity (20261219100000): an issued statement keeps the account's identity version at issue time.
-do $$
-declare s public.installation_claim_statements%rowtype;
-begin
-  select * into s from public.installation_claim_statements where status = 'issued' order by id limit 1;
-  if s.identity_version_id is distinct from (select identity_version_id from public.customer_accounts where id = s.customer_account_id) then
-    raise exception 'issued statement did not snapshot the identity version'; end if;
-end $$;
-
 select 'installation_claims: ok';
 rollback;

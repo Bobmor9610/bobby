@@ -115,6 +115,8 @@ select pg_temp.expect($q$ select pg_temp.approve(p_version => 999) $q$, 'AW_VERS
 select pg_temp.expect($q$ select pg_temp.approve('{}', '{"vatNumber": "123"}') $q$, 'FIN_IDENTITY_INVALID');
 select pg_temp.expect($q$ select pg_temp.approve('{}', '{"crNumber": null}') $q$, 'FIN_IDENTITY_INVALID');
 select pg_temp.expect($q$ select pg_temp.approve('{}', '{"nationalAddress": {"buildingNumber": "44"}}') $q$, 'FIN_IDENTITY_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{}', '{"nationalAddress": "x"}') $q$, 'FIN_IDENTITY_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{}', '{"nationalAddress": [1]}') $q$, 'FIN_IDENTITY_INVALID');
 select pg_temp.expect($q$ select pg_temp.approve('{"reason": "x"}') $q$, 'AW_REASON_REQUIRED');
 select pg_temp.expect($q$ select pg_temp.approve(jsonb_build_object('evidenceFileId', pg_temp.id('bankfile'))) $q$, 'FIN_EVIDENCE_INVALID');
 select pg_temp.expect($q$ select pg_temp.approve('{"daftraClientId": 990003}') $q$, 'DAFTRA_NOT_LINKED');
@@ -172,8 +174,42 @@ select pg_temp.expect($q$ delete from public.customer_identity_versions $q$, 'ap
 set local role service_role;
 select pg_temp.expect($q$ delete from public.customer_identity_versions $q$, 'permission denied');
 
+-- 5b. A statement issued through the guarded draft->issued UPDATE (triggers ON) snapshots the current identity version.
+reset role;
+set local session_replication_role = replica;
+do $$
+declare sid bigint;
+begin
+  insert into public.installation_claim_statements (customer_account_id, kind, period_start, period_end)
+    values (pg_temp.id('company'), 'regular', '2026-11-01', '2026-11-15') returning id into sid;
+  insert into public.installation_claim_lines (statement_id, customer_account_id, kind, accrual_id, approval_event_id, service_order_id,
+    work_type, execution_date, quantity, basis, unit_amount, net_amount, vat_amount, gross_amount)
+    values (sid, pg_temp.id('company'), 'charge', 1, 1, 1, 'Installation', '2026-11-05', 1, 'per_unit', 100, 100, 15, 115);
+  insert into fx values ('stmt', sid);
+end $$;
+set local session_replication_role = origin;
+do $$
+declare s public.installation_claim_statements%rowtype; cur bigint;
+begin
+  select identity_version_id into cur from public.customer_accounts where id = pg_temp.id('company');
+  if cur is null then raise exception 'fixture: account has no identity version'; end if;
+  update public.installation_claim_statements set status = 'issued', number = 'CLM-2026-999002', vat_rate = 0.15, issued_at = now(),
+    issued_by_user_id = pg_temp.id('acc'), line_count = 1, net_total = 100, vat_total = 15, gross_total = 115, content_sha256 = repeat('e', 64),
+    version = version + 1 where id = pg_temp.id('stmt') returning * into s;
+  if s.identity_version_id is distinct from cur then raise exception 'issue did not snapshot the identity version'; end if;
+end $$;
+set local role service_role;
+do $$
+declare b jsonb; s public.installation_claim_statements%rowtype;
+begin
+  select * into s from public.installation_claim_statements where id = pg_temp.id('stmt');
+  b := public.cust_statement_buyer(s.id);
+  if (b->>'snapshot') <> 'true' or (b->>'versionNo')::int <> 1 or b->>'id' <> s.identity_version_id::text then
+    raise exception 'buyer should be the version-1 snapshot: %', b; end if;
+end $$;
+
 -- 6. A second approval: version 2 points at version 1; the first outbox row is superseded; no write to the duplicate.
-select pg_temp.approve('{"duplicateDaftraClientIds": []}', '{"legalNameEn": "[CHECK] Identity Co v2"}');
+do $$ begin perform pg_temp.approve('{"duplicateDaftraClientIds": []}', '{"legalNameEn": "[CHECK] Identity Co v2"}'); end $$;
 do $$ begin
   if (select count(*) from public.customer_identity_versions) <> 2 then raise exception 'expected two versions'; end if;
   if (select previous_version_id from public.customer_identity_versions where version_no = 2)
@@ -182,6 +218,33 @@ do $$ begin
     raise exception 'old row not superseded'; end if;
   if exists (select 1 from public.daftra_outbox where daftra_client_id = 990002) then raise exception 'duplicate queued'; end if;
 end $$;
+
+-- 6b. The issued statement keeps version 1 after version 2 is approved, and its version cannot be rewritten.
+do $$
+declare s public.installation_claim_statements%rowtype; b jsonb;
+begin
+  select * into s from public.installation_claim_statements where id = pg_temp.id('stmt');
+  if s.identity_version_id <> (select id from public.customer_identity_versions where version_no = 1) then
+    raise exception 'statement snapshot moved to a newer version'; end if;
+  b := public.inst_read_claim_statement(s.id, pg_temp.id('acc'))->'buyer';
+  if (b->>'versionNo')::int <> 1 or (b->>'snapshot')::boolean is not true or b->>'legalNameEn' <> '[CHECK] Identity Co' then
+    raise exception 'statement read should show the version-1 buyer: %', b; end if;
+end $$;
+reset role;
+select pg_temp.expect(format('update public.installation_claim_statements set identity_version_id = %s, version = version + 1 where id = %s',
+  (select identity_version_id from public.customer_accounts where id = pg_temp.id('company')), pg_temp.id('stmt')), 'INST_FIELDS_IMMUTABLE');
+set local role service_role;
+
+-- 6c. Any approval is refused while a write is being sent, also one that names no Daftra client.
+reset role;
+update public.daftra_outbox set status = 'sending', claimed_at = now() where status = 'queued';
+set local role service_role;
+select pg_temp.expect($q$ select pg_temp.approve('{"daftraClientId": null, "duplicateDaftraClientIds": [], "daftraPayload": {}}') $q$,
+  'DAFTRA_WRITE_IN_PROGRESS');
+select pg_temp.expect($q$ select pg_temp.approve() $q$, 'DAFTRA_WRITE_IN_PROGRESS');
+reset role;
+update public.daftra_outbox set status = 'queued', claimed_at = null where status = 'sending';
+set local role service_role;
 
 -- 7. Reads: accountant and admin; technician refused.
 do $$
@@ -209,6 +272,6 @@ begin
   b := public.cust_statement_buyer((select id from public.installation_claim_statements where number = 'CLM-2026-999001'));
   if (b->>'snapshot')::boolean then raise exception 'statement without snapshot must fall back to the live account'; end if;
 end $$;
--- The issue path itself is checked in supabase/tests/installation_claims.sql (Step 6 adds the assertion there).
+-- The snapshot on issue is checked in 5b/6b above through the guarded draft->issued UPDATE.
 
 rollback;
