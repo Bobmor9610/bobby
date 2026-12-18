@@ -8,7 +8,7 @@ inferred from response metadata and are marked as such.
 
 - `daftra_whoami` returned subdomain `kumeelalnahab`, site_id 5141749, staff_id 1. It is NOT `trkeebpro`.
 - Note: the same response labels the tier `"production"` (a Daftra plan label, not RentIT's Production). The brief
-  designates this connector as the trial account; the owner approved writes on it on 2026-12-19.
+  designates this connector as the trial account; the owner approved writes on it on 2026-12-19 (relayed by the controller).
 - One branch only: id `1`, "Main Branch". `request_branch_id: 1` was passed on every call.
 - Created on the trial account (nothing deleted):
   - Test client id **7** (client_number 000006), `[CHECK] شركة اختبار الهوية`.
@@ -64,23 +64,39 @@ not readable (`qr_code_url: false`, draft); `invoice_html_url` and `invoice_pdf_
 Consequence: a client edit after invoice creation does not change the stored invoice snapshot of existing invoices;
 new invoices read the client at creation time.
 
-## 5. Full PUT behaviour (client 7, only `address2` changed)
+## 5. Values written to test client 7 and full PUT behaviour
 
-- PUT sent with the complete GET record (all 58 keys, including `id`, `created`, `modified`, `site_id`...).
-  Response success. Re-GET: address2 changed, everything else equal.
-- No field was cleared. Normalisations seen: `null` becomes `""` for first_name, last_name, phone1, phone2,
-  secondary_*, default_currency_code, category, photo, map_location, link, national_id, last_ip, bn1_label,
-  bn2_label; `extra_details` null becomes `"{}"`; `last_login` becomes `"0000-00-00 00:00:00"`; `birth_date`
-  becomes `"0000-00-00"`. `modified` did not change.
-- Read-only / ignored keys: `id`, `created`, `modified`, `site_id` were accepted without error and not changed
-  (sending them is harmless, but RentIT should strip them). No key was rejected. Per the tool text, any key omitted
-  from the body is written EMPTY (a two-field PUT blanked business_name); always send the full record.
-- **Daftra prefixes address1 and address2 on save with a space plus a zero-width character** (displays as
-  `" ​1234 ..."`). Sent plain, stored prefixed; sent already prefixed, stored once (not doubled). Comparison and
-  hashing must strip leading whitespace and zero-width characters (U+200B, U+200C, U+200D, U+FEFF) from address1/2.
-- `extra_details.KSA.identifier_type: "CRN"` was visible on the invoice's nested Client before the PUT; after the
-  PUT the client's own `extra_details` is `"{}"`. The identifier type is derived (CRN when bn2 is set); re-check on a
-  new invoice if this matters (not tested to avoid a second invoice).
+Created with (`Client`): business_name `[CHECK] شركة اختبار الهوية`, bn1 `399990000000993`, bn2 `7010000099`,
+address1 `1234 شارع الاختبار`, address2 `حي الاختبار - 5678`, city `الدمام`, state `حي الاختبار`,
+postal_code `32234`, country_code `SA`, notes `building 1234; additional 5678; short ABCD1234 (synthetic spike)`.
+The short address `ABCD1234` has no field and was NOT sent as a field (it only appears inside the free-text `notes`
+of this synthetic record; RentIT must not do that). Building `1234` and additional `5678` were sent only inside
+address1/address2 (and in notes).
+
+Full PUT test (only `address2` changed, everything else echoed from the GET):
+- address2 before: displayed as space + invisible char + `حي الاختبار - 5678`; sent in the PUT: `حي الاختبار - 5679`
+  (plain, no prefix); after: displayed as space + invisible char + `حي الاختبار - 5679`.
+- PUT carried the full record as returned by GET (all keys, including id, created, modified, site_id,
+  client_number). Success response returned only `links`. Re-GET: only address2 differed.
+- No field was cleared. Normalisations: `null` becomes `""` for first_name, last_name, phone1, phone2, secondary_*,
+  default_currency_code, category, photo, map_location, link, national_id, last_ip, bn1_label, bn2_label;
+  `extra_details` null becomes `"{}"`; `last_login` becomes `"0000-00-00 00:00:00"`; `birth_date` becomes
+  `"0000-00-00"`. `modified` did not change.
+- Keys `id`, `created`, `modified`, `site_id` were sent back with their GET values and were **accepted and ignored**
+  (no error, values unchanged). No key was rejected. Nothing else about read-only behaviour was tested. The tool
+  schema types `Client` as a free object, so it does not list accepted keys.
+- Per the tool text, any key omitted from the PUT is written EMPTY (a two-field PUT blanked business_name), so always
+  send the full record.
+
+Leading prefix on address lines:
+- On create I sent address1 and address2 plain (no leading characters). The GET returned both with a leading
+  space followed by an invisible character, which is consistent with U+0020 U+200B (not byte-verified; the tool
+  output shows it as `" ​"`).
+- On the PUT I sent address1 as `" \u200b1234 شارع الاختبار"` (U+0020, U+200B, then text) and it came back with one
+  prefix, not two. I sent address2 plain and it came back prefixed.
+- So Daftra adds a leading prefix when missing and does not double it. Basis for the strip rule: compare
+  address1/address2 after removing leading whitespace and zero-width characters (U+0020, U+200B, U+200C, U+200D,
+  U+FEFF). Sending the plain value is safe.
 
 ## 6. Final mapping (RentIT field to Daftra field)
 
@@ -89,37 +105,61 @@ new invoices read the client at creation time.
 | legal name | `business_name` | |
 | VAT number | `bn1` | 15 digits, starts and ends with 3 |
 | commercial registration | `bn2` | 10 digits |
-| building number + street | `address1` = `"<building> <street>"` | fallback (no dedicated field) |
-| district + additional number | `address2` = `"<district> - <additional>"` | fallback |
+| building number + street | `address1` = building, space, street | fallback (no dedicated field) |
+| district + additional number | `address2` = district, space, hyphen, space, additional | fallback |
 | city | `city` | |
 | postal code | `postal_code` | |
-| country | `country_code` = `"SA"` | |
-| short address | not sent | no field; Daftra `notes` is not used (free text, user-owned) |
-| district (optional duplicate) | `state` | left untouched by sync (not part of RentIT identity) |
-| suspended | `suspend` | `"1"` suspended |
+| country | `country_code` = `SA` | constant |
+| short address | not sent | Daftra has no field |
+| suspended (read only) | `suspend` | see section 7 |
 
-Decision: **fallback mapping, no dedicated fields exist** (Task 4 uses the fallback from its brief unchanged).
+Note: Daftra has a `state` field. RentIT does not write it (it only echoes back whatever the GET returned). In this
+spike `state` was set to the district on creation only to see the invoice block; it is not part of the mapping.
+
+Decision: **fallback mapping, no dedicated fields exist** (Task 4 uses the fallback unchanged).
 
 ## 7. Constants for Task 4/5
 
 ```js
-// RentIT identity -> Daftra Client keys (values are expressions over the approved identity)
-export const DAFTRA_ADDRESS_MAPPING = {
-  business_name: 'legalName',
-  bn1: 'vatNumber',
-  bn2: 'crNumber',
-  address1: '`${buildingNumber} ${street}`',
-  address2: '`${district} - ${additionalNumber}`',
-  city: 'city',
-  postal_code: 'postalCode',
-  country_code: '"SA"',
-};
-// compare keys (after trimming whitespace and zero-width characters on address1/address2)
 export const DAFTRA_IDENTITY_KEYS = ['business_name','bn1','bn2','address1','address2','city','postal_code','country_code'];
-// stripped from the body before PUT (harmless if sent, but never rely on them)
-export const DAFTRA_READ_ONLY_KEYS = ['id','created','modified','site_id','client_number','last_login','last_ip','addresses','default_address','tags'];
-export const SUSPENDED_KEY = 'suspend'; // "1" = suspended
+
+export function toDaftraIdentity(identity) {
+  return {
+    business_name: identity.legalName,
+    bn1: identity.vatNumber,
+    bn2: identity.crNumber,
+    address1: `${identity.buildingNumber} ${identity.street}`,
+    address2: `${identity.district} - ${identity.additionalNumber}`,
+    city: identity.city,
+    postal_code: identity.postalCode,
+    country_code: 'SA',
+  };
+}
+
+// Compare address1/address2 after stripping leading whitespace and zero-width characters (section 5).
+export const SUSPENDED_KEY = 'suspend';
+export const isSuspended = (raw) => String(raw) === '1';
+
+// VERIFIED accepted-and-ignored on PUT (section 5): strip these before the PUT.
+export const DAFTRA_READ_ONLY_KEYS = ['id', 'created', 'modified', 'site_id'];
+// ASSUMED read-only, not tested: client_number, last_login, last_ip, addresses, default_address, tags.
 ```
 
-REST URLs (assumption beyond the MCP, to confirm in Task 4/5):
-`GET|PUT https://<sub>.daftra.com/api2/clients/<id>.json`, body `{"Client": {...}}`, GET returns `data.Client`.
+Recommendation for later code: build the PUT body from the latest GET `data.Client`, delete only the VERIFIED set,
+then overwrite the identity keys. Do not strip the ASSUMED keys unless the trial check (Task 9) shows they are
+rejected; `addresses`, `default_address` and `tags` are not returned by the single GET (only by list/search), so
+they never need to be echoed. The PUT tool schema does not list accepted keys, so no further keys can be named from it.
+
+REST URLs: `GET|PUT https://<sub>.daftra.com/api2/clients/<id>.json`, PUT body `{"Client": {...}}`, GET returns
+`data.Client`. Only the `api2/clients` path is confirmed by the MCP; host and `.json` suffix are an assumption.
+
+## 8. Open items for Task 4/5
+
+1. `extra_details` came back `"{}"` after the PUT (it was null on the client GET before, while the invoice's nested
+   Client showed `{"KSA": {"identifier_type": "CRN"}}`). This may have dropped the KSA identifier type (CRN). The PUT
+   body must echo `extra_details` exactly as the GET returned it; check on a fresh draft invoice that
+   `client_identifier_type` is still `CRN` after a sync.
+2. REST host and path (`https://<sub>.daftra.com/api2/clients/<id>.json`) are an assumption, to be confirmed in the
+   Task 9 trial check.
+3. The ASSUMED read-only keys in section 7 are unverified.
+4. Draft invoice creation needed `Invoice.client_email`; irrelevant to client sync.
