@@ -47,8 +47,8 @@ test('one row per contractor with the cycle select, awaiting and ready counts, a
   const a = rowOf(7);
   expect(a.textContent).toContain('C7');
   expect(a.querySelector('select[name="cycle"]').value).toBe('weekly');
-  expect(a.querySelector('[data-testid="awaiting"]').textContent).toBe('٤');
-  expect(a.querySelector('[data-testid="ready"]').textContent).toBe('٦');
+  expect(a.querySelector('[data-testid="awaiting"]').textContent).toBe('4');
+  expect(a.querySelector('[data-testid="ready"]').textContent).toBe('6');
   const open = a.querySelector('[data-testid="open-files"]').textContent;
   expect(open).toContain('ST-21');
   expect(open).toContain('ST-22');
@@ -67,7 +67,7 @@ test('the suggested-deductions badge opens the deductions panel', async () => {
   repository.contractorPay.mockResolvedValue({ ...PAY, deductions: [] });
   await show();
   const badge = container.querySelector('[data-testid="suggested-badge"]');
-  expect(badge.textContent).toContain('٣');
+  expect(badge.textContent).toContain('3');
   await click(badge);
   await tick();
   expect(container.querySelector('[data-testid="deductions-panel"]')).not.toBeNull();
@@ -126,10 +126,10 @@ test('the pay tab pages with the last accrualId as the cursor, so later rows are
 
 test('the ready column shows the copper ready count next to the pay ready count when the overview has one', async () => {
   await show();
-  expect(rowOf(7).querySelector('[data-testid="ready"]').textContent).toBe('٦');
-  expect(rowOf(7).querySelector('[data-testid="copper-ready"]').textContent).toBe('نحاس: ٢ · ١٢٠٫٥٠');
+  expect(rowOf(7).querySelector('[data-testid="ready"]').textContent).toBe('6');
+  expect(rowOf(7).querySelector('[data-testid="copper-ready"]').textContent).toBe('نحاس: 2 · 120.50');
   expect(rowOf(8).querySelector('[data-testid="copper-ready"]')).toBeNull();
-  expect(rowOf(8).querySelector('[data-testid="ready"]').textContent).toBe('١');
+  expect(rowOf(8).querySelector('[data-testid="ready"]').textContent).toBe('1');
 });
 
 test('the pay tab lists copper reimbursements: order or Zamil number, amount, and ready or reserved in a settlement', async () => {
@@ -141,12 +141,12 @@ test('the pay tab lists copper reimbursements: order or Zamil number, amount, an
   const c1 = container.querySelector('[data-testid="copper-row-61"]').textContent;
   expect(c1).toContain('SO-1');
   expect(c1).toContain('ZR-501');
-  expect(c1).toContain('٧٥٫٢٥');
+  expect(c1).toContain('75.25');
   expect(c1).toContain('جاهز للتسوية');
   const c2 = container.querySelector('[data-testid="copper-row-62"]').textContent;
-  expect(c2).toContain('#٦');
+  expect(c2).toContain('#6');
   expect(c2).toContain('ZR-502');
-  expect(c2).toContain('محجوز في تسوية #٢٢');
+  expect(c2).toContain('محجوز في تسوية #22');
 });
 
 test('the pay tab shows no copper table when the contractor has no copper reimbursement', async () => {

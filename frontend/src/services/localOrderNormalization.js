@@ -649,6 +649,9 @@ export function createLocalOrderNormalization({
       landmark: order.landmark || '',
       mapLink: order.mapLink || order.map_link || order.address || '',
       sourceChannel: order.sourceChannel || order.source || 'الزامل',
+      // Kept as sent (no default): the technician copper section shows only when one of them is 'zamil' (isZamilOrder).
+      providerId: String(order.providerId ?? order.provider_id ?? ''),
+      orderSourceCode: String(order.orderSourceCode ?? order.order_source_code ?? ''),
       serviceSummary: order.serviceSummary || order.workType || order.work_type || '',
       acCount:
         Math.max(

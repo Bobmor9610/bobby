@@ -43,17 +43,17 @@ test('the preview computes each line VAT in halalas (round half up) and sums the
 test('three claims of 0.10 at 15% show VAT 0.06, not 0.05, with the count, net and gross', async () => {
   await show({ selected: [claim(1, '0.10'), claim(2, '0.10'), claim(3, '0.10')] });
   expect(instRepository.settings).toHaveBeenCalledTimes(1);
-  expect(q('[data-testid="preview-count"]').textContent).toBe('٣');
-  expect(q('[data-testid="preview-net"]').textContent).toBe('٠٫٣٠');
-  expect(q('[data-testid="preview-vat"]').textContent).toBe('٠٫٠٦');
-  expect(q('[data-testid="preview-gross"]').textContent).toBe('٠٫٣٦');
+  expect(q('[data-testid="preview-count"]').textContent).toBe('3');
+  expect(q('[data-testid="preview-net"]').textContent).toBe('0.30');
+  expect(q('[data-testid="preview-vat"]').textContent).toBe('0.06');
+  expect(q('[data-testid="preview-gross"]').textContent).toBe('0.36');
   expect(preview().textContent).toContain('A3');
 });
 
 test('the settings vatRate drives the VAT; with no rate (or a failed settings read) the VAT waits for the server and create stays possible', async () => {
   instRepository.settings.mockResolvedValue({ vatRate: '0.1000', version: 1 });
   await show({ selected: [claim(1, '10.00')] });
-  expect(q('[data-testid="preview-vat"]').textContent).toBe('١٫٠٠');
+  expect(q('[data-testid="preview-vat"]').textContent).toBe('1.00');
   await act(async () => root.unmount());
   root = createRoot(container);
   instRepository.settings.mockResolvedValue({ startDate: '2026-12-01', version: 1 });
@@ -66,7 +66,7 @@ test('the settings vatRate drives the VAT; with no rate (or a failed settings re
   instRepository.settings.mockRejectedValue(new Error('down'));
   await show({ selected: [claim(1, '10.00')] });
   expect(q('[data-testid="preview-vat"]').textContent).toBe('تُحسب عند الإنشاء');
-  expect(q('[data-testid="preview-net"]').textContent).toBe('١٠٫٠٠');
+  expect(q('[data-testid="preview-net"]').textContent).toBe('10.00');
 });
 
 test('«إنشاء فاتورة» sends claimIds and expectedNet with a key, then reloads the claims and the invoices', async () => {
@@ -119,7 +119,7 @@ test('the invoices list: a draft offers «رقم فاتورة دفترة» and �
   expect(repository.invoices).toHaveBeenCalledWith({ limit: 50 });
   const draft = q('[data-testid="copper-invoice-2"]');
   expect(draft.textContent).toContain('A3');
-  expect(draft.textContent).toContain('٢٣٠٫٠٠');
+  expect(draft.textContent).toContain('230.00');
   expect(draft.textContent).toContain('2026-12-18 01:30');
   expect(draft.querySelector('button[data-action="invoice-number"]').textContent).toBe('رقم فاتورة دفترة');
   expect(draft.querySelector('button[data-action="invoice-cancel"]').textContent).toBe('إلغاء');

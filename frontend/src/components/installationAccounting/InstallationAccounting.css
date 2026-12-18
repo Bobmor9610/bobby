@@ -1,0 +1,31 @@
+/* Installation accounting (accountant page) and the technician copper section: the aw2-* layout classes these screens use.
+   AwV2.css holds the shared aw2 card, row, badge and state classes; this file holds the rest. Tokens only. */
+@import '../awV2/AwV2.css';
+
+.aw2-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
+.aw2-tabs > a,
+.aw2-tabs > button {
+  display: inline-flex; align-items: center; min-height: 40px; padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface);
+  color: var(--muted); font: inherit; text-decoration: none; cursor: pointer;
+}
+.aw2-tabs > .is-active,
+.aw2-tabs > [aria-current="page"],
+.aw2-tabs > [aria-pressed="true"] { border-color: var(--sec-accent); color: var(--fg); font-weight: 700; }
+.aw2-tabs > a:focus-visible,
+.aw2-tabs > button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+.aw2-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); margin: 0; }
+.aw2-stat {
+  display: grid; gap: var(--space-1); padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.aw2-stat dt { color: var(--muted); font-size: var(--text-sm); }
+.aw2-stat dd { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.aw2-stat-value { margin: 0; color: var(--fg); font-size: var(--text-2xl); font-weight: 800; font-variant-numeric: tabular-nums; }
+
+.aw2-field { display: grid; gap: var(--space-1); }
+.aw2-field > span { color: var(--muted); font-size: var(--text-sm); }
+
+.aw2-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+.aw2-error { margin: 0; color: var(--bad-fg); }

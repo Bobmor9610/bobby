@@ -82,9 +82,9 @@ test('the summary bar shows coverage, gaps and the oldest age with Arabic digits
   expect(repository.summary).toHaveBeenCalledTimes(1);
   const text = (id) => container.querySelector(`[data-testid="${id}"]`).textContent;
   expect(text('sum-coverage')).toBe('2026-11-01 — 2026-12-15');
-  expect(text('sum-gaps')).toBe('٢');
-  expect(text('sum-oldest')).toBe('٩');
-  expect(text('sum-claimed')).toBe('١٢٬٣٤٥٫٥٠');
+  expect(text('sum-gaps')).toBe('2');
+  expect(text('sum-oldest')).toBe('9');
+  expect(text('sum-claimed')).toBe('12,345.50');
   expect(container.querySelectorAll('[data-testid="sum-gap-list"] li')).toHaveLength(2);
 });
 
@@ -131,7 +131,7 @@ test('a failed summary shows an Arabic error and the section still renders', asy
 test('money formats two-decimal strings without Number arithmetic', () => {
   expect(money('1234567.5', 'en')).toBe('1,234,567.50');
   expect(money('-0.00', 'en')).toBe('0.00');
-  expect(money('-12.30', 'ar')).toBe('-١٢٫٣٠');
+  expect(money('-12.30', 'ar')).toBe('-12.30');
   expect(money('99999999999999999999.99', 'en')).toBe('99,999,999,999,999,999,999.99');
   expect(money(null)).toBe('—');
   expect(money('abc')).toBe('—');

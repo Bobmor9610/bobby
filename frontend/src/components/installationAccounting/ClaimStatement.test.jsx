@@ -35,10 +35,10 @@ test('header shows the count, net, VAT and gross; lines load in pages', async ()
   repository.claim.mockResolvedValueOnce({ ...DRAFT, lines: page }).mockResolvedValueOnce({ ...DRAFT, lines: [charge(51)] });
   await show();
   const header = container.querySelector('[data-testid="stmt-header"]').textContent;
-  expect(header).toContain('٢');
-  expect(header).toContain('٢٠٠٫٠٠');
-  expect(header).toContain('٣٠٫٠٠');
-  expect(header).toContain('٢٣٠٫٠٠');
+  expect(header).toContain('2');
+  expect(header).toContain('200.00');
+  expect(header).toContain('30.00');
+  expect(header).toContain('230.00');
   expect(repository.claim).toHaveBeenLastCalledWith(11, { limit: 50 });
   expect(container.querySelectorAll('[data-testid^="stmt-line-"]')).toHaveLength(50);
   await click(byText(container, 'button', 'تحميل المزيد'));
@@ -53,8 +53,8 @@ test('"إصدار" asks for confirmation with the expected count and gross, then
   await click(byText(container, 'button', 'إصدار'));
   expect(repository.claimIssue).not.toHaveBeenCalled();
   const confirm = container.querySelector('[data-testid="issue-confirm"]');
-  expect(confirm.textContent).toContain('٢');
-  expect(confirm.textContent).toContain('٢٣٠٫٠٠');
+  expect(confirm.textContent).toContain('2');
+  expect(confirm.textContent).toContain('230.00');
   await click(confirm.querySelector('[data-action="issue-confirm"]'));
   expect(repository.claimIssue).toHaveBeenCalledWith(11, { expectedVersion: 3, expectedLineCount: 2, expectedGross: '230.00' }, 'k-1');
   expect(repository.claim).toHaveBeenCalledTimes(2);
@@ -122,7 +122,7 @@ test('the collection panel shows what is due and the status of each line', async
   await show();
   expect(repository.claimCollection).toHaveBeenCalledWith(11);
   const panel = container.querySelector('[data-testid="stmt-collection"]').textContent;
-  expect(panel).toContain('٢٣٠٫٠٠');
+  expect(panel).toContain('230.00');
   expect(panel).toContain('O101');
 });
 

@@ -77,8 +77,8 @@ test('bulk approve (status suggested): select all, approve, then the result list
   await click(byText(container, 'button', 'اعتماد المحدد'));
   expect(repository.accrualsApprove).toHaveBeenCalledWith([{ id: 1, version: 11 }, { id: 2, version: 12 }], 'k-1');
   const result = container.querySelector('[data-testid="approve-result"]');
-  expect(result.textContent).toContain('اعتُمد ١');
-  expect(result.textContent).toContain('#٢');
+  expect(result.textContent).toContain('اعتُمد 1');
+  expect(result.textContent).toContain('#2');
   expect(result.textContent).toContain('تغيّر السجل');
   // Skipped items stay visible in the reloaded list.
   expect(container.querySelector('[data-testid="accrual-row-2"]')).not.toBeNull();

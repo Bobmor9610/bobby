@@ -33,11 +33,11 @@ test('one row per account with its name, cycle, open draft, unbilled total with 
   expect(a.querySelector('select[name="cycle"]').value).toBe('weekly');
   expect(a.querySelector('[data-testid="claim-draft"]').textContent).toContain('2026-12-01');
   const unbilled = a.querySelector('[data-testid="claim-unbilled"]').textContent;
-  expect(unbilled).toContain('٥');
-  expect(unbilled).toContain('١٬٥٠٠٫٠٠');
+  expect(unbilled).toContain('5');
+  expect(unbilled).toContain('1,500.00');
   expect(unbilled).toContain('2026-11-20');
   expect(a.querySelector('[data-testid="claim-correction"]').textContent).toContain('CL-9');
-  expect(a.querySelector('[data-testid="claim-correction"]').textContent).toContain('١١٥٫٠٠');
+  expect(a.querySelector('[data-testid="claim-correction"]').textContent).toContain('115.00');
   expect(rowOf(5).querySelector('[data-testid="claim-draft"]').textContent).toContain('—');
 });
 

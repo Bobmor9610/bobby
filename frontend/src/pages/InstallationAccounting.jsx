@@ -13,6 +13,7 @@ import CopperSection from '../components/installationAccounting/CopperSection';
 import { SECTION_TITLES, installationEnabled, sectionsFor, useLookups } from '../components/installationAccounting/shared';
 import { AW_WRITES_OFF_TEXT } from '../utils/awV2';
 import '../components/awFinance/AwFinance.css';
+import '../components/installationAccounting/InstallationAccounting.css';
 
 // Sections render through this table.
 const SECTION_VIEWS = { exceptions: ExceptionsSection, rules: PriceRulesSection, claims: ClaimsSection, collections: CollectionsSection, settlements: SettlementsSection, copper: CopperSection };

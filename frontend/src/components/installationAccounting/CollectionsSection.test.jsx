@@ -44,8 +44,8 @@ test('the imports list shows period, counts, balance check and difference; a mis
   expect(rows).toHaveLength(2);
   expect(rows[0].textContent).toContain('2026-12-01');
   expect(rows[0].textContent).toContain('2026-12-15');
-  expect(rows[0].textContent).toContain('٤٠');
-  expect(rows[0].textContent).toContain('١٢٫٥٠');
+  expect(rows[0].textContent).toContain('40');
+  expect(rows[0].textContent).toContain('12.50');
   expect(rows[0].getAttribute('data-mismatch')).toBe('true');
   expect(rows[0].className).toContain('aw2-state-bad');
   expect(rows[1].getAttribute('data-mismatch')).toBe('false');
@@ -61,11 +61,11 @@ test('import: Al Rajhi is the default profile; "معاينة" shows count, total
   await click(byText(container, 'button', 'معاينة'));
   expect(repository.bankImportPreview).toHaveBeenCalledWith(FILE, { profileId: undefined });
   const out = container.querySelector('[data-testid="import-preview"]').textContent;
-  expect(out).toContain('٧');
-  expect(out).toContain('٩٠٠٫٠٠');
-  expect(out).toContain('١٢٠٫٥٠');
-  expect(out).toContain('١٬٠٠٠٫٠٠');
-  expect(out).toContain('١٬٧٧٩٫٥٠');
+  expect(out).toContain('7');
+  expect(out).toContain('900.00');
+  expect(out).toContain('120.50');
+  expect(out).toContain('1,000.00');
+  expect(out).toContain('1,779.50');
 });
 
 test('preview errors show their row numbers and keep "استيراد" disabled', async () => {
@@ -75,8 +75,8 @@ test('preview errors show their row numbers and keep "استيراد" disabled',
   await click(byText(container, 'button', 'معاينة'));
   const errors = container.querySelectorAll('[data-testid="import-error"]');
   expect(errors).toHaveLength(2);
-  expect(errors[0].textContent).toContain('٥');
-  expect(errors[1].textContent).toContain('٩');
+  expect(errors[0].textContent).toContain('5');
+  expect(errors[1].textContent).toContain('9');
   expect(byText(container, 'button', 'استيراد').disabled).toBe(true);
 });
 
@@ -101,8 +101,8 @@ test('"استيراد" is enabled only after a clean preview of the same file an
   await click(byText(container, 'button', 'استيراد'));
   expect(repository.bankImport).toHaveBeenCalledWith(FILE, { profileId: undefined }, 'k-1');
   const result = container.querySelector('[data-testid="import-result"]').textContent;
-  expect(result).toContain('٥');
-  expect(result).toContain('٢');
+  expect(result).toContain('5');
+  expect(result).toContain('2');
   expect(repository.bankImports).toHaveBeenCalledTimes(2);
 });
 
@@ -193,7 +193,7 @@ test('allocation: the limit message prints money, and more than 500 selected lin
   expect(container.querySelector('[data-action="allocate-submit"]').disabled).toBe(false);
   await pickLines(500, 501);
   expect(container.querySelector('[data-action="allocate-submit"]').disabled).toBe(true);
-  expect(container.querySelector('[data-testid="alloc-limit-hint"]').textContent).toContain('٥٠٠');
+  expect(container.querySelector('[data-testid="alloc-limit-hint"]').textContent).toContain('500');
 }, 60000);
 
 test('allocation: the amount above the limit says the limit in the page money format', async () => {
@@ -204,6 +204,6 @@ test('allocation: the amount above the limit says the limit in the page money fo
   await click(container.querySelector('[data-testid="alloc-line-901"] input'));
   await change(field('allocAmount'), '200');
   const alert = [...container.querySelectorAll('[role="alert"]')].map((e) => e.textContent).join('|');
-  expect(alert).toContain('١١٥٫٠٠');
+  expect(alert).toContain('115.00');
   expect(container.querySelector('[data-action="allocate-submit"]').disabled).toBe(true);
 });

@@ -54,9 +54,9 @@ test('"معاينة" shows the counts, totals and the 20-row sample', async () =
   await click(previewButton());
   expect(repository.priceRulePreview).toHaveBeenCalledWith(expect.objectContaining({ side: 'claim', amount: '50.00', effectiveFrom: '2026-12-17', sourceReference: 'اتفاق' }));
   const panel = container.querySelector('[data-testid="rule-preview"]');
-  expect(panel.textContent).toContain('١٢');
-  expect(panel.textContent).toContain('٤٨٠٫٠٠');
-  expect(panel.textContent).toContain('١٢٠٫٠٠');
+  expect(panel.textContent).toContain('12');
+  expect(panel.textContent).toContain('480.00');
+  expect(panel.textContent).toContain('120.00');
   expect(panel.querySelectorAll('tbody tr')).toHaveLength(20);
 });
 

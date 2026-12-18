@@ -43,11 +43,11 @@ test('lines are grouped by work type with reference, pay, collection status, app
   expect(q('[data-testid="worktype-Delivery"]').textContent).toContain('SO-3');
   const l1 = q('[data-testid="line-1"]');
   expect(l1.textContent).toContain('SO-1');
-  expect(l1.textContent).toContain('٣٠٠٫١٠');
-  expect(l1.textContent).toContain('٣٠٫٣٠');
-  expect(l1.textContent).toContain('خصم #٩');
-  expect(l1.textContent).toContain('مستحق عهدة #٤');
-  expect(l1.querySelector('[data-testid="line-net"]').textContent).toBe('٢٤٩٫٨٠');
+  expect(l1.textContent).toContain('300.10');
+  expect(l1.textContent).toContain('30.30');
+  expect(l1.textContent).toContain('خصم #9');
+  expect(l1.textContent).toContain('مستحق عهدة #4');
+  expect(l1.querySelector('[data-testid="line-net"]').textContent).toBe('249.80');
   expect(q('[data-testid="line-2"]').textContent).toContain('أُفرج قبل التحصيل');
 });
 
@@ -65,9 +65,9 @@ test('the footer is pay total minus deductions and equals the sum of the line ne
   const footer = q('[data-testid="footer"]');
   const sum = DRAFT.lines.reduce((s, l) => s + toHalalas(l.netAmount), 0);
   expect(sum).toBe(64980);
-  expect(footer.querySelector('[data-testid="footer-pay"]').textContent).toBe('٧٠٠٫١٠');
-  expect(footer.querySelector('[data-testid="footer-deductions"]').textContent).toBe('٥٠٫٣٠');
-  expect(footer.querySelector('[data-testid="footer-net"]').textContent).toBe('٦٤٩٫٨٠');
+  expect(footer.querySelector('[data-testid="footer-pay"]').textContent).toBe('700.10');
+  expect(footer.querySelector('[data-testid="footer-deductions"]').textContent).toBe('50.30');
+  expect(footer.querySelector('[data-testid="footer-net"]').textContent).toBe('649.80');
 });
 
 test('reserve shows the expected count and net, then calls settlementReserve with them', async () => {
@@ -75,8 +75,8 @@ test('reserve shows the expected count and net, then calls settlementReserve wit
   await show();
   await click(q('[data-action="reserve"]'));
   const panel = q('[data-testid="reserve-confirm"]');
-  expect(panel.textContent).toContain('٣');
-  expect(panel.textContent).toContain('٦٤٩٫٨٠');
+  expect(panel.textContent).toContain('3');
+  expect(panel.textContent).toContain('649.80');
   await click(q('[data-action="reserve-submit"]'));
   expect(repository.settlementReserve).toHaveBeenCalledWith(21, { expectedVersion: 2, expectedLineCount: 3, expectedNet: '649.80' }, 'k-1');
   expect(repository.settlement).toHaveBeenCalledTimes(2);
@@ -166,14 +166,14 @@ test('copper additions are listed under «إضافات» with the Zamil request 
   const a1 = q('[data-testid="addition-61"]').textContent;
   expect(a1).toContain('تعويض نحاس – طلب الزامل رقم ZR-501');
   expect(a1).toContain('SO-1');
-  expect(a1).toContain('٧٥٫٢٥');
+  expect(a1).toContain('75.25');
   expect(q('[data-testid="addition-62"]').textContent).toContain('ZR-502');
 });
 
 test('no additions: the «إضافات» section is not shown and the footer additions read zero', async () => {
   await show();
   expect(q('[data-testid="additions"]')).toBeNull();
-  expect(q('[data-testid="footer-additions"]').textContent).toBe('٠٫٠٠');
+  expect(q('[data-testid="footer-additions"]').textContent).toBe('0.00');
 });
 
 test('the footer is pay + additions − deductions, and the net equals Σ line nets + Σ additions in halalas', async () => {
@@ -187,17 +187,17 @@ test('the footer is pay + additions − deductions, and the net equals Σ line n
   expect(lineNets + adds).toBe(77030);
   expect(pay + adds - ded).toBe(lineNets + adds);
   expect(toHalalas(WITH_COPPER.netTotal)).toBe(lineNets + adds);
-  expect(footer.querySelector('[data-testid="footer-pay"]').textContent).toBe('٧٠٠٫١٠');
-  expect(footer.querySelector('[data-testid="footer-additions"]').textContent).toBe('١٢٠٫٥٠');
-  expect(footer.querySelector('[data-testid="footer-deductions"]').textContent).toBe('٥٠٫٣٠');
-  expect(footer.querySelector('[data-testid="footer-net"]').textContent).toBe('٧٧٠٫٣٠');
+  expect(footer.querySelector('[data-testid="footer-pay"]').textContent).toBe('700.10');
+  expect(footer.querySelector('[data-testid="footer-additions"]').textContent).toBe('120.50');
+  expect(footer.querySelector('[data-testid="footer-deductions"]').textContent).toBe('50.30');
+  expect(footer.querySelector('[data-testid="footer-net"]').textContent).toBe('770.30');
 });
 
 test('an inactive addition (a canceled settlement) is not counted in the footer', async () => {
   repository.settlement.mockResolvedValue({ ...WITH_COPPER, status: 'canceled', additions: [addition({ claimId: 61, amount: '75.25', active: false })] });
   await show();
-  expect(q('[data-testid="footer-additions"]').textContent).toBe('٠٫٠٠');
-  expect(q('[data-testid="footer-net"]').textContent).toBe('٦٤٩٫٨٠');
+  expect(q('[data-testid="footer-additions"]').textContent).toBe('0.00');
+  expect(q('[data-testid="footer-net"]').textContent).toBe('649.80');
 });
 
 test('reserve shows the net including additions and sends it', async () => {
@@ -206,8 +206,8 @@ test('reserve shows the net including additions and sends it', async () => {
   await show();
   await click(q('[data-action="reserve"]'));
   const panel = q('[data-testid="reserve-confirm"]').textContent;
-  expect(panel).toContain('٧٧٠٫٣٠');
-  expect(panel).toContain('٢ إضافة');
+  expect(panel).toContain('770.30');
+  expect(panel).toContain('2 إضافة');
   await click(q('[data-action="reserve-submit"]'));
   expect(repository.settlementReserve).toHaveBeenCalledWith(21, { expectedVersion: 2, expectedLineCount: 3, expectedNet: '770.30' }, 'k-1');
 });

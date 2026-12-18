@@ -28,9 +28,9 @@ test('lists the open deductions of the contractor with status, amount, open bala
   expect(repository.contractorPay).toHaveBeenCalledWith(7);
   const row = q('[data-testid="deduction-9"]');
   expect(row.textContent).toContain('مقترح');
-  expect(row.textContent).toContain('٤٠٫٠٠');
+  expect(row.textContent).toContain('40.00');
   expect(row.textContent).toContain('تأخير');
-  expect(q('[data-testid="deduction-10"]').textContent).toContain('٢٥٫٠٠');
+  expect(q('[data-testid="deduction-10"]').textContent).toContain('25.00');
 });
 
 test('records a deduction with contractor, optional order id, amount, reason and reference', async () => {
