@@ -1,5 +1,6 @@
 import { createLocalOrderNormalization } from './localOrderNormalization';
 import { getTechnicianClosureAction } from '../utils/technicianClosure';
+import { isZamilOrder } from '../components/copper/TechnicianCopperSection';
 
 const normalization = createLocalOrderNormalization({
   extractExcelStatusFromNotes: () => 'notes-status',
@@ -39,6 +40,18 @@ describe('local order normalization', () => {
   it('preserves the server control version used by atomic owner commands', () => {
     expect(normalization.mapRemoteOrder({ id: 'ORD-42', controlVersion: 7 }).controlVersion).toBe(7);
     expect(normalization.mapRemoteOrder({ id: 'ORD-43', control_version: 8 }).controlVersion).toBe(8);
+  });
+
+  it('keeps the provider and order source codes the technician copper section checks', () => {
+    const zamil = normalization.mapRemoteOrder({ id: 'ORD-44', providerId: 'zamil', orderSourceCode: '' });
+    expect(zamil.providerId).toBe('zamil');
+    expect(isZamilOrder(zamil)).toBe(true);
+    const bySource = normalization.mapRemoteOrder({ id: 'ORD-45', provider_id: '', order_source_code: 'zamil' });
+    expect(bySource.orderSourceCode).toBe('zamil');
+    expect(isZamilOrder(bySource)).toBe(true);
+    const other = normalization.mapRemoteOrder({ id: 'ORD-46', source: 'zamil' });
+    expect([other.providerId, other.orderSourceCode]).toEqual(['', '']);
+    expect(isZamilOrder(other)).toBe(false);
   });
 
   it('prefers structured import metadata over note parsing for imported fields', () => {
