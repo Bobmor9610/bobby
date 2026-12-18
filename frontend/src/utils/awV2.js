@@ -156,7 +156,7 @@ const MESSAGES = Object.freeze({
   INST_ALLOCATION_EXCEEDS_DUE: ['المبلغ يتجاوز المستحق على البنود المختارة. أُعيد التحميل.', 'The amount exceeds what is due on the selected lines. Reloaded.'],
   INST_ALLOCATION_EXCEEDS_SOURCE: ['المبلغ يتجاوز المتاح من المقبوض.', 'The amount exceeds what is available on the receipt.'],
   INST_DEDUCTION_EXCEEDS_OPEN: ['الخصم أكبر من المتبقي المفتوح على المقاول.', 'The deduction exceeds the contractor open balance.'],
-  INST_INVOICE_DUPLICATE: ['رقم الفاتورة مستخدم في مطالبة أخرى.', 'This invoice number is already used on another statement.'],
+  INST_INVOICE_DUPLICATE: ['رقم الفاتورة مستخدم من قبل.', 'This invoice number is already used.'],
   INST_INVOICE_RECORDED: ['سُجّل رقم فاتورة لهذه المطالبة من قبل.', 'An invoice number is already recorded for this statement.'],
   INST_STATEMENT_TOO_LARGE: ['الملف أكبر من 5 ميجابايت.', 'The file is larger than 5 MB.'],
   INST_STATEMENT_INVALID: ['كشف الحساب غير صالح. راجع الأخطاء المعروضة في المعاينة.', 'The bank statement is not valid. Check the errors shown in the preview.'],

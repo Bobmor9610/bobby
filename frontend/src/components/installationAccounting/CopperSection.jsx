@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import repository from '../../repositories/copperClaimsRepository';
 import CopperClaimPanel, { COPPER_STATUS_WORDS, shownApproved } from './CopperClaimPanel';
+import CopperInvoicePanel, { MAX_INVOICE_CLAIMS } from './CopperInvoicePanel';
 import { money, word } from './shared';
 
 const PAGE = 50;
 // Status tabs (design §6). "decided" holds the claims Zamil answered that still need the final decision; the Worker filters one
 // status at a time, so it has its own status chips. "billable" is the Worker's billable=true (ruling C13: zamil_approved, or final with
-// an approved amount above 0, and not billed; a partial claim is not billable). Copper invoices come with task 9.
+// an approved amount above 0, and not billed; a partial claim is not billable). There the accountant selects claims for a copper invoice
+// (CopperInvoicePanel, which also lists the invoices).
 export const COPPER_TABS = {
   recorded: { title: ['جديدة', 'New'], query: () => ({ status: 'recorded' }) },
   submitted: { title: COPPER_STATUS_WORDS.submitted, query: () => ({ status: 'submitted' }) },
@@ -15,6 +17,14 @@ export const COPPER_TABS = {
   billable: { title: ['قابلة للفوترة', 'Billable'], query: () => ({ billable: true }) },
 };
 const DECIDED_STATUSES = ['zamil_partial', 'zamil_rejected', 'zamil_approved'];
+// An invoice takes up to MAX_INVOICE_CLAIMS claims: a picked claim can always be unpicked, a new one only below the limit.
+export const canPick = (selected, claimId) => selected.has(claimId) || selected.size < MAX_INVOICE_CLAIMS;
+export function toggleSelection(selected, row) {
+  if (!canPick(selected, row.claimId)) return selected;
+  const next = new Map(selected);
+  if (next.has(row.claimId)) next.delete(row.claimId); else next.set(row.claimId, row);
+  return next;
+}
 
 // The accountant's «النحاس» section: claims by status tab, paged by nextCursor; a row opens CopperClaimPanel.
 export default function CopperSection({ lang = 'ar', readOnly = false, lookups }) {
@@ -26,16 +36,32 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
   const ask = useRef(0);
   const moreInFlight = useRef(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // The claims picked for an invoice, by id. selectionVersion moves only on the user's own clicks, so a reload does not start a new command.
+  const [selected, setSelected] = useState(() => new Map());
+  const [selectionVersion, setSelectionVersion] = useState(0);
   const query = COPPER_TABS[tab].query(decided);
   const queryKey = JSON.stringify(query);
   const load = useCallback(() => {
     const n = ++ask.current;
     setState({ loading: true, error: false, rows: [], nextCursor: null });
     return repository.claims({ ...JSON.parse(queryKey), limit: PAGE }).then(
-      (r) => { if (n === ask.current) setState({ loading: false, error: false, rows: r?.items || [], nextCursor: r?.nextCursor ?? null }); },
+      (r) => {
+        if (n !== ask.current) return;
+        const rows = r?.items || [];
+        setState({ loading: false, error: false, rows, nextCursor: r?.nextCursor ?? null });
+        // Keep only the picked claims the fresh list still has, with their fresh figures (a billed or changed claim drops or updates).
+        setSelected((old) => {
+          if (!old.size) return old;
+          const fresh = new Map(rows.map((x) => [x.claimId, x]));
+          return new Map([...old.keys()].filter((k) => fresh.has(k)).map((k) => [k, fresh.get(k)]));
+        });
+      },
       () => { if (n === ask.current) setState({ loading: false, error: true, rows: [], nextCursor: null }); });
   }, [queryKey]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setSelected(new Map()); }, [tab]);
+  const selecting = tab === 'billable' && !readOnly;
+  const toggle = (r) => { setSelected((old) => toggleSelection(old, r)); setSelectionVersion((v) => v + 1); };
   // One page request at a time: a second click while one is in flight does nothing, so no page is appended twice.
   const more = () => {
     if (moreInFlight.current) return undefined;
@@ -71,10 +97,13 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
       {!state.loading && !state.error && state.rows.length === 0 ? <p role="status">{ar ? 'لا توجد مطالبات.' : 'No claims.'}</p> : null}
       {state.rows.length ? (
         <table>
-          <thead><tr>{(ar ? ['الطلب', 'المقاول', 'الأمتار', 'الإيصال', 'رقم الزامل', 'المعتمد', 'الحالة', '']
+          <thead><tr>{selecting ? <th>{ar ? 'اختيار' : 'Select'}</th> : null}{(ar ? ['الطلب', 'المقاول', 'الأمتار', 'الإيصال', 'رقم الزامل', 'المعتمد', 'الحالة', '']
             : ['Order', 'Contractor', 'Metres', 'Receipt', 'Zamil no.', 'Approved', 'Status', '']).map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
           <tbody>{state.rows.map((r) => (
             <tr key={r.claimId} data-testid={`copper-row-${r.claimId}`}>
+              {selecting ? (
+                <td><input type="checkbox" name="select" aria-label={ar ? 'اختيار للفاتورة' : 'Select for the invoice'} checked={selected.has(r.claimId)}
+                  disabled={!canPick(selected, r.claimId)} onChange={() => toggle(r)} /></td>) : null}
               <td>{r.orderReference || `#${r.serviceOrderId}`}</td>
               <td>{contractorName(r)}</td>
               <td>{money(r.meters, lang)}</td>
@@ -86,6 +115,9 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
             </tr>))}</tbody>
         </table>) : null}
       {state.nextCursor ? <button type="button" data-action="more" disabled={loadingMore} onClick={more}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
+      {tab === 'billable' ? (
+        <CopperInvoicePanel lang={lang} readOnly={readOnly} selected={[...selected.values()]} selectionVersion={selectionVersion}
+          accountName={(id) => (lookups?.accountName ? lookups.accountName(id) : `#${id}`)} onChanged={load} />) : null}
     </div>
   );
 }
