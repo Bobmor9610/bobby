@@ -37,7 +37,7 @@ test("toDaftraIdentity maps only identity keys and never sends the short address
   assert.ok(!JSON.stringify(d).includes("EDGA4416"));
 });
 
-test("pickDaftraIdentity reads data.Client, data or Client shapes and ignores other fields", () => {
+test("pickDaftraIdentity handles the bare record and the { Client } shape (callers unwrap data) and ignores other fields", () => {
   const raw = { id: 5, business_name: " A ", bn1: "399990000000113", email: "x@y", balance: 9 };
   for (const shape of [raw, { Client: raw }]) {
     const p = pickDaftraIdentity(shape);
@@ -87,4 +87,19 @@ test("isSuspended and accountIdentity", () => {
     nationalAddress: null };
   assert.equal(accountIdentity(acct).crNumber, "");
   assert.equal(accountIdentity(acct).nationalAddress.city, "");
+});
+
+test("normalizeIdentity rejects objects and arrays instead of stringifying them", () => {
+  const { errors } = normalizeIdentity({ ...GOOD, legalName: {}, tradeName: ["x"], vatNumber: [399990000000113], crNumber: {},
+    nationalAddress: { ...GOOD.nationalAddress, street: {}, postalCode: ["32234"] } });
+  assert.deepEqual(errors, { legalName: "invalid", tradeName: "invalid", vatNumber: "invalid", crNumber: "invalid",
+    "nationalAddress.street": "invalid", "nationalAddress.postalCode": "invalid" });
+  assert.deepEqual(normalizeIdentity({ ...GOOD, crNumber: 7010000011 }).errors, {});
+});
+
+test("digit fields drop zero-width characters and convert Eastern Arabic-Indic digits", () => {
+  const { value, errors } = normalizeIdentity({ ...GOOD, vatNumber: "3999\u200b90000000113", crNumber: "۷۰۱۰۰۰۰۰۱۱" });
+  assert.deepEqual(errors, {});
+  assert.equal(value.vatNumber, "399990000000113");
+  assert.equal(value.crNumber, "7010000011");
 });

@@ -5,7 +5,7 @@
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 // Daftra stores address1/address2 with a leading space + U+200B; strip zero-width characters before any comparison.
 const ZERO_WIDTH = /\u200B|\u200C|\u200D|\u2060|\uFEFF/g;
-const digits = (v) => String(v ?? "").replace(ARABIC_DIGITS, (d) => String(d.charCodeAt(0) & 0xf)).replace(/[\s-]/g, "");
+const digits = (v) => String(v ?? "").replace(ZERO_WIDTH, "").replace(ARABIC_DIGITS, (d) => String(d.charCodeAt(0) & 0xf)).replace(/[\s-]/g, "");
 const clean = (v) => String(v ?? "").replace(ZERO_WIDTH, "").replace(/\s+/g, " ").trim();
 
 const VAT = /^3[0-9]{13}3$/;
@@ -28,6 +28,7 @@ const ADDRESS_RULES = Object.freeze({
 });
 
 function check(rule, raw) {
+  if (raw != null && typeof raw !== "string" && typeof raw !== "number") return { value: "", error: "invalid" };
   let value = rule.digits ? digits(raw) : clean(raw);
   if (rule.upper) value = value.toUpperCase().replace(/\s/g, "");
   if (!value) return { value: "", error: rule.required ? "required" : null };
