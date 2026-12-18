@@ -7,6 +7,7 @@ import repository from '../repositories/installationAccountingRepository';
 import { money } from '../components/installationAccounting/shared';
 import { byText, change, click, tick } from '../components/installationAccounting/testUi';
 import { riyadhToday } from '../utils/riyadhDate';
+import copperRepository from '../repositories/copperClaimsRepository';
 
 jest.mock('react-router-dom', () => {
   const { TextDecoder, TextEncoder } = jest.requireActual('util');
@@ -19,6 +20,7 @@ jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: moc
 jest.mock('../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../repositories/installationAccountingRepository', () => ({ __esModule: true, default: { summary: jest.fn(), lookups: jest.fn(), exceptions: jest.fn(), exceptionGroups: jest.fn(), priceRules: jest.fn(),
   claims: jest.fn(), settlements: jest.fn(), settlement: jest.fn(), bankImports: jest.fn(), bankReceipts: jest.fn() } }));
+jest.mock('../repositories/copperClaimsRepository', () => ({ __esModule: true, default: { claims: jest.fn(), claim: jest.fn() } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ON = { loading: false, awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, installationHttp: true, isSystemOwner: false };
@@ -155,6 +157,40 @@ test('the summary defaults to the last 7 days and the chooser reloads it', async
   expect((Date.parse(today) - Date.parse(from)) / 86400000).toBe(6);
   await change(container.querySelector('[name="summaryFrom"]'), '2026-12-01');
   expect(repository.summary).toHaveBeenLastCalledWith({ from: '2026-12-01', to: today });
+});
+
+test('copper on: the «النحاس» tab is listed and its section renders', async () => {
+  useAwStatus.mockReturnValue({ ...ON, installationCopper: true });
+  copperRepository.claims.mockResolvedValue({ items: [], nextCursor: null });
+  await render('/accountant/installations/copper');
+  const links = [...container.querySelectorAll('nav a')];
+  expect(links.map((a) => a.getAttribute('href'))).toContain('/accountant/installations/copper');
+  expect(byText(container, 'nav a', 'النحاس').getAttribute('aria-current')).toBe('page');
+  expect(container.querySelector('[data-testid="section-copper"]')).not.toBeNull();
+  expect(copperRepository.claims).toHaveBeenCalledWith({ status: 'recorded', limit: 50 });
+});
+
+test('copper off: no «النحاس» tab, and a copper URL falls back to exceptions', async () => {
+  useAwStatus.mockReturnValue({ ...ON, installationCopper: false });
+  await render('/accountant/installations/copper');
+  expect(byText(container, 'nav a', 'النحاس')).toBeUndefined();
+  expect(container.querySelector('[data-testid="section-copper"]')).toBeNull();
+  expect(container.querySelector('[data-testid="section-exceptions"]')).not.toBeNull();
+  expect(copperRepository.claims).not.toHaveBeenCalled();
+});
+
+test('the admin sees the copper claims with no action', async () => {
+  mockRole = 'admin';
+  useAwStatus.mockReturnValue({ ...ON, installationCopper: true });
+  copperRepository.claims.mockResolvedValue({ items: [{ claimId: 3, version: 1, serviceOrderId: 9, orderReference: 'Z-9', contractorTechnicianId: 7,
+    contractorName: 'C7', meters: '1.00', receiptAmount: '10.00', status: 'recorded' }], nextCursor: null });
+  copperRepository.claim.mockResolvedValue({ claimId: 3, version: 1, serviceOrderId: 9, orderReference: 'Z-9', contractorTechnicianId: 7,
+    contractorName: 'C7', meters: '1.00', receiptAmount: '10.00', status: 'recorded', events: [] });
+  await render('/admin/accounting/installations/copper');
+  await click(container.querySelector('[data-testid="copper-row-3"] button[data-action="open"]'));
+  await tick();
+  expect(container.querySelector('[data-testid="copper-claim"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="copper-actions"]')).toBeNull();
 });
 
 describe('settlement confirm for the admin', () => {

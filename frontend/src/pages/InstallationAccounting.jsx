@@ -9,12 +9,13 @@ import PriceRulesSection from '../components/installationAccounting/PriceRulesSe
 import ClaimsSection from '../components/installationAccounting/ClaimsSection';
 import CollectionsSection from '../components/installationAccounting/CollectionsSection';
 import SettlementsSection from '../components/installationAccounting/SettlementsSection';
-import { SECTIONS, SECTION_TITLES, useLookups } from '../components/installationAccounting/shared';
+import CopperSection from '../components/installationAccounting/CopperSection';
+import { SECTION_TITLES, sectionsFor, useLookups } from '../components/installationAccounting/shared';
 import { AW_WRITES_OFF_TEXT } from '../utils/awV2';
 import '../components/awFinance/AwFinance.css';
 
 // Sections render through this table.
-const SECTION_VIEWS = { exceptions: ExceptionsSection, rules: PriceRulesSection, claims: ClaimsSection, collections: CollectionsSection, settlements: SettlementsSection };
+const SECTION_VIEWS = { exceptions: ExceptionsSection, rules: PriceRulesSection, claims: ClaimsSection, collections: CollectionsSection, settlements: SettlementsSection, copper: CopperSection };
 
 // One lookups() call for the page while it is enabled; the sections that show names get it.
 function SectionBody({ section, ...props }) {
@@ -32,7 +33,8 @@ export default function InstallationAccounting({ section: sectionProp }) {
   const status = useAwStatus({ enabled: role === 'accountant' || role === 'admin' });
   if (role !== 'accountant' && role !== 'admin') return null;
   const requested = sectionProp || params.section;
-  const section = SECTIONS.includes(requested) ? requested : 'exceptions';
+  const sections = sectionsFor(status);
+  const section = sections.includes(requested) ? requested : 'exceptions';
   const isAdmin = role === 'admin';
   // The accountant's write controls follow the finance writes flag; with it off they see what the admin sees, plus the notice.
   const readOnly = isAdmin || !status.financeWrites;
@@ -51,7 +53,7 @@ export default function InstallationAccounting({ section: sectionProp }) {
           : (
             <>
               <nav aria-label={ar ? 'الأقسام' : 'Sections'} className="aw2-tabs">
-                {SECTIONS.map((s) => (
+                {sections.map((s) => (
                   <Link key={s} to={`${basePath}/${s}`} aria-current={s === section ? 'page' : undefined} className={s === section ? 'is-active' : undefined}>
                     {SECTION_TITLES[s][ar ? 0 : 1]}
                   </Link>

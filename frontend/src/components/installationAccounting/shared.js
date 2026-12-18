@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
 
 export const SECTIONS = ['exceptions', 'rules', 'claims', 'collections', 'settlements'];
+// «النحاس» (copper B) is listed only while installationCopper is on; otherwise a copper URL falls back to exceptions.
+export const sectionsFor = (status) => (status?.installationCopper ? [...SECTIONS, 'copper'] : SECTIONS);
 export const SECTION_TITLES = {
   exceptions: ['الاستثناءات', 'Exceptions'],
   rules: ['قواعد الأسعار', 'Price rules'],
   claims: ['مطالبات العملاء', 'Customer claims'],
   collections: ['التحصيلات', 'Collections'],
   settlements: ['تسويات المقاولين', 'Contractor settlements'],
+  copper: ['النحاس', 'Copper'],
 };
 
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
