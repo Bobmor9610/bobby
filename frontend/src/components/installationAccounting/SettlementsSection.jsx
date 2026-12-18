@@ -8,7 +8,7 @@ import { CYCLE_WORDS, money, num, useSectionCtx, word } from './shared';
 
 const STATUS_WORDS = { draft: ['مسودة', 'Draft'], reserved: ['محجوزة', 'Reserved'] };
 
-// One row per contractor: cycle, awaiting and ready counts, and the open drafts and reservations (each opens its file).
+// One row per contractor: cycle, awaiting and ready counts (with the ready copper reimbursements beside them), and the open drafts and reservations (each opens its file).
 // The badge opens the deductions panel; "المستحقات" opens the contractor's pay tab.
 export default function SettlementsSection({ lang = 'ar', readOnly = false, canConfirm = false, lookups }) {
   const ar = lang === 'ar';
@@ -48,7 +48,8 @@ export default function SettlementsSection({ lang = 'ar', readOnly = false, canC
                   onChange={(e) => { cycle.touch(); cycle.run(() => ({ cycle: e.target.value }), (body, key) => repository.settlementCycle(id, body, key)); }}>
                   {Object.keys(CYCLE_WORDS).map((k) => <option key={k} value={k}>{word(CYCLE_WORDS, k, lang)}</option>)}</select>)}</td>
               <td data-testid="awaiting">{num(c.awaitingCount ?? 0, lang)}</td>
-              <td data-testid="ready">{num(c.readyCount ?? 0, lang)}</td>
+              <td><span data-testid="ready">{num(c.readyCount ?? 0, lang)}</span>{c.copperReadyCount ? (<>{' '}
+                <span data-testid="copper-ready" className="aw2-badge">{`${ar ? 'نحاس' : 'Copper'}: ${num(c.copperReadyCount, lang)} · ${money(c.copperReadyTotal, lang)}`}</span></>) : null}</td>
               <td data-testid="open-files">{mine.length ? mine.map((s) => (
                 <span key={s.settlementId}>{`${s.number} · ${word(STATUS_WORDS, s.status, lang)} · ${money(s.netTotal, lang)}`}{' '}
                   <button type="button" data-action="open" onClick={() => setView({ kind: 'file', id: s.settlementId })}>{ar ? 'فتح' : 'Open'}</button> </span>)) : '—'}</td>

@@ -23,6 +23,9 @@ export default function SettlementActions({ lang, ctx, file, confirmOnly = false
   const cancel = useFinanceCommand(ctx, 'settlement-cancel', { onApplied: done });
   const draft = file.status === 'draft';
   const reserved = file.status === 'reserved';
+  const additionCount = (file.additions || []).filter((a) => a.active !== false).length;
+  // Copper additions alone make a settlement (expectedLineCount 0); only a file with neither is empty.
+  const empty = file.lineCount === 0 && additionCount === 0;
   const candidates = [...(file.transferCandidates || [])].sort((a, b) => Number(Boolean(b.numberHit)) - Number(Boolean(a.numberHit)));
   const close = () => { reserve.touch(); confirm.touch(); cancel.touch(); setPanel(null); };
   const open = (name) => () => { reserve.touch(); confirm.touch(); cancel.touch(); setPanel(name); };
@@ -30,14 +33,15 @@ export default function SettlementActions({ lang, ctx, file, confirmOnly = false
   return (
     <div data-testid="settlement-actions">
       <div className="aw2-actions">
-        {draft && !confirmOnly ? <button type="button" data-action="reserve" disabled={file.periodOpen || file.lineCount === 0} onClick={open('reserve')}>{ar ? 'حجز' : 'Reserve'}</button> : null}
+        {draft && !confirmOnly ? <button type="button" data-action="reserve" disabled={file.periodOpen || empty} onClick={open('reserve')}>{ar ? 'حجز' : 'Reserve'}</button> : null}
         {reserved ? <button type="button" data-action="confirm" onClick={open('confirm')}>{ar ? 'تأكيد الحوالة' : 'Confirm transfer'}</button> : null}
         {!confirmOnly ? <button type="button" data-action="cancel" onClick={open('cancel')}>{ar ? 'إلغاء' : 'Cancel'}</button> : null}
       </div>
       {draft && file.periodOpen ? <p>{ar ? 'الفترة ما زالت مفتوحة.' : 'The period is still open.'}</p> : null}
       {panel === 'reserve' && draft && !confirmOnly ? (
         <div className="panel" data-testid="reserve-confirm">
-          <p>{ar ? `سيُحجز ${num(file.lineCount, lang)} بند بصافي ${money(file.netTotal, lang)}.` : `This reserves ${file.lineCount} line(s) with a net of ${money(file.netTotal, lang)}.`}</p>
+          <p>{ar ? `سيُحجز ${num(file.lineCount, lang)} بند${additionCount ? ` و${num(additionCount, lang)} إضافة` : ''} بصافي ${money(file.netTotal, lang)}.`
+            : `This reserves ${file.lineCount} line(s)${additionCount ? ` and ${additionCount} addition(s)` : ''} with a net of ${money(file.netTotal, lang)}.`}</p>
           <button type="button" data-action="reserve-submit" disabled={reserve.busy}
             onClick={() => reserve.run(() => ({ expectedVersion: file.version, expectedLineCount: file.lineCount, expectedNet: file.netTotal }), (body, key) => repository.settlementReserve(file.settlementId, body, key))}>
             {ar ? 'تأكيد الحجز' : 'Confirm reserve'}</button>
