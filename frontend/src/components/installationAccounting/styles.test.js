@@ -23,3 +23,12 @@ test('the stylesheet pulls in the shared aw2 classes and both entry points impor
   expect(read('pages/InstallationAccounting.jsx')).toContain("import '../components/installationAccounting/InstallationAccounting.css';");
   expect(read('components/copper/TechnicianCopperSection.jsx')).toContain("import '../installationAccounting/InstallationAccounting.css';");
 });
+
+test('field controls have a visible border, a touch-sized height and a focus outline', () => {
+  const own = read('components/installationAccounting/InstallationAccounting.css');
+  const rule = own.match(/\.aw2-field input:not\(\[type="radio"\]\)[^{]*\{([^}]*)\}/);
+  expect(rule).not.toBeNull();
+  expect(rule[1]).toMatch(/border: 1px solid var\(--line\)/);
+  expect(rule[1]).toMatch(/min-height: 44px/);
+  expect(own).toMatch(/\.aw2-field textarea:focus-visible \{ outline: 3px solid var\(--focus-ring\)/);
+});
