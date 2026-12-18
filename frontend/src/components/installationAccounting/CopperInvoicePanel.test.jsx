@@ -50,8 +50,8 @@ test('three claims of 0.10 at 15% show VAT 0.06, not 0.05, with the count, net a
   expect(preview().textContent).toContain('A3');
 });
 
-test('the settings snake_case vat_rate is read too; with no rate the VAT waits for the server and create stays possible', async () => {
-  instRepository.settings.mockResolvedValue({ vat_rate: '0.1000', version: 1 });
+test('the settings vatRate drives the VAT; with no rate (or a failed settings read) the VAT waits for the server and create stays possible', async () => {
+  instRepository.settings.mockResolvedValue({ vatRate: '0.1000', version: 1 });
   await show({ selected: [claim(1, '10.00')] });
   expect(q('[data-testid="preview-vat"]').textContent).toBe('١٫٠٠');
   await act(async () => root.unmount());
@@ -59,7 +59,14 @@ test('the settings snake_case vat_rate is read too; with no rate the VAT waits f
   instRepository.settings.mockResolvedValue({ startDate: '2026-12-01', version: 1 });
   await show({ selected: [claim(1, '10.00')] });
   expect(q('[data-testid="preview-vat"]').textContent).toBe('تُحسب عند الإنشاء');
+  expect(q('[data-testid="preview-gross"]').textContent).toBe('تُحسب عند الإنشاء');
   expect(q('button[data-action="invoice-create"]').disabled).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  instRepository.settings.mockRejectedValue(new Error('down'));
+  await show({ selected: [claim(1, '10.00')] });
+  expect(q('[data-testid="preview-vat"]').textContent).toBe('تُحسب عند الإنشاء');
+  expect(q('[data-testid="preview-net"]').textContent).toBe('١٠٫٠٠');
 });
 
 test('«إنشاء فاتورة» sends claimIds and expectedNet with a key, then reloads the claims and the invoices', async () => {

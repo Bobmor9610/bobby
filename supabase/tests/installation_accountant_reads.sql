@@ -87,8 +87,11 @@ begin
   s := public.inst_read_settings(pg_temp.id('adm'));
   if (s->>'alertReservedDays', s->>'alertBankGapDays', s->>'alertExceptionDays', s->>'alertClaimOverdueDays') <> ('3', '7', '7', '2') then
     raise exception 'defaults %', s; end if;
+  -- Ruling C20: the read also returns the VAT rate (read-only), four decimals as text.
+  if s->>'vatRate' is distinct from '0.1500' or jsonb_typeof(s->'vatRate') <> 'string' then raise exception 'vatRate %', s; end if;
   s := public.inst_save_settings((s->>'version')::int, '{"alertReservedDays": 5}', pg_temp.id('acc'));
-  if s->>'alertReservedDays' <> '5' or s->>'alertBankGapDays' <> '7' or s->>'startDate' <> '2026-12-01' then raise exception 'save %', s; end if;
+  if s->>'alertReservedDays' <> '5' or s->>'alertBankGapDays' <> '7' or s->>'startDate' <> '2026-12-01'
+     or s->>'vatRate' is distinct from '0.1500' then raise exception 'save %', s; end if;
   insert into fx values ('settings_version', (s->>'version')::bigint);
 end;
 $$;

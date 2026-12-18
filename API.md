@@ -807,7 +807,7 @@ Source: `edge-api/src/services/installationRoutes.js`; SQL in `supabase/migratio
 | POST | `/api/accounting/installations/price-rules` | accountant | `inst_create_price_rule`; body `{ rule: { side, workType, customerAccountId, contractorTechnicianId, cityCode, basis, amount, effectiveFrom, sourceReference, autoApprove } }`. `201`; `repriceAt` is `now` when `INSTALLATION_ACCRUALS_ENABLED` is `"true"` (one capture runs in the background), else `next_sweep`. |
 | POST | `/api/accounting/installations/price-rules/:id/actions` | accountant | `inst_update_price_rule`; body `{ expectedVersion, action }`: `retire`, `auto_approve_on`, `auto_approve_off`. |
 | POST | `/api/accounting/installations/entity-sources` | accountant | `inst_save_entity_source`; body `{ sourceKey (^[a-z0-9_]{2,40}$), customerAccountId }`. |
-| GET | `/api/accounting/installations/settings` | accountant, admin | `inst_read_settings`: start date and the four alert thresholds (days). |
+| GET | `/api/accounting/installations/settings` | accountant, admin | `inst_read_settings`: start date, the four alert thresholds (days) and `vatRate` (read-only, four decimals as text, e.g. `"0.1500"`; used by the copper invoice preview). |
 | PUT | `/api/accounting/installations/settings` | accountant | `inst_save_settings`; body `{ expectedVersion, settings: { alertReservedDays, alertBankGapDays, alertExceptionDays, alertClaimOverdueDays } }` (any subset, whole numbers 1-60). |
 | GET | `/api/accounting/installations/claims` | accountant, admin | `inst_read_claim_overview`. |
 | GET | `/api/accounting/installations/claims/:id` | accountant, admin | `inst_read_claim_statement`; query `cursor`, `limit`. |

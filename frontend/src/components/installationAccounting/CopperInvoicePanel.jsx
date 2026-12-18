@@ -105,7 +105,8 @@ export default function CopperInvoicePanel({ lang = 'ar', readOnly = false, sele
   changed.current = onChanged;
   useEffect(() => {
     let active = true;
-    instRepository.settings().then((s) => { if (active) setRate(s?.vatRate ?? s?.vat_rate ?? null); }, () => {});
+    // GET /settings returns vatRate (installation_settings.vat_rate, read-only, e.g. '0.1500'; ruling C20). Absent or unreadable: no VAT preview.
+    instRepository.settings().then((s) => { if (active) setRate(s?.vatRate ?? null); }, () => {});
     return () => { active = false; };
   }, []);
   const load = useCallback(() => {
