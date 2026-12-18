@@ -38,6 +38,10 @@ export const FINANCE_RPC = Object.freeze({
   listCustomerAccounts: spec("fin_read_customer_accounts", ["query", "cursorId", "limit"]),
   customerStatement: spec("fin_read_customer_statement", ["accountId", "branchId"]),
   openInvoices: spec("fin_read_open_invoices", ["accountId"]),
+  // Billing identity (20261219100000).
+  readIdentity: spec("cust_read_identity", ["accountId", "actorUserId"]),
+  approveIdentity: spec("cust_approve_identity", ["accountId", "expectedVersion", "payload", "daftraBefore", ...K]),
+  retryIdentityWrite: spec("daftra_outbox_retry", ["outboxId", "expectedVersion", "newBefore", ...K]),
   attachFile: spec("fin_attach_file", ["purpose", "objectKey", "fileName", "contentType", "sizeBytes", "sha256", "actorUserId", "workerRequestId"]),
   recordBankTransaction: spec("fin_record_bank_transaction", ["direction", "valueDate", "amount", "bankReference", "counterparty", "purpose", "customerAccountId", "contractorTechnicianId", "evidenceFileId", ...K]),
   listBankTransactions: spec("fin_read_bank_transactions", ["purpose", "openOnly", "cursorId", "limit"]),

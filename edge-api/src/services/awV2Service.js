@@ -7,6 +7,7 @@ import { createFinanceRoutes } from "./financeRoutes.js";
 import { createInstallationRoutes } from "./installationRoutes.js";
 import { createCopperRoutes } from "./copperRoutes.js";
 import { createDaftraRoutes } from "./daftraRoutes.js";
+import { createCustomerIdentityRoutes } from "./customerIdentityRoutes.js";
 
 // Composes the accounting phase-1 route modules. Tasks 20-23 add accounting, finance, settings and reports.
 export function createAwV2Service({ getDatabase, requireRoles, json, systemAuthority, createStorage = createR2BindingClient, fetchImpl }) {
@@ -26,5 +27,6 @@ export function createAwV2Service({ getDatabase, requireRoles, json, systemAutho
     installation: createInstallationRoutes({ runtime }),
     copper: createCopperRoutes({ runtime, createStorage }),
     daftra: createDaftraRoutes({ runtime, getDatabase, fetchImpl }),
+    identity: createCustomerIdentityRoutes({ runtime, fetchImpl }),
   };
 }

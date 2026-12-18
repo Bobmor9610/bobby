@@ -941,3 +941,15 @@ Functions (all `security invoker`, empty `search_path`, `service_role` only):
 - Commands (accountant): `daftra_decide_link(link_id, expected_version, decision, reason, actor)` with `confirm`, `reject`, `unlink` or `accept` (a reason of 3-500 characters except to confirm; confirming supersedes the other open suggestions for both sides; `accept` takes the new Daftra VAT/CR as the snapshot). `daftra_create_account(daftra_client_id, payload, key, fingerprint, actor, worker_request_id)` creates a company account through `fin_save_customer_account` and links it with rule `created`; it is replay-safe.
 
 Local check: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/daftra_client_sync.sql`. The Worker routes are listed in API.md, "Daftra client matching (D1)".
+
+### Billing identity (2026-12-19)
+
+`20261219100000_customer_billing_identity.sql` (design: `docs/superpowers/specs/2026-12-19-billing-identity-design.md`):
+
+- `customer_identity_versions`: append-only (update and delete are refused by trigger). One row per approved identity of a company account: legal name (Arabic, English), trade name, VAT, optional tax-group VAT, CR, national address (`jsonb`, validated), invoice branch, Daftra client, source keys, `evidence_file_id`, reason, approver, `previous_version_id`; unique per (account, `version_no`).
+- `customer_accounts` gains `trade_name`, `national_address` and `identity_version_id` (the current version).
+- `daftra_client_links.role` is `primary` or `duplicate`.
+- `daftra_outbox`: the queue of Daftra client updates, one row per identity version. Statuses `queued`, `sending`, `done`, `retry`, `needs_attention`, `superseded`; a partial unique index allows at most one `sending` row; `attempts` 0-20, `next_attempt_at` follows the back-off 5 min, 15 min, 1 h, 6 h, 6 h, and six attempts before `needs_attention`; `before` and `payload` are the Daftra record read at approval and the full update; `daftra_after` is the verified result; `last_error` holds a code only. RLS on, `service_role` grants only.
+- `installation_claim_statements.identity_version_id` records the identity a statement was issued with (set when it moves from draft to issued, immutable afterwards, `INST_FIELDS_IMMUTABLE`).
+- `finance_files.purpose` accepts `identity_evidence` (accountant only in `fin_attach_file`).
+- Functions: `cust_read_identity(account, actor)`, `cust_approve_identity(account, expected_version, payload, daftra_before, key, fingerprint, actor, worker_request_id)` (creates the version, updates the account, links duplicates and queues the outbox row, replay-safe), `daftra_outbox_claim()` and `daftra_outbox_record(...)` (runner only), `daftra_outbox_retry(outbox, expected_version, new_before, key, fingerprint, actor, worker_request_id)`. The Worker routes are listed in API.md, "Billing identity of a company account".
