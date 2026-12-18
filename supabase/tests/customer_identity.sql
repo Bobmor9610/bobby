@@ -1,0 +1,214 @@
+-- supabase/tests/customer_identity.sql
+-- Rolled back by run_aw_finance_checks.sh. Commands run as service_role (the Worker's role).
+--   sh supabase/tests/run_aw_finance_checks.sh supabase/tests/customer_identity.sql
+-- Billing identity (2026-12-19-billing-identity-design.md): approval, versions, link roles, outbox, snapshot.
+begin;
+create temp table fx (name text primary key, id bigint not null) on commit drop;
+grant select, insert, update on fx to service_role;
+grant select on public.users, public.user_workspace_roles, public.aw_command_log, public.customer_account_events to service_role;
+
+create function pg_temp.expect(p_sql text, p_code text) returns void language plpgsql as $$
+declare caught text := '';
+begin
+  begin execute p_sql; exception when others then caught := sqlerrm; end;
+  if caught = '' then raise exception 'expected % but the statement succeeded: %', p_code, p_sql; end if;
+  if position(p_code in caught) = 0 then raise exception 'expected %, got "%" for: %', p_code, caught, p_sql; end if;
+end;
+$$;
+create function pg_temp.id(p text) returns bigint language sql stable as $$ select id from fx where name = p $$;
+-- A valid approval payload; p_patch overrides top-level keys, p_identity overrides identity keys.
+create function pg_temp.payload(p_patch jsonb default '{}', p_identity jsonb default '{}') returns jsonb language sql stable as $$
+  select jsonb_build_object(
+    'identity', jsonb_build_object('legalName', 'شركة [CHECK] الهوية', 'legalNameEn', '[CHECK] Identity Co', 'tradeName', '',
+      'vatNumber', '399990000000113', 'taxGroupVatNumber', null, 'crNumber', '7010000011',
+      'nationalAddress', jsonb_build_object('buildingNumber', '4416', 'street', 'شارع 11', 'district', 'المدينة الصناعية الأولى',
+        'city', 'الدمام', 'postalCode', '32234', 'additionalNumber', '7590', 'shortAddress', 'EDGA4416')) || p_identity,
+    'invoiceBranchId', null, 'daftraClientId', 990001, 'duplicateDaftraClientIds', jsonb_build_array(990002),
+    'sourceKeys', jsonb_build_array('chk_zamil'), 'evidenceFileId', pg_temp.id('file'), 'reason', 'PO from customer',
+    'daftraPayload', jsonb_build_object('business_name', 'شركة [CHECK] الهوية', 'bn1', '399990000000113', 'bn2', '7010000011')) || p_patch
+$$;
+create function pg_temp.approve(p_patch jsonb default '{}', p_identity jsonb default '{}', p_version integer default null,
+  p_key uuid default gen_random_uuid(), p_actor text default 'acc') returns jsonb language sql as $$
+  select public.cust_approve_identity(pg_temp.id('company'),
+    coalesce(p_version, (select version from public.customer_accounts where id = pg_temp.id('company'))),
+    pg_temp.payload(p_patch, p_identity), jsonb_build_object('business_name', 'Old name', 'bn1', '399990000000113'),
+    p_key, encode(sha256(convert_to(p_key::text, 'utf8')), 'hex'), pg_temp.id(p_actor), 'req-1')
+$$;
+grant execute on function pg_temp.expect(text, text), pg_temp.id(text), pg_temp.payload(jsonb, jsonb),
+  pg_temp.approve(jsonb, jsonb, integer, uuid, text) to service_role;
+
+set local session_replication_role = replica;
+do $$
+declare acc bigint; adm bigint; tech bigint; x bigint; run bigint;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'cid.acc@local.test', 'x', 'accountant', 'active') returning id into acc;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] adm', 'cid.adm@local.test', 'x', 'admin', 'active') returning id into adm;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech', 'cid.tech@local.test', 'x', 'technician', 'active') returning id into tech;
+  insert into fx values ('acc', acc), ('adm', adm), ('tech', tech);
+  insert into public.customer_accounts (kind, legal_name, vat_status, vat_number, address, created_by_user_id, updated_by_user_id)
+    values ('company', '[CHECK] Company', 'registered', '399990000000113', '{"city": "Dammam"}', acc, acc) returning id into x;
+  insert into fx values ('company', x);
+  insert into public.customer_accounts (kind, legal_name, vat_status, address, created_by_user_id, updated_by_user_id)
+    values ('individual', '[CHECK] Person', 'unknown', '{}', acc, acc) returning id into x;
+  insert into fx values ('person', x);
+  insert into public.customer_accounts (kind, legal_name, vat_status, vat_number, address, created_by_user_id, updated_by_user_id)
+    values ('company', '[CHECK] Other', 'registered', '399990000000123', '{"city": "Dammam"}', acc, acc) returning id into x;
+  insert into fx values ('other', x);
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('identity_evidence', 'finance/identity_evidence/' || acc || '/00000000-0000-4000-8000-000000000001/' || repeat('a', 64) || '.pdf',
+      'po.pdf', 'application/pdf', 10, repeat('a', 64), acc) returning id into x;
+  insert into fx values ('file', x);
+  insert into public.finance_files (purpose, object_key, file_name, content_type, size_bytes, sha256, uploaded_by_user_id)
+    values ('bank_proof', 'finance/bank_proof/' || acc || '/00000000-0000-4000-8000-000000000002/' || repeat('b', 64) || '.pdf',
+      'bank.pdf', 'application/pdf', 10, repeat('b', 64), acc) returning id into x;
+  insert into fx values ('bankfile', x);
+  insert into public.daftra_sync_runs (status, finished_at) values ('complete', now()) returning id into run;
+  insert into public.daftra_clients (daftra_client_id, client_type, business_name, vat_number, fingerprint, first_seen_run_id, last_seen_run_id)
+    values (990001, 3, '[CHECK] D primary', '399990000000113', repeat('c', 64), run, run),
+           (990002, 3, '[CHECK] D duplicate', '399990000000113', repeat('d', 64), run, run),
+           (990003, 3, '[CHECK] D other', '399990000000123', repeat('e', 64), run, run);
+  insert into public.daftra_client_links (daftra_client_id, customer_account_id, match_rule, status)
+    values (990001, (select id from fx where name = 'company'), 'M1', 'linked') returning id into x;
+  insert into fx values ('link1', x);
+  insert into public.daftra_client_links (daftra_client_id, customer_account_id, match_rule, status)
+    values (990002, (select id from fx where name = 'company'), 'M1', 'needs_review') returning id into x;
+  insert into fx values ('link2', x);
+  insert into public.daftra_client_links (daftra_client_id, customer_account_id, match_rule, status)
+    values (990003, (select id from fx where name = 'other'), 'M1', 'linked') returning id into x;
+  insert into fx values ('link3', x);
+  insert into public.installation_entity_sources (source_key, customer_account_id, created_by_user_id, updated_by_user_id)
+    values ('chk_taken', (select id from fx where name = 'other'), acc, acc);
+end;
+$$;
+set local session_replication_role = origin;
+
+-- 0. Grants: browsers never execute the new functions or read the new tables.
+do $$
+declare f text; t text;
+begin
+  foreach f in array array['public.cust_read_identity(bigint, bigint)',
+    'public.cust_approve_identity(bigint, integer, jsonb, jsonb, uuid, text, bigint, text)',
+    'public.cust_identity_state(bigint)', 'public.cust_statement_buyer(bigint)'] loop
+    if has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute') then
+      raise exception 'browser role can execute %', f; end if;
+    if not has_function_privilege('service_role', f, 'execute') then raise exception 'service_role cannot execute %', f; end if;
+  end loop;
+  foreach t in array array['public.customer_identity_versions', 'public.daftra_outbox'] loop
+    if has_table_privilege('anon', t, 'select') or has_table_privilege('authenticated', t, 'select') then
+      raise exception 'browser role can read %', t; end if;
+    if not (select relrowsecurity from pg_class where oid = t::regclass) then raise exception 'RLS off on %', t; end if;
+  end loop;
+end;
+$$;
+
+set local role service_role;
+
+-- 1. Badge before approval: a needs_review link (not yet marked duplicate) means a decision is needed.
+do $$ begin
+  if public.cust_identity_state(pg_temp.id('company')) <> 'needs_decision' then raise exception 'expected needs_decision'; end if;
+  if public.cust_identity_state(pg_temp.id('other')) <> 'incomplete' then raise exception 'expected incomplete'; end if;
+end $$;
+
+-- 2. Refusals leave nothing behind.
+select pg_temp.expect($q$ select pg_temp.approve(p_actor => 'tech') $q$, 'AW_ACTOR');
+select pg_temp.expect($q$ select pg_temp.approve(p_version => 999) $q$, 'AW_VERSION_CONFLICT');
+select pg_temp.expect($q$ select pg_temp.approve('{}', '{"vatNumber": "123"}') $q$, 'FIN_IDENTITY_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{}', '{"crNumber": null}') $q$, 'FIN_IDENTITY_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{}', '{"nationalAddress": {"buildingNumber": "44"}}') $q$, 'FIN_IDENTITY_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{"reason": "x"}') $q$, 'AW_REASON_REQUIRED');
+select pg_temp.expect($q$ select pg_temp.approve(jsonb_build_object('evidenceFileId', pg_temp.id('bankfile'))) $q$, 'FIN_EVIDENCE_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{"daftraClientId": 990003}') $q$, 'DAFTRA_NOT_LINKED');
+select pg_temp.expect($q$ select pg_temp.approve('{"duplicateDaftraClientIds": [990001]}') $q$, 'DAFTRA_DUPLICATE_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{"duplicateDaftraClientIds": [990003]}') $q$, 'DAFTRA_DUPLICATE_INVALID');
+select pg_temp.expect($q$ select pg_temp.approve('{"sourceKeys": ["chk_taken"]}') $q$, 'FIN_SOURCE_KEY_TAKEN');
+select pg_temp.expect($q$ select pg_temp.approve('{"sourceKeys": ["Bad Key"]}') $q$, 'FIN_IDENTITY_INVALID');
+select pg_temp.expect($q$ select public.cust_approve_identity(pg_temp.id('person'), 1, pg_temp.payload(), null,
+  gen_random_uuid(), repeat('a', 64), pg_temp.id('acc'), '') $q$, 'FIN_NOT_COMPANY');
+do $$ begin
+  if exists (select 1 from public.customer_identity_versions) or exists (select 1 from public.daftra_outbox) then
+    raise exception 'a refused approval left rows behind'; end if;
+end $$;
+
+-- 3. A valid approval: one version, account updated, link roles, source key, outbox row, idempotent replay.
+create temp table r (v jsonb) on commit drop;
+grant select, insert on r to service_role;
+insert into r select pg_temp.approve(p_key => '11111111-1111-4111-8111-111111111111');
+do $$
+declare a public.customer_accounts%rowtype; v public.customer_identity_versions%rowtype; o public.daftra_outbox%rowtype;
+begin
+  select * into a from public.customer_accounts where id = pg_temp.id('company');
+  select * into v from public.customer_identity_versions where customer_account_id = a.id;
+  if v.version_no <> 1 or a.identity_version_id <> v.id then raise exception 'version not applied'; end if;
+  if a.legal_name <> 'شركة [CHECK] الهوية' or a.cr_number <> '7010000011' or a.national_address->>'buildingNumber' <> '4416'
+     or a.vat_status <> 'registered' then raise exception 'account fields not copied'; end if;
+  if (select role from public.daftra_client_links where id = pg_temp.id('link2')) <> 'duplicate' then raise exception 'duplicate not marked'; end if;
+  if (select role from public.daftra_client_links where id = pg_temp.id('link1')) <> 'primary' then raise exception 'primary changed'; end if;
+  if (select customer_account_id from public.installation_entity_sources where source_key = 'chk_zamil') <> a.id then
+    raise exception 'source key not mapped'; end if;
+  select * into o from public.daftra_outbox where identity_version_id = v.id;
+  if o.status <> 'queued' or o.daftra_client_id <> 990001 or o.link_id <> pg_temp.id('link1') or o.before->>'business_name' <> 'Old name'
+     or o.payload->>'bn2' <> '7010000011' then raise exception 'outbox row wrong'; end if;
+  if public.cust_identity_state(a.id) <> 'approved' then raise exception 'badge should be approved'; end if;
+  if (select fin_customer_account_json->>'identityState' from public.fin_customer_account_json(a.id)) <> 'approved' then
+    raise exception 'account json lacks identityState'; end if;
+end $$;
+do $$
+declare again jsonb;
+begin
+  again := public.cust_approve_identity(pg_temp.id('company'), 1, pg_temp.payload(), jsonb_build_object('business_name', 'Old name'),
+    '11111111-1111-4111-8111-111111111111',
+    encode(sha256(convert_to('11111111-1111-4111-8111-111111111111', 'utf8')), 'hex'), pg_temp.id('acc'), 'req-1');
+  if (select count(*) from public.customer_identity_versions) <> 1 then raise exception 'replay created a second version'; end if;
+end $$;
+
+-- 4. The old expected version is now a conflict (a concurrent second approval fails the same way).
+select pg_temp.expect($q$ select pg_temp.approve(p_version => 1) $q$, 'AW_VERSION_CONFLICT');
+
+-- 5. Versions are append-only.
+-- service_role has no UPDATE/DELETE privilege here (privilege refusal comes first), so the guard trigger is exercised as the table owner.
+reset role;
+select pg_temp.expect($q$ update public.customer_identity_versions set reason = 'changed' $q$, 'append');
+select pg_temp.expect($q$ delete from public.customer_identity_versions $q$, 'append');
+set local role service_role;
+select pg_temp.expect($q$ delete from public.customer_identity_versions $q$, 'permission denied');
+
+-- 6. A second approval: version 2 points at version 1; the first outbox row is superseded; no write to the duplicate.
+select pg_temp.approve('{"duplicateDaftraClientIds": []}', '{"legalNameEn": "[CHECK] Identity Co v2"}');
+do $$ begin
+  if (select count(*) from public.customer_identity_versions) <> 2 then raise exception 'expected two versions'; end if;
+  if (select previous_version_id from public.customer_identity_versions where version_no = 2)
+     <> (select id from public.customer_identity_versions where version_no = 1) then raise exception 'previous link missing'; end if;
+  if (select array_agg(status order by id) from public.daftra_outbox) <> array['superseded', 'queued'] then
+    raise exception 'old row not superseded'; end if;
+  if exists (select 1 from public.daftra_outbox where daftra_client_id = 990002) then raise exception 'duplicate queued'; end if;
+end $$;
+
+-- 7. Reads: accountant and admin; technician refused.
+do $$
+declare v jsonb;
+begin
+  v := public.cust_read_identity(pg_temp.id('company'), pg_temp.id('adm'));
+  if (v->'current'->>'versionNo')::int <> 2 or jsonb_array_length(v->'history') <> 2 or jsonb_array_length(v->'sources') < 2
+     or v->>'state' <> 'approved' or jsonb_array_length(v->'outbox') <> 2 or not (v->'sourceKeys') ? 'chk_zamil' then
+    raise exception 'read shape wrong: %', v; end if;
+end $$;
+select pg_temp.expect($q$ select public.cust_read_identity(pg_temp.id('company'), pg_temp.id('tech')) $q$, 'AW_ACTOR');
+
+-- 8. Claim statement snapshot: set on issue, never changed after.
+reset role;
+set local session_replication_role = replica;
+insert into public.installation_claim_statements (customer_account_id, kind, period_start, period_end, status, number, vat_rate, line_count,
+  net_total, vat_total, gross_total, content_sha256, issued_at, issued_by_user_id)
+  values (pg_temp.id('company'), 'regular', '2026-12-01', '2026-12-15', 'issued', 'CLM-2026-999001', 0.15, 1, 100, 15, 115, repeat('f', 64),
+    now(), pg_temp.id('acc'));
+set local session_replication_role = origin;
+set local role service_role;
+do $$
+declare b jsonb;
+begin
+  b := public.cust_statement_buyer((select id from public.installation_claim_statements where number = 'CLM-2026-999001'));
+  if (b->>'snapshot')::boolean then raise exception 'statement without snapshot must fall back to the live account'; end if;
+end $$;
+-- The issue path itself is checked in supabase/tests/installation_claims.sql (Step 6 adds the assertion there).
+
+rollback;
