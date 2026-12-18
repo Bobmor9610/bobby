@@ -1,7 +1,7 @@
 // edge-api/test/daftraClients.test.js
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DaftraError, daftraConfig, fetchClientsPage, normalizeDaftraClient } from "../src/services/daftraClients.js";
+import { DaftraError, daftraConfig, fetchClientsPage, getClient, isRetryableDaftraError, normalizeDaftraClient, putClient } from "../src/services/daftraClients.js";
 
 const ENV = { DAFTRA_SUBDOMAIN: "trkeebpro", DAFTRA_API_KEY: "test-key-not-real" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -76,4 +76,28 @@ test("fetchClientsPage maps every failure to a DaftraError code and never echoes
   assert.equal(await codeOf(async () => json({ message: "no" }, 401)), "DAFTRA_HTTP_401");
   assert.equal(await codeOf(async () => new Response("<html>", { status: 200 })), "DAFTRA_RESPONSE_INVALID");
   assert.equal(await codeOf(async () => json({ data: "x" })), "DAFTRA_RESPONSE_INVALID");
+});
+
+test("getClient reads one client with GET and maps 404 to DAFTRA_CLIENT_GONE", async () => {
+  const seen = [];
+  const raw = await getClient({ env: ENV, id: 5, fetchImpl: async (url, init) => { seen.push([url, init.method, init.headers.apikey]);
+    return json({ data: { Client: { id: 5, business_name: "A" } } }); } });
+  assert.deepEqual(seen, [["https://trkeebpro.daftra.com/api2/clients/5.json", "GET", "test-key-not-real"]]);
+  assert.equal(raw.business_name, "A");
+  await assert.rejects(getClient({ env: ENV, id: 5, fetchImpl: async () => json({}, 404) }), { code: "DAFTRA_CLIENT_GONE" });
+  await assert.rejects(getClient({ env: ENV, id: 0, fetchImpl: async () => json({}) }), { code: "DAFTRA_CLIENT_ID_INVALID" });
+});
+
+test("putClient sends one PUT with the JSON body; 4xx keeps a short detail without the key", async () => {
+  let sent;
+  await putClient({ env: ENV, id: 5, body: { Client: { business_name: "B" } }, fetchImpl: async (url, init) => { sent = [url, init.method, init.body]; return json({ result: "successful" }); } });
+  assert.deepEqual(sent, ["https://trkeebpro.daftra.com/api2/clients/5.json", "PUT", JSON.stringify({ Client: { business_name: "B" } })]);
+  const error = await putClient({ env: ENV, id: 5, body: {}, fetchImpl: async () => json({ message: "bn1 is invalid test-key-not-real" }, 422) }).catch((e) => e);
+  assert.equal(error.code, "DAFTRA_HTTP_422");
+  assert.ok(error.detail.includes("bn1 is invalid"));
+  assert.ok(!error.detail.includes("test-key-not-real"));
+  assert.equal(isRetryableDaftraError(error), false);
+  for (const code of ["DAFTRA_TIMEOUT", "DAFTRA_NETWORK", "DAFTRA_HTTP_429", "DAFTRA_HTTP_503", "DAFTRA_RESPONSE_INVALID"]) {
+    assert.equal(isRetryableDaftraError({ code }), true, code);
+  }
 });

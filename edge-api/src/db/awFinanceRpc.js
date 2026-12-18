@@ -147,6 +147,9 @@ export const DAFTRA_RPC = Object.freeze({
   readQueue: spec("daftra_read_queue", ["actorUserId", "list", "afterId", "limit"]),
   decideLink: spec("daftra_decide_link", ["linkId", "expectedVersion", "decision", "reason", "actorUserId"]),
   createAccount: spec("daftra_create_account", ["daftraClientId", "payload", ...K]),
+  // Billing identity outbox (20261219100000): the system runner, no actor. record carries the claim's version as a token.
+  claimOutbox: spec("daftra_outbox_claim", []),
+  recordOutbox: spec("daftra_outbox_record", ["outboxId", "expectedVersion", "outcome", "errorCode", "errorDetail", "daftraAfter"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
