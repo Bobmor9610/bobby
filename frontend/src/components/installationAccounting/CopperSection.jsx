@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import repository from '../../repositories/copperClaimsRepository';
 import CopperClaimPanel, { COPPER_STATUS_WORDS, shownApproved } from './CopperClaimPanel';
 import CopperInvoicePanel, { MAX_INVOICE_CLAIMS } from './CopperInvoicePanel';
-import { money, word } from './shared';
+import { money, num, word } from './shared';
 
 const PAGE = 50;
 // Status tabs (design §6). "decided" holds the claims Zamil answered that still need the final decision; the Worker filters one
@@ -39,6 +39,10 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
   // The claims picked for an invoice, by id. selectionVersion moves only on the user's own clicks, so a reload does not start a new command.
   const [selected, setSelected] = useState(() => new Map());
   const [selectionVersion, setSelectionVersion] = useState(0);
+  // How many picked claims the last reload dropped (no longer in the loaded list); shown until the user picks again or changes tab.
+  const [dropped, setDropped] = useState(0);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const query = COPPER_TABS[tab].query(decided);
   const queryKey = JSON.stringify(query);
   const load = useCallback(() => {
@@ -50,18 +54,22 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
         const rows = r?.items || [];
         setState({ loading: false, error: false, rows, nextCursor: r?.nextCursor ?? null });
         // Keep only the picked claims the fresh list still has, with their fresh figures (a billed or changed claim drops or updates).
-        setSelected((old) => {
-          if (!old.size) return old;
+        // A reload fetches the first page only, so picks from later pages drop too: say how many, never silently.
+        const old = selectedRef.current;
+        if (old.size) {
           const fresh = new Map(rows.map((x) => [x.claimId, x]));
-          return new Map([...old.keys()].filter((k) => fresh.has(k)).map((k) => [k, fresh.get(k)]));
-        });
+          const next = new Map([...old.keys()].filter((k) => fresh.has(k)).map((k) => [k, fresh.get(k)]));
+          selectedRef.current = next;
+          setSelected(next);
+          setDropped(old.size - next.size);
+        }
       },
       () => { if (n === ask.current) setState({ loading: false, error: true, rows: [], nextCursor: null }); });
   }, [queryKey]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setSelected(new Map()); }, [tab]);
+  useEffect(() => { setSelected(new Map()); setDropped(0); }, [tab]);
   const selecting = tab === 'billable' && !readOnly;
-  const toggle = (r) => { setSelected((old) => toggleSelection(old, r)); setSelectionVersion((v) => v + 1); };
+  const toggle = (r) => { setSelected((old) => toggleSelection(old, r)); setSelectionVersion((v) => v + 1); setDropped(0); };
   // One page request at a time: a second click while one is in flight does nothing, so no page is appended twice.
   const more = () => {
     if (moreInFlight.current) return undefined;
@@ -92,6 +100,10 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
             <button key={s} type="button" data-status={s} aria-pressed={s === decided} className={s === decided ? 'is-active' : undefined} onClick={() => setDecided(s)}>
               {word(COPPER_STATUS_WORDS, s, lang)}</button>))}
         </div>) : null}
+      {selecting && dropped > 0 ? (
+        <p className="aw2-hint" role="status" data-testid="copper-selection-notice">
+          {ar ? `تغيّرت القائمة – راجع اختيارك (أُزيلت ${num(dropped, lang)} من المطالبات المختارة)`
+            : `The list changed; review your selection (${dropped} selected claim(s) removed)`}</p>) : null}
       {state.loading ? <p role="status">{ar ? 'جارٍ التحميل...' : 'Loading...'}</p> : null}
       {state.error ? <p role="alert" className="aw2-error">{ar ? 'تعذّر تحميل مطالبات النحاس.' : 'The copper claims could not be loaded.'}</p> : null}
       {!state.loading && !state.error && state.rows.length === 0 ? <p role="status">{ar ? 'لا توجد مطالبات.' : 'No claims.'}</p> : null}

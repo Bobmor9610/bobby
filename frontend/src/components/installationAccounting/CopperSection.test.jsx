@@ -178,3 +178,42 @@ test('read-only: the billable tab has no selection and no invoice actions', asyn
   expect(container.querySelector('input[name="select"]')).toBeNull();
   expect(container.querySelector('button[data-action="invoice-create"]')).toBeNull();
 });
+
+const conflict = (code) => Object.assign(new Error(code), { response: { status: 409, data: { code } } });
+
+test('after INST_COPPER_CHANGED the reload replaces a picked claim\'s figures; the preview and the next create use them', async () => {
+  repository.claims.mockResolvedValueOnce({ items: [row(1)], nextCursor: null })
+    .mockResolvedValueOnce({ items: [billable(1)], nextCursor: null })
+    .mockResolvedValueOnce({ items: [billable(1, { approvedAmount: '12.00', version: 2 })], nextCursor: null });
+  repository.invoiceCreate.mockRejectedValueOnce(conflict('INST_COPPER_CHANGED')).mockResolvedValueOnce({ invoiceId: 6, version: 1 });
+  await show();
+  await click(tab('billable')); await tick(); await tick();
+  await pick(1);
+  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('١٠٫٠٠');
+  await click(container.querySelector('button[data-action="invoice-create"]')); await tick(); await tick();
+  expect(repository.invoiceCreate).toHaveBeenLastCalledWith({ claimIds: [1], expectedNet: '10.00' }, 'k-1');
+  expect(container.querySelector('[data-testid="preview-net"]').textContent).toBe('١٢٫٠٠');
+  expect(container.querySelector('[data-testid="copper-selection-notice"]')).toBeNull();
+  await click(container.querySelector('button[data-action="invoice-create"]')); await tick();
+  expect(repository.invoiceCreate).toHaveBeenLastCalledWith({ claimIds: [1], expectedNet: '12.00' }, 'k-1');
+});
+
+test('a reload that drops picked claims no longer in the list says how many; a new pick clears the notice', async () => {
+  repository.claims.mockResolvedValueOnce({ items: [row(1)], nextCursor: null })
+    .mockResolvedValueOnce({ items: [billable(3), billable(2)], nextCursor: 2 })
+    .mockResolvedValueOnce({ items: [billable(1)], nextCursor: null })
+    .mockResolvedValueOnce({ items: [billable(3), billable(2)], nextCursor: 2 });
+  repository.invoiceCreate.mockRejectedValueOnce(conflict('INST_COPPER_BILLED'));
+  await show();
+  await click(tab('billable')); await tick(); await tick();
+  await click(container.querySelector('button[data-action="more"]')); await tick();
+  await pick(3); await pick(1);
+  expect(container.querySelector('[data-testid="copper-selection-notice"]')).toBeNull();
+  // Claim 1 came from the second page; the reload fetches the first page only.
+  await click(container.querySelector('button[data-action="invoice-create"]')); await tick(); await tick();
+  const notice = container.querySelector('[data-testid="copper-selection-notice"]');
+  expect(notice.textContent).toBe('تغيّرت القائمة – راجع اختيارك (أُزيلت ١ من المطالبات المختارة)');
+  expect(container.querySelector('[data-testid="preview-count"]').textContent).toBe('١');
+  await pick(2);
+  expect(container.querySelector('[data-testid="copper-selection-notice"]')).toBeNull();
+});
