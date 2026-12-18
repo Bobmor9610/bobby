@@ -54,6 +54,25 @@ test('the receipt opens through receiptUrl as a blob URL (revoked on unmount) an
   open.mockRestore(); revoke.mockRestore();
 });
 
+test('a missing receipt says the file was not found; an unknown read failure never says «تعذر الحفظ»', async () => {
+  repository.receiptUrl.mockRejectedValueOnce({ response: { status: 404, data: { code: 'FIN_FILE_NOT_FOUND' } } })
+    .mockRejectedValueOnce({ response: { status: 400, data: { code: 'SOMETHING_NEW' } } });
+  await show({});
+  await click($('button[data-action="receipt"]'));
+  expect($('[role="alert"]').textContent.trim()).toBe('الملف غير موجود.');
+  await click($('button[data-action="receipt"]'));
+  expect($('[role="alert"]').textContent.trim()).toBe('تعذّر فتح الملف. أعد المحاولة.');
+  expect(container.textContent).not.toContain('تعذر الحفظ');
+});
+
+test('the final-decision choices are a radio group with a legend', async () => {
+  await show({ status: 'zamil_rejected', zamilRequestNumber: 'ZR-1', approvedAmount: '0.00' });
+  const group = $('[data-testid="copper-final-choices"]');
+  expect(group.tagName).toBe('FIELDSET');
+  expect(group.querySelector('legend').textContent).toBe('التعويض ومن يتحمّل الفرق');
+  expect(group.querySelectorAll('input[type="radio"][name="choice"]')).toHaveLength(2);
+});
+
 test('recorded: submit with a Zamil number and expectedVersion, then the panel reloads', async () => {
   repository.submit.mockResolvedValue({ claimId: 11, status: 'submitted', version: 4 });
   await show({});

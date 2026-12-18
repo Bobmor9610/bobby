@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
 
 export const SECTIONS = ['exceptions', 'rules', 'claims', 'collections', 'settlements'];
+// The installation screens need the accounting switches plus INSTALLATION_HTTP_ENABLED (the Worker's installation area; the page
+// also asks for AW writes). Copper adds INSTALLATION_COPPER_ENABLED (the Worker's copper area). One check for every caller.
+export const installationEnabled = (status) => Boolean(status?.awHttp && status?.awWrites && status?.financeHttp && status?.installationHttp);
+export const copperEnabled = (status) => installationEnabled(status) && status?.installationCopper === true;
 // «النحاس» (copper B) is listed only while installationCopper is on; otherwise a copper URL falls back to exceptions.
 export const sectionsFor = (status) => (status?.installationCopper ? [...SECTIONS, 'copper'] : SECTIONS);
 export const SECTION_TITLES = {

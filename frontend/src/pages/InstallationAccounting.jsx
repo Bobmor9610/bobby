@@ -10,7 +10,7 @@ import ClaimsSection from '../components/installationAccounting/ClaimsSection';
 import CollectionsSection from '../components/installationAccounting/CollectionsSection';
 import SettlementsSection from '../components/installationAccounting/SettlementsSection';
 import CopperSection from '../components/installationAccounting/CopperSection';
-import { SECTION_TITLES, sectionsFor, useLookups } from '../components/installationAccounting/shared';
+import { SECTION_TITLES, installationEnabled, sectionsFor, useLookups } from '../components/installationAccounting/shared';
 import { AW_WRITES_OFF_TEXT } from '../utils/awV2';
 import '../components/awFinance/AwFinance.css';
 
@@ -41,7 +41,7 @@ export default function InstallationAccounting({ section: sectionProp }) {
   // The system owner (admin) may still confirm a settlement transfer (as the contractor settlement screen allows); nothing else.
   const canConfirm = status.financeWrites && (!isAdmin || status.isSystemOwner === true);
   const basePath = isAdmin ? '/admin/accounting/installations' : '/accountant/installations';
-  const enabled = status.awHttp && status.awWrites && status.financeHttp && status.installationHttp;
+  const enabled = installationEnabled(status);
   return (
     <section className="page-shell finance-workspace" data-section="installation-accounting" dir={ar ? 'rtl' : 'ltr'}>
       <header className="panel">

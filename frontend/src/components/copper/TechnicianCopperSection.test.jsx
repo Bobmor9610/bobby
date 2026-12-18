@@ -2,7 +2,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import repository from '../../repositories/copperClaimsRepository';
 import useAwStatus from '../../hooks/useAwStatus';
-import TechnicianCopperSection, { isZamilOrder } from './TechnicianCopperSection';
+import TechnicianCopperSection, { COPPER_STATUS, isZamilOrder } from './TechnicianCopperSection';
+import { COPPER_STATUS_WORDS as COPPER_WORDS } from '../installationAccounting/CopperClaimPanel';
 import { byText, change, chooseFile, click, tick } from '../installationAccounting/testUi';
 
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => 'k-1', default: {} }));
@@ -12,7 +13,7 @@ jest.mock('../../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ZAMIL = { id: 42, providerId: 'zamil', orderSourceCode: '' };
-const ON = { loading: false, installationCopper: true, financeWrites: true };
+const ON = { loading: false, awHttp: true, awWrites: true, financeHttp: true, installationHttp: true, installationCopper: true, financeWrites: true };
 const claim = (over) => ({ claimId: 1, version: 2, status: 'recorded', meters: '3.50', receiptAmount: '120.00', reimbursementAmount: '0.00', ...over });
 let container; let root;
 beforeEach(() => {
@@ -43,7 +44,7 @@ test('renders nothing while the status loads, when the copper flag is off, or wh
   useAwStatus.mockReturnValue({ loading: true, installationCopper: false });
   await show();
   expect(container.innerHTML).toBe('');
-  useAwStatus.mockReturnValue({ loading: false, installationCopper: false, financeWrites: true });
+  useAwStatus.mockReturnValue({ ...ON, installationCopper: false });
   await show();
   expect(container.innerHTML).toBe('');
   useAwStatus.mockReturnValue(ON);
@@ -91,7 +92,8 @@ test('the list shows each status in Arabic; final claims show the reimbursement 
   const statuses = ['recorded', 'submitted', 'zamil_approved', 'zamil_partial', 'zamil_rejected', 'final', 'cancelled'];
   repository.techList.mockResolvedValue({ items: statuses.map((status, i) => claim({ claimId: i + 1, status, reimbursementAmount: status === 'final' ? '95.50' : '0.00' })) });
   await show();
-  const words = ['مسجّل', 'مرفوع للزامل', 'موافق', 'موافقة جزئية', 'مرفوض – بانتظار القرار', 'نهائي', 'ملغى'];
+  const words = ['مسجّلة', 'مرفوعة للزامل – بانتظار القرار', 'موافقة الزامل – بانتظار القرار النهائي',
+    'موافقة جزئية – بانتظار القرار النهائي', 'مرفوضة – بانتظار القرار النهائي', 'نهائية', 'ملغاة'];
   words.forEach((w, i) => expect(q(`[data-claim="${i + 1}"] [data-status]`).textContent).toBe(w));
   expect(q('[data-claim="6"]').textContent).toContain('٩٥٫٥٠');
   expect(q('[data-claim="1"] [data-reimbursement]')).toBeNull();
@@ -137,4 +139,33 @@ test('in English the metres carry the unit m', async () => {
   repository.techList.mockResolvedValue({ items: [claim()] });
   await show(ZAMIL, 'en');
   expect(q('[data-claim="1"] [data-meters]').textContent).toBe('3.50 m');
+});
+
+test('copper on is not enough: each flag the Worker copper area needs hides the section when off', async () => {
+  for (const flag of ['awHttp', 'awWrites', 'financeHttp', 'installationHttp', 'installationCopper']) {
+    useAwStatus.mockReturnValue({ ...ON, [flag]: false });
+    await show();
+    expect(container.innerHTML).toBe('');
+  }
+  expect(repository.techList).not.toHaveBeenCalled();
+});
+
+test('every status before final says the claim waits for the decision, in one grammatical form with the accountant side', () => {
+  ['submitted', 'zamil_approved', 'zamil_partial', 'zamil_rejected'].forEach((s) => expect(COPPER_STATUS[s][0]).toContain('بانتظار'));
+  expect(COPPER_STATUS.final[0]).toBe(COPPER_WORDS.final[0]);
+  expect(COPPER_STATUS.cancelled[0]).toBe(COPPER_WORDS.cancelled[0]);
+  expect(COPPER_STATUS.submitted[0].startsWith(COPPER_WORDS.submitted[0])).toBe(true);
+  expect(COPPER_STATUS.zamil_approved[0]).toBe(COPPER_WORDS.zamil_approved[0]);
+});
+
+test('the receipt amount is capped at 100000.00 (aw_parse_money in inst_record_copper_claim); the error is announced', async () => {
+  await show();
+  await fill({ amount: '100000.01' });
+  expect(q('[data-action="copper-record"]').disabled).toBe(true);
+  const error = q('[data-field-error]');
+  expect(error.getAttribute('role')).toBe('alert');
+  expect(error.textContent).toBe('المبلغ أكبر من الحد الأعلى (100000.00 ر.س).');
+  await change(q('input[name="copperAmount"]'), '100000.00');
+  expect(q('[data-field-error]')).toBeNull();
+  expect(q('[data-action="copper-record"]').disabled).toBe(false);
 });

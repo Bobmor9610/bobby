@@ -82,6 +82,7 @@ const MESSAGES = Object.freeze({
   FIN_FILE_INVALID: ['الملف غير صالح. ارفع صورة JPEG أو PNG أو WebP أو ملف PDF.', 'Invalid file. Upload JPEG, PNG, WebP or PDF.'],
   FIN_FILE_TOO_LARGE: ['الملف أكبر من 10 ميجابايت.', 'The file is larger than 10 MB.'],
   FIN_FILE_ALREADY_USED: ['هذا الملف استُخدم من قبل. ارفع ملفًا جديدًا.', 'This file was already used. Upload a new one.'],
+  FIN_FILE_NOT_FOUND: ['الملف غير موجود.', 'The file was not found.'],
   FIN_MULTIPART_REQUIRED: ['تعذر إرسال الملف بصيغته المطلوبة. أعد المحاولة.', 'The file upload format is invalid. Retry.'],
   FIN_SUPPLIER_PROFILE_REQUIRED: ['بيانات المنشأة غير مكتملة. اطلب من مالك النظام حفظها.', 'The supplier profile is missing. Ask the system owner to save it.'],
   AW_QUERY_TOO_LARGE: ['النتائج كثيرة جدًا للعرض.', 'Too many results to show.'],
@@ -207,15 +208,18 @@ const STATUS_TEXT = Object.freeze({
 });
 const RETRY_TEXT = ['تعذر إكمال العملية. أعد المحاولة؛ لن تتكرر العملية.', 'The action did not complete. Retry; it will not run twice.'];
 const CHECK_TEXT = ['تعذر الحفظ. راجع البيانات وأعد المحاولة.', 'Could not save. Check the data and retry.'];
+// For a read (a file or receipt download): an unknown failure never speaks of saving.
+export const AW_READ_FAILED_TEXT = Object.freeze(['تعذّر فتح الملف. أعد المحاولة.', 'The file could not be opened. Retry.']);
 const codeOf = (error) => String(error?.response?.data?.code || error?.code || '');
 const statusOf = (error) => Number(error?.response?.status) || 0;
 
 // Unknown code: a server or network failure (503, 5xx, no response) is retryable; any other 4xx is a data problem.
-export function awV2Message(error, lang) {
+// A read passes { fallback } (e.g. AW_READ_FAILED_TEXT) to replace both save-worded fallbacks.
+export function awV2Message(error, lang, { fallback } = {}) {
   const code = codeOf(error);
   const status = statusOf(error);
   return pick(MESSAGES[code], lang) || pick(STATUS_TEXT[status], lang)
-    || pick(status >= 400 && status < 500 ? CHECK_TEXT : RETRY_TEXT, lang);
+    || pick(fallback || (status >= 400 && status < 500 ? CHECK_TEXT : RETRY_TEXT), lang);
 }
 
 // How a screen should react: keep the same key and body (retry), reload the request (reload), or fix input (input).

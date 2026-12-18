@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import repository from '../../repositories/copperClaimsRepository';
 import useFinanceCommand from '../awFinance/useFinanceCommand';
 import { moneyField } from '../awFinance/settlementShared';
-import { awV2Message } from '../../utils/awV2';
+import { awV2Message, AW_READ_FAILED_TEXT } from '../../utils/awV2';
 import { fromHalalas, money, toHalalas, useSectionCtx, word } from './shared';
 import { riyadhDateTime } from '../../utils/riyadhDate';
 
@@ -75,7 +75,7 @@ function ReceiptButton({ claimId, lang }) {
       if (url.current) URL.revokeObjectURL(url.current);
       url.current = next;
       window.open(next, '_blank', 'noopener');
-    } catch (e) { if (mounted.current) setError(awV2Message(e, lang)); } finally { if (mounted.current) setBusy(false); }
+    } catch (e) { if (mounted.current) setError(awV2Message(e, lang, { fallback: AW_READ_FAILED_TEXT })); } finally { if (mounted.current) setBusy(false); }
   };
   return <span><button type="button" data-action="receipt" disabled={busy} onClick={open}>{ar ? 'عرض الإيصال' : 'View receipt'}</button>
     {error ? <span role="alert" className="aw2-error"> {error}</span> : null}</span>;
@@ -135,12 +135,15 @@ function FinalForm({ lang, ctx, claim, onDone }) {
   return (
     <form className="panel" data-form="copper-final" onSubmit={(e) => e.preventDefault()}>
       <h3>{ar ? 'القرار النهائي' : 'Final decision'}</h3>
+      <fieldset data-testid="copper-final-choices">
+      <legend>{ar ? 'التعويض ومن يتحمّل الفرق' : 'Reimbursement and who bears the gap'}</legend>
       {choices.map((c) => (
         <label key={c.choice} className="aw2-field" data-choice={c.choice}>
           <input type="radio" name="choice" value={c.choice} checked={choice === c.choice} onChange={() => { cmd.touch(); setChoice(c.choice); }} />
           <span>{c.text[ar ? 0 : 1]}</span>
           <span data-testid={`choice-effect-${c.choice}`}>{`${ar ? 'التعويض' : 'Reimbursement'}: ${money(fromHalalas(c.reimbursement), lang)} · ${ar ? 'المتحمّل' : 'Bearer'}: ${word(BEARER_WORDS, c.bearer, lang)}`}</span>
         </label>))}
+      </fieldset>
       {needsReason ? (
         <label className="aw2-field"><span>{ar ? 'السبب (3 أحرف على الأقل)' : 'Reason (at least 3 characters)'}</span>
           <textarea name="finalReason" maxLength={500} value={reason} onChange={(e) => { cmd.touch(); setReason(e.target.value); }} /></label>) : null}

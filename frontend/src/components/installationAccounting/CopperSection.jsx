@@ -70,6 +70,9 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
   useEffect(() => { setSelected(new Map()); setDropped(0); }, [tab]);
   const selecting = tab === 'billable' && !readOnly;
   const toggle = (r) => { setSelected((old) => toggleSelection(old, r)); setSelectionVersion((v) => v + 1); setDropped(0); };
+  // A created invoice billed every picked claim: the selection is done, not "changed". Clear it before the reload so the reload
+  // drops nothing and shows no notice (a 409 keeps the selection and the notice).
+  const created = useCallback(() => { const empty = new Map(); selectedRef.current = empty; setSelected(empty); setDropped(0); }, []);
   // One page request at a time: a second click while one is in flight does nothing, so no page is appended twice.
   const more = () => {
     if (moreInFlight.current) return undefined;
@@ -95,7 +98,7 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
             {COPPER_TABS[t].title[ar ? 0 : 1]}</button>))}
       </nav>
       {tab === 'decided' ? (
-        <div className="aw2-tabs" data-testid="copper-decided">
+        <div className="aw2-tabs" data-testid="copper-decided" role="group" aria-label={ar ? 'حالات ما بعد قرار الزامل' : 'Statuses after the Zamil decision'}>
           {DECIDED_STATUSES.map((s) => (
             <button key={s} type="button" data-status={s} aria-pressed={s === decided} className={s === decided ? 'is-active' : undefined} onClick={() => setDecided(s)}>
               {word(COPPER_STATUS_WORDS, s, lang)}</button>))}
@@ -114,7 +117,7 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
           <tbody>{state.rows.map((r) => (
             <tr key={r.claimId} data-testid={`copper-row-${r.claimId}`}>
               {selecting ? (
-                <td><input type="checkbox" name="select" aria-label={ar ? 'اختيار للفاتورة' : 'Select for the invoice'} checked={selected.has(r.claimId)}
+                <td><input type="checkbox" name="select" aria-label={`${ar ? 'اختيار للفاتورة' : 'Select for the invoice'}: ${r.orderReference || `#${r.serviceOrderId}`}${r.zamilRequestNumber ? ` · ${r.zamilRequestNumber}` : ''}`} checked={selected.has(r.claimId)}
                   disabled={!canPick(selected, r.claimId)} onChange={() => toggle(r)} /></td>) : null}
               <td>{r.orderReference || `#${r.serviceOrderId}`}</td>
               <td>{contractorName(r)}</td>
@@ -129,7 +132,7 @@ export default function CopperSection({ lang = 'ar', readOnly = false, lookups }
       {state.nextCursor ? <button type="button" data-action="more" disabled={loadingMore} onClick={more}>{ar ? 'تحميل المزيد' : 'Load more'}</button> : null}
       {tab === 'billable' ? (
         <CopperInvoicePanel lang={lang} readOnly={readOnly} selected={[...selected.values()]} selectionVersion={selectionVersion}
-          accountName={(id) => (lookups?.accountName ? lookups.accountName(id) : `#${id}`)} onChanged={load} />) : null}
+          accountName={(id) => (lookups?.accountName ? lookups.accountName(id) : `#${id}`)} onChanged={load} onCreated={created} />) : null}
     </div>
   );
 }

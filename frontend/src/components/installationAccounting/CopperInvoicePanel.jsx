@@ -31,9 +31,10 @@ export function invoicePreview(claims, rate) {
   return { count: claims.length, net: fromHalalas(net), vat: units === null ? null : fromHalalas(vat), gross: units === null ? null : fromHalalas(net + vat) };
 }
 
-function CreateBox({ lang, ctx, selected, selectionVersion, accountName, rate, onDone }) {
+function CreateBox({ lang, ctx, selected, selectionVersion, accountName, rate, onCreated, onDone }) {
   const ar = lang === 'ar';
-  const cmd = useFinanceCommand(ctx, 'copper-invoice-create', { onApplied: onDone });
+  // onCreated (the section clears its selection) runs before onDone reloads, so the reload has nothing to drop.
+  const cmd = useFinanceCommand(ctx, 'copper-invoice-create', { onApplied: () => { onCreated?.(); onDone(); } });
   // A new selection is a new intent: drop any frozen {key, body} from an earlier failed try. Reloads do not bump the version.
   const seen = useRef(selectionVersion);
   useEffect(() => { if (seen.current !== selectionVersion) { seen.current = selectionVersion; cmd.touch(); } }, [selectionVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,7 +95,7 @@ function CancelForm({ lang, ctx, invoice, onDone }) {
 // Copper invoices (copper B, task 9): the preview and create for the claims selected in the billable tab, and the invoices list.
 // A draft takes the number of the invoice issued in Daftra (draft -> issued) or a cancel with a reason; an issued invoice cannot be
 // cancelled in RentIT and shows only its number. Every 409 reloads the invoices and tells the section to reload its claims.
-export default function CopperInvoicePanel({ lang = 'ar', readOnly = false, selected = [], selectionVersion = 0, accountName = (id) => `#${id}`, onChanged }) {
+export default function CopperInvoicePanel({ lang = 'ar', readOnly = false, selected = [], selectionVersion = 0, accountName = (id) => `#${id}`, onChanged, onCreated }) {
   const ar = lang === 'ar';
   const [rate, setRate] = useState(null);
   const [state, setState] = useState({ loading: true, error: false, rows: [], nextCursor: null });
@@ -130,7 +131,7 @@ export default function CopperInvoicePanel({ lang = 'ar', readOnly = false, sele
   return (
     <div data-testid="copper-invoices">
       {message ? <p role="alert" className="aw2-error" data-testid="copper-invoice-message">{message}</p> : null}
-      {!readOnly ? <CreateBox lang={lang} ctx={ctx} selected={selected} selectionVersion={selectionVersion} accountName={accountName} rate={rate} onDone={reloadAll} /> : null}
+      {!readOnly ? <CreateBox lang={lang} ctx={ctx} selected={selected} selectionVersion={selectionVersion} accountName={accountName} rate={rate} onCreated={onCreated} onDone={reloadAll} /> : null}
       <h3>{ar ? 'فواتير النحاس' : 'Copper invoices'}</h3>
       {state.loading ? <p role="status">{ar ? 'جارٍ التحميل...' : 'Loading...'}</p> : null}
       {state.error ? <p role="alert" className="aw2-error">{ar ? 'تعذّر تحميل فواتير النحاس.' : 'The copper invoices could not be loaded.'}</p> : null}

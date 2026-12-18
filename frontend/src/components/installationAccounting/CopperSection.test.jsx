@@ -170,6 +170,34 @@ test('a created invoice reloads the billable claims and drops the billed ones fr
   expect(container.querySelector('button[data-action="invoice-create"]')).toBeNull();
 });
 
+test('a successful create clears the selection and shows no «list changed» notice', async () => {
+  repository.claims.mockResolvedValueOnce({ items: [row(1)], nextCursor: null })
+    .mockResolvedValueOnce({ items: [billable(1), billable(2), billable(3)], nextCursor: null })
+    .mockResolvedValueOnce({ items: [billable(3)], nextCursor: null });
+  repository.invoiceCreate.mockResolvedValue({ invoiceId: 5, version: 1 });
+  await show();
+  await click(tab('billable')); await tick(); await tick();
+  await pick(1); await pick(2);
+  await click(container.querySelector('button[data-action="invoice-create"]')); await tick(); await tick();
+  expect(repository.invoiceCreate).toHaveBeenCalledWith({ claimIds: [1, 2], expectedNet: '20.00' }, 'k-1');
+  expect(container.querySelector('[data-testid="copper-selection-notice"]')).toBeNull();
+  expect(container.querySelector('[data-testid="copper-invoice-preview"]')).toBeNull();
+  expect([...container.querySelectorAll('input[name="select"]')].filter((b) => b.checked)).toHaveLength(0);
+});
+
+test('each select box has its own label with the order reference and the Zamil number; the status chips are a labelled group', async () => {
+  repository.claims.mockResolvedValue({ items: [billable(1), billable(2)], nextCursor: null });
+  await show();
+  await click(tab('billable')); await tick(); await tick();
+  const labels = [...container.querySelectorAll('input[name="select"]')].map((b) => b.getAttribute('aria-label'));
+  expect(labels).toEqual(['اختيار للفاتورة: Z-1 · ZR-1', 'اختيار للفاتورة: Z-2 · ZR-2']);
+  await click(tab('decided')); await tick();
+  const chips = container.querySelector('[data-testid="copper-decided"]');
+  expect(chips.getAttribute('role')).toBe('group');
+  expect(chips.getAttribute('aria-label')).toBe('حالات ما بعد قرار الزامل');
+  expect(chips.querySelector('button[data-status="zamil_partial"]').getAttribute('aria-pressed')).toBe('true');
+});
+
 test('read-only: the billable tab has no selection and no invoice actions', async () => {
   repository.claims.mockResolvedValue({ items: [billable(1)], nextCursor: null });
   await show({ readOnly: true });

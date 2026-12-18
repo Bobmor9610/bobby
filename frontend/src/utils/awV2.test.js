@@ -1,4 +1,4 @@
-import { awV2ErrorKind, awV2Message, awV2NextAction, awV2Status } from './awV2';
+import { AW_READ_FAILED_TEXT, awV2ErrorKind, awV2Message, awV2NextAction, awV2Status } from './awV2';
 
 const withCode = (code, status) => ({ response: { status, data: { code } } });
 const FIXED = [
@@ -115,4 +115,19 @@ test('every copper code has its own Arabic and English text', () => {
     expect(en).toMatch(/^[\x20-\x7E]+$/);
   }
   expect(awV2Message(withCode('INST_COPPER_NOT_ZAMIL', 409), 'ar')).toBe('مطالبة النحاس لطلبات الزامل فقط.');
+});
+
+test('a missing file (FIN_FILE_NOT_FOUND, the receipt and finance file routes) has its own neutral text, never «تعذر الحفظ»', () => {
+  expect(awV2Message(withCode('FIN_FILE_NOT_FOUND', 404), 'ar')).toBe('الملف غير موجود.');
+  expect(awV2Message(withCode('FIN_FILE_NOT_FOUND', 404), 'en')).toBe('The file was not found.');
+});
+
+test('a read passes its own fallback: an unknown read failure never speaks of saving', () => {
+  [withCode('NEW', 400), withCode('NEW', 503), new Error('Network Error')].forEach((e) => {
+    expect(awV2Message(e, 'ar', { fallback: AW_READ_FAILED_TEXT })).toBe('تعذّر فتح الملف. أعد المحاولة.');
+    expect(awV2Message(e, 'ar', { fallback: AW_READ_FAILED_TEXT })).not.toContain('الحفظ');
+  });
+  expect(awV2Message(withCode('NEW', 400), 'en', { fallback: AW_READ_FAILED_TEXT })).toBe('The file could not be opened. Retry.');
+  // A known code keeps its own text.
+  expect(awV2Message(withCode('INST_COPPER_NOT_FOUND', 404), 'ar', { fallback: AW_READ_FAILED_TEXT })).not.toBe(AW_READ_FAILED_TEXT[0]);
 });
