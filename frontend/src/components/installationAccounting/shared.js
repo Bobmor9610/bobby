@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import repository from '../../repositories/installationAccountingRepository';
 
 export const SECTIONS = ['exceptions', 'rules', 'claims', 'collections', 'settlements'];
-// The installation screens need the accounting switches plus INSTALLATION_HTTP_ENABLED (the Worker's installation area; the page
-// also asks for AW writes). Copper adds INSTALLATION_COPPER_ENABLED (the Worker's copper area). One check for every caller.
+// The accountant page's entry gate: the accounting switches (as the sidebar and the finance screens, AW writes included) plus
+// INSTALLATION_HTTP_ENABLED.
 export const installationEnabled = (status) => Boolean(status?.awHttp && status?.awWrites && status?.financeHttp && status?.installationHttp);
-export const copperEnabled = (status) => installationEnabled(status) && status?.installationCopper === true;
+// Exactly the Worker's copper area read flags (AREAS.copper.http in edge-api awV2Common.js, ruling C23): no awWrites. Copper writes
+// follow financeWrites (AREAS.copper.writes) alone.
+export const copperEnabled = (status) => Boolean(status?.awHttp && status?.financeHttp && status?.installationHttp && status?.installationCopper);
 // «النحاس» (copper B) is listed only while installationCopper is on; otherwise a copper URL falls back to exceptions.
 export const sectionsFor = (status) => (status?.installationCopper ? [...SECTIONS, 'copper'] : SECTIONS);
 export const SECTION_TITLES = {

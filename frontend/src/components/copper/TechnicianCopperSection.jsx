@@ -131,8 +131,9 @@ function CopperPanel({ order, lang, writes }) {
   );
 }
 
-// Renders nothing while the status loads, when the copper area is off (copperEnabled: the installation flags the accountant page
-// needs plus INSTALLATION_COPPER_ENABLED, so never a form the Worker would refuse with 503), or when the order is not Zamil.
+// Renders nothing while the status loads, when the Worker's copper area is off (copperEnabled: AW, finance and installation HTTP
+// plus INSTALLATION_COPPER_ENABLED, so never a form the Worker would refuse with 503), or when the order is not Zamil. Writes follow
+// financeWrites only (ruling C23); AW writes play no part.
 export default function TechnicianCopperSection({ order, lang }) {
   const status = useAwStatus();
   if (status.loading || !copperEnabled(status) || !order?.id || !isZamilOrder(order)) return null;

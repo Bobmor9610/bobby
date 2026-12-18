@@ -141,13 +141,33 @@ test('in English the metres carry the unit m', async () => {
   expect(q('[data-claim="1"] [data-meters]').textContent).toBe('3.50 m');
 });
 
-test('copper on is not enough: each flag the Worker copper area needs hides the section when off', async () => {
-  for (const flag of ['awHttp', 'awWrites', 'financeHttp', 'installationHttp', 'installationCopper']) {
+test('any of the four copper read flags off hides the section (the Worker copper area, ruling C23)', async () => {
+  for (const flag of ['awHttp', 'financeHttp', 'installationHttp', 'installationCopper']) {
     useAwStatus.mockReturnValue({ ...ON, [flag]: false });
     await show();
     expect(container.innerHTML).toBe('');
   }
   expect(repository.techList).not.toHaveBeenCalled();
+});
+
+test('AW writes off with finance writes on: the section is shown and writable', async () => {
+  useAwStatus.mockReturnValue({ ...ON, awWrites: false });
+  await show();
+  expect(q('[data-section="copper"]')).not.toBeNull();
+  await fill();
+  expect(q('[data-action="copper-record"]').disabled).toBe(false);
+  expect(container.textContent).not.toContain('الحفظ غير مفعّل حاليًا.');
+});
+
+test('finance writes off: the section is shown read-only with the saving-off text', async () => {
+  useAwStatus.mockReturnValue({ ...ON, financeWrites: false });
+  repository.techList.mockResolvedValue({ items: [claim()] });
+  await show();
+  expect(q('[data-section="copper"]')).not.toBeNull();
+  await fill();
+  expect(q('[data-action="copper-record"]').disabled).toBe(true);
+  expect(byText(q('[data-claim="1"]'), 'button', 'إلغاء').disabled).toBe(true);
+  expect(container.textContent).toContain('الحفظ غير مفعّل حاليًا.');
 });
 
 test('every status before final says the claim waits for the decision, in one grammatical form with the accountant side', () => {
