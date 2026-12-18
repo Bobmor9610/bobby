@@ -95,6 +95,7 @@ test('the list shows each status in Arabic; final claims show the reimbursement 
   words.forEach((w, i) => expect(q(`[data-claim="${i + 1}"] [data-status]`).textContent).toBe(w));
   expect(q('[data-claim="6"]').textContent).toContain('٩٥٫٥٠');
   expect(q('[data-claim="1"] [data-reimbursement]')).toBeNull();
+  expect(q('[data-claim="1"] [data-meters]').textContent).toBe('٣٫٥٠ م');
 });
 
 test('a recorded claim has «إلغاء» with a reason of at least 3 characters; other statuses have none', async () => {
@@ -130,4 +131,10 @@ test('a refused record shows the copper error text from awV2Message', async () =
   await fill();
   await click(q('[data-action="copper-record"]'));
   expect(q('[role="alert"]').textContent).toBe('مطالبة النحاس لطلبات الزامل فقط.');
+});
+
+test('in English the metres carry the unit m', async () => {
+  repository.techList.mockResolvedValue({ items: [claim()] });
+  await show(ZAMIL, 'en');
+  expect(q('[data-claim="1"] [data-meters]').textContent).toBe('3.50 m');
 });

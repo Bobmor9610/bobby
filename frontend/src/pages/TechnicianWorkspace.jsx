@@ -1698,7 +1698,8 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
           </article>
         ) : null}
 
-        <TechnicianCopperSection key={selectedOrder.id} lang={lang} order={selectedOrder} />
+        {/* Copper claims are a technician command (copperRoutes.js TECH); other viewers of the detail do not get the form. */}
+        {user?.role === 'technician' ? <TechnicianCopperSection key={selectedOrder.id} lang={lang} order={selectedOrder} /> : null}
 
         <TechnicianSiteIssueCard lang={lang} order={selectedOrder} />
 

@@ -28,6 +28,7 @@ jest.mock('../components/OrderWhatsAppChatPanel', () => () => null);
 jest.mock('./TechnicianTeamManagement', () => () => <div data-testid="team-management" />);
 jest.mock('./TechnicianManagerProjects', () => () => <div data-testid="manager-projects" />);
 jest.mock('./TechnicianProjectTasks', () => () => <div data-testid="project-tasks" />);
+jest.mock('../components/copper/TechnicianCopperSection', () => () => <div data-testid="copper-section" />);
 jest.mock('../repositories/coreRepository', () => ({
   __esModule: true,
   default: {
@@ -328,6 +329,20 @@ describe('technician workspace sections', () => {
     expect(view.container.querySelector('.technician-global-search input').value).toBe('');
     expect(view.container.querySelector('[data-testid="technician-scope-insights"]')).not.toBeNull();
     await view.unmount();
+  });
+
+  test('the copper section is mounted on the order detail only for the technician role', async () => {
+    useMember();
+    coreRepository.technicians.getOrderById.mockResolvedValue(order(3, { technicianId: 8, providerId: 'zamil' }));
+    const tech = await renderAt('/technician/orders/3');
+    expect(tech.container.querySelector('[data-testid="copper-section"]')).not.toBeNull();
+    await tech.unmount();
+    document.body.innerHTML = '';
+    mockUser = { role: 'operations_manager', technician: member };
+    const other = await renderAt('/technician/orders/3');
+    expect(other.container.querySelector('.task-detail-stack')).not.toBeNull();
+    expect(other.container.querySelector('[data-testid="copper-section"]')).toBeNull();
+    await other.unmount();
   });
 
   test('pending distribution counts manager assignments rather than null assignments', async () => {

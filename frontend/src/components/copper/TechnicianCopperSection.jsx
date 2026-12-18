@@ -115,7 +115,7 @@ function CopperPanel({ order, lang, writes }) {
         <div className="aw2-row" key={claim.claimId} data-claim={claim.claimId}>
           <div>
             <strong data-status>{word(claim.status)}</strong>
-            <p>{ar ? 'الأمتار' : 'Metres'}: {money(claim.meters, lang)} · {ar ? 'الفاتورة' : 'Receipt'}: {money(claim.receiptAmount, lang)} {ar ? 'ر.س' : 'SAR'}</p>
+            <p>{ar ? 'الأمتار' : 'Metres'}: <span data-meters>{money(claim.meters, lang)} {ar ? 'م' : 'm'}</span> · {ar ? 'الفاتورة' : 'Receipt'}: {money(claim.receiptAmount, lang)} {ar ? 'ر.س' : 'SAR'}</p>
             {claim.status === 'final' ? <p data-reimbursement>{ar ? 'التعويض' : 'Reimbursement'}: {money(claim.reimbursementAmount, lang)} {ar ? 'ر.س' : 'SAR'}</p> : null}
           </div>
           {claim.status === 'recorded' ? <CancelControl claim={claim} lang={lang} ctx={ctx} writes={writes} onDone={load} /> : null}
