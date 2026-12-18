@@ -88,7 +88,9 @@ declare f text; t text;
 begin
   foreach f in array array['public.cust_read_identity(bigint, bigint)',
     'public.cust_approve_identity(bigint, integer, jsonb, jsonb, uuid, text, bigint, text)',
-    'public.cust_identity_state(bigint)', 'public.cust_statement_buyer(bigint)'] loop
+    'public.cust_identity_state(bigint)', 'public.cust_statement_buyer(bigint)', 'public.daftra_outbox_claim()',
+    'public.daftra_outbox_record(bigint, text, text, text, jsonb)',
+    'public.daftra_outbox_retry(bigint, integer, jsonb, uuid, text, bigint, text)'] loop
     if has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute') then
       raise exception 'browser role can execute %', f; end if;
     if not has_function_privilege('service_role', f, 'execute') then raise exception 'service_role cannot execute %', f; end if;
@@ -273,5 +275,69 @@ begin
   if (b->>'snapshot')::boolean then raise exception 'statement without snapshot must fall back to the live account'; end if;
 end $$;
 -- The snapshot on issue is checked in 5b/6b above through the guarded draft->issued UPDATE.
+-- 9. Outbox: claim, retry schedule, needs_attention after 6 attempts, done, manual retry, never a duplicate.
+reset role;
+set local role service_role;
+do $$
+declare j jsonb; o public.daftra_outbox%rowtype; i integer;
+begin
+  j := public.daftra_outbox_claim();
+  if j is null or j->>'status' <> 'sending' or (j->>'attempts')::int <> 1 or (j->>'daftraClientId')::bigint <> 990001 then
+    raise exception 'claim wrong: %', j; end if;
+  if public.daftra_outbox_claim() is not null then raise exception 'a second claim found work while one is sending'; end if;
+  perform public.daftra_outbox_record((j->>'id')::bigint, 'retry', 'DAFTRA_HTTP_503', '', null);
+  select * into o from public.daftra_outbox where id = (j->>'id')::bigint;
+  if o.status <> 'retry' or o.next_attempt_at < now() + interval '4 minutes' or o.next_attempt_at > now() + interval '6 minutes' then
+    raise exception 'first retry should be ~5 minutes'; end if;
+  for i in 2..6 loop
+    update public.daftra_outbox set next_attempt_at = now() - interval '1 second' where id = o.id;
+    j := public.daftra_outbox_claim();
+    perform public.daftra_outbox_record((j->>'id')::bigint, 'retry', 'DAFTRA_TIMEOUT', '', null);
+  end loop;
+  select * into o from public.daftra_outbox where id = o.id;
+  if o.status <> 'needs_attention' or o.attempts <> 6 or o.last_error <> 'DAFTRA_TIMEOUT' then
+    raise exception 'after 6 attempts expected needs_attention, got % / %', o.status, o.attempts; end if;
+end $$;
+select pg_temp.expect($q$ select public.daftra_outbox_record((select id from public.daftra_outbox where status = 'needs_attention'),
+  'done', '', '', null) $q$, 'DAFTRA_OUTBOX_NOT_SENDING');
+select pg_temp.expect($q$ select public.daftra_outbox_retry((select id from public.daftra_outbox where status = 'needs_attention'),
+  1, null, gen_random_uuid(), repeat('a', 64), pg_temp.id('tech'), '') $q$, 'AW_ACTOR');
+select pg_temp.expect($q$ select public.daftra_outbox_retry((select id from public.daftra_outbox where status = 'superseded'),
+  (select version from public.daftra_outbox where status = 'superseded'), null, gen_random_uuid(), repeat('a', 64), pg_temp.id('acc'), '') $q$,
+  'DAFTRA_OUTBOX_NOT_RETRYABLE');
+do $$
+declare o public.daftra_outbox%rowtype; j jsonb;
+begin
+  select * into o from public.daftra_outbox where status = 'needs_attention';
+  perform public.daftra_outbox_retry(o.id, o.version, jsonb_build_object('business_name', 'Changed in Daftra'),
+    gen_random_uuid(), repeat('b', 64), pg_temp.id('acc'), 'req-r');
+  select * into o from public.daftra_outbox where id = o.id;
+  if o.status <> 'queued' or o.attempts <> 0 or o.before->>'business_name' <> 'Changed in Daftra' then raise exception 'retry did not requeue'; end if;
+  j := public.daftra_outbox_claim();
+  perform public.daftra_outbox_record((j->>'id')::bigint, 'done', '', '', jsonb_build_object('bn2', '7010000011'));
+  if (select status from public.daftra_outbox where id = o.id) <> 'done' then raise exception 'done not recorded'; end if;
+end $$;
+
+-- 10. A row whose link is no longer a linked primary is never claimed; it is parked as needs_attention.
+--     (The superseded version-1 row is repointed at the duplicate link to simulate it.)
+reset role;
+update public.daftra_outbox set status = 'queued', daftra_client_id = 990002, link_id = pg_temp.id('link2'), next_attempt_at = now()
+  where status = 'superseded';
+set local role service_role;
+do $$ begin
+  if public.daftra_outbox_claim() is not null then raise exception 'claimed a duplicate link'; end if;
+  if (select status || ':' || last_error from public.daftra_outbox where daftra_client_id = 990002) <> 'needs_attention:DAFTRA_LINK_NOT_PRIMARY' then
+    raise exception 'duplicate row not parked'; end if;
+end $$;
+
+-- 11. A row stuck in sending for 15 minutes returns to retry.
+reset role;
+update public.daftra_outbox set status = 'sending', claimed_at = now() - interval '16 minutes' where daftra_client_id = 990001 and status = 'done';
+set local role service_role;
+do $$ begin
+  perform public.daftra_outbox_claim();
+  if (select last_error from public.daftra_outbox where daftra_client_id = 990001) <> 'DAFTRA_SENDING_STALE' then
+    raise exception 'stale sending row not recovered'; end if;
+end $$;
 
 rollback;

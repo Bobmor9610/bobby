@@ -341,6 +341,85 @@ begin
 end;
 $$;
 
+-- E. Outbox (system runner and accountant retry) -------------------------------------------------------------
+
+-- One job for the runner, oldest due first. Rows whose link stopped being a linked primary are parked; a row left in
+-- sending for 15 minutes (a crashed run) returns to retry: the runner re-reads Daftra before any write.
+create or replace function public.daftra_outbox_claim()
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare o public.daftra_outbox%rowtype; x record;
+begin
+  for x in select b.id, b.link_id from public.daftra_outbox b
+           where b.status = 'sending' and b.claimed_at < now() - interval '15 minutes' for update skip locked loop
+    update public.daftra_outbox set status = 'retry', claimed_at = null, next_attempt_at = now(), last_error = 'DAFTRA_SENDING_STALE',
+      version = version + 1, updated_at = now() where id = x.id;
+    perform public.daftra_log(x.link_id, 'write_retry', 'sending', 'retry', 'DAFTRA_SENDING_STALE', null);
+  end loop;
+  for x in select b.id, b.link_id from public.daftra_outbox b join public.daftra_client_links l on l.id = b.link_id
+           where b.status in ('queued', 'retry') and not (l.status = 'linked' and l.role = 'primary' and l.daftra_client_id = b.daftra_client_id)
+           for update of b skip locked loop
+    update public.daftra_outbox set status = 'needs_attention', last_error = 'DAFTRA_LINK_NOT_PRIMARY', version = version + 1,
+      updated_at = now() where id = x.id;
+    perform public.daftra_log(x.link_id, 'write_needs_attention', null, 'needs_attention', 'DAFTRA_LINK_NOT_PRIMARY', null);
+  end loop;
+  if exists (select 1 from public.daftra_outbox where status = 'sending') then return null; end if;
+  select b.* into o from public.daftra_outbox b
+    where b.status in ('queued', 'retry') and b.next_attempt_at <= now()
+    order by b.next_attempt_at, b.id limit 1 for update skip locked;
+  if not found then return null; end if;
+  update public.daftra_outbox set status = 'sending', attempts = attempts + 1, claimed_at = now(), version = version + 1,
+    updated_at = now() where id = o.id returning * into o;
+  perform public.daftra_log(o.link_id, 'write_sent', null, 'sending', 'attempt ' || o.attempts, null);
+  return public.daftra_outbox_json(o);
+end;
+$$;
+
+create or replace function public.daftra_outbox_record(p_outbox_id bigint, p_outcome text, p_error_code text, p_error_detail text,
+  p_daftra_after jsonb)
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare o public.daftra_outbox%rowtype; outcome text := p_outcome;
+  delays constant interval[] := array['5 minutes', '15 minutes', '1 hour', '6 hours', '6 hours']::interval[];
+begin
+  if outcome not in ('done', 'retry', 'needs_attention') or coalesce(p_error_code, '') !~ '^[A-Z0-9_]{0,64}$'
+     or (p_daftra_after is not null and jsonb_typeof(p_daftra_after) <> 'object') then
+    raise exception 'DAFTRA_OUTCOME_INVALID' using errcode = 'P0001'; end if;
+  select * into o from public.daftra_outbox where id = p_outbox_id for update;
+  if not found then raise exception 'DAFTRA_OUTBOX_NOT_FOUND' using errcode = 'P0001'; end if;
+  if o.status <> 'sending' then raise exception 'DAFTRA_OUTBOX_NOT_SENDING' using errcode = 'PT409'; end if;
+  if outcome = 'retry' and o.attempts >= 6 then outcome := 'needs_attention'; end if;
+  update public.daftra_outbox set status = outcome, claimed_at = null,
+      next_attempt_at = case when outcome = 'retry' then now() + delays[least(o.attempts, 5)] else next_attempt_at end,
+      last_error = coalesce(p_error_code, ''), last_error_detail = left(coalesce(p_error_detail, ''), 300),
+      daftra_after = coalesce(p_daftra_after, daftra_after), version = version + 1, updated_at = now()
+    where id = o.id returning * into o;
+  perform public.daftra_log(o.link_id, 'write_' || outcome, 'sending', outcome, coalesce(p_error_code, ''), null);
+  return public.daftra_outbox_json(o);
+end;
+$$;
+
+-- The accountant requeues a job from needs_attention or retry. p_new_before (the Daftra record read just now) replaces
+-- the stored one only when the accountant accepted the record as it is in Daftra.
+create or replace function public.daftra_outbox_retry(p_outbox_id bigint, p_expected_version integer, p_new_before jsonb,
+  p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare replay jsonb; o public.daftra_outbox%rowtype;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'daftra_outbox_retry', p_fingerprint);
+  if replay is not null then return replay; end if;
+  select * into o from public.daftra_outbox where id = p_outbox_id for update;
+  if not found then raise exception 'DAFTRA_OUTBOX_NOT_FOUND' using errcode = 'P0001'; end if;
+  if o.status not in ('needs_attention', 'retry') then raise exception 'DAFTRA_OUTBOX_NOT_RETRYABLE' using errcode = 'PT409'; end if;
+  if o.version is distinct from p_expected_version then raise exception 'AW_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if p_new_before is not null and jsonb_typeof(p_new_before) <> 'object' then raise exception 'DAFTRA_BEFORE_REQUIRED' using errcode = 'P0001'; end if;
+  update public.daftra_outbox set status = 'queued', attempts = 0, next_attempt_at = now(), last_error = '', last_error_detail = '',
+      before = coalesce(p_new_before, before), version = version + 1, updated_at = now()
+    where id = o.id returning * into o;
+  perform public.daftra_log(o.link_id, 'write_requeued', null, 'queued', '', p_actor_user_id);
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'daftra_outbox_retry', p_fingerprint, public.daftra_outbox_json(o));
+end;
+$$;
+
 -- Z. Grants: service_role only (Task 3 appends its functions to this list). ----------------------------------
 do $$
 declare f text;
@@ -349,7 +428,9 @@ begin
     'public.cust_identity_version_json(public.customer_identity_versions)', 'public.daftra_outbox_json(public.daftra_outbox)',
     'public.cust_read_identity(bigint, bigint)', 'public.cust_statement_buyer(bigint)',
     'public.cust_approve_identity(bigint, integer, jsonb, jsonb, uuid, text, bigint, text)',
-    'public.installation_claim_statement_identity_snapshot()'] loop
+    'public.installation_claim_statement_identity_snapshot()', 'public.daftra_outbox_claim()',
+    'public.daftra_outbox_record(bigint, text, text, text, jsonb)',
+    'public.daftra_outbox_retry(bigint, integer, jsonb, uuid, text, bigint, text)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;
