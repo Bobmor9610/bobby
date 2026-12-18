@@ -881,6 +881,19 @@ Source: `edge-api/src/services/daftraRoutes.js`, `daftraClients.js` and `daftraC
 | POST | `/api/accounting/daftra/clients/:id/account` | accountant | `daftra_create_account`; `:id` is the Daftra client; body `{ payload }` (the customer-account payload, `kind` must be `company`). Creates the RentIT account and links it. `201`. |
 | POST | `/api/accounting/daftra/pull` | accountant | `daftra_start_pull` now, then reads Daftra in the background. `202 { runId, status: "running" }`; `409 DAFTRA_PULL_RUNNING` or `DAFTRA_PULL_TOO_SOON` (5 minutes after the last manual run); `503 DAFTRA_NOT_CONFIGURED`. |
 
+### Billing identity of a company account
+
+Source: `edge-api/src/services/customerIdentityRoutes.js` (uses `customerIdentity.js` and `daftraClients.js`); SQL in `supabase/migrations/20261219100000_customer_billing_identity.sql`. The routes need `AW_V2_HTTP_ENABLED` and `FINANCE_HTTP_ENABLED` (area `finance`). Every step that contacts Daftra (preview, approve and retry with a `daftraClientId` or `acceptCurrentDaftra`) also needs `DAFTRA_SYNC_ENABLED` exactly `"true"` and the Daftra key and subdomain; otherwise it answers `503 DAFTRA_DISABLED` (`503 DAFTRA_NOT_CONFIGURED` when sync is on but the key is missing) before any Daftra call. A preview with no Daftra client still works with sync off, and `daftraConfigured` is false then. Approve and retry also need `FINANCE_WRITES_ENABLED` and an `Idempotency-Key` (UUID). JSON bodies are limited to 16 KiB. Nothing here writes to Daftra: the Worker only sends `GET` to Daftra to preview and to compare; writes run only from the outbox runner behind the `DAFTRA_WRITES_ENABLED` secret.
+
+| Method | Path | Roles | Contract |
+|---|---|---|---|
+| GET | `/api/accounting/customer-accounts/:id/identity` | accountant, admin | `cust_read_identity` (account, state, current and past versions, linked Daftra sources, last outbox rows) plus `daftraConfigured`. |
+| POST | `/api/accounting/customer-accounts/:id/identity/preview` | accountant | Body `{ identity, invoiceBranchId?, daftraClientId?, duplicateDaftraClientIds?, sourceKeys? }`. Returns `{ fieldErrors, identity, rentit: { changes }, daftra, duplicates }`. Field errors answer `200` with `fieldErrors` set and no Daftra call. When `daftraClientId` is given (it must be this account's linked primary) the Worker reads the live Daftra record and returns `daftra: { clientId, before, after, changes, previewToken }`; `previewToken` is the SHA-256 of the cleaned `before`. |
+| POST | `/api/accounting/customer-accounts/:id/identity/approve` | accountant | Body `{ identity, invoiceBranchId, daftraClientId, duplicateDaftraClientIds, sourceKeys, evidenceFileId, reason, expectedVersion, previewToken }`. Re-reads Daftra and refuses with `409 DAFTRA_CHANGED_SINCE_PREVIEW` when the record no longer matches `previewToken`; then calls `cust_approve_identity` once. Returns the `cust_read_identity` JSON plus `replayed`. |
+| POST | `/api/accounting/customer-accounts/:id/identity/outbox/:outboxId/retry` | accountant | Body `{ expectedVersion, acceptCurrentDaftra }`. With `acceptCurrentDaftra` the Worker reads Daftra and passes the record as the new baseline. Calls `daftra_outbox_retry`; returns the outbox row. |
+
+Errors: `422 FIN_IDENTITY_INVALID`, `FIN_EVIDENCE_INVALID`, `FIN_BRANCH_INVALID`, `AW_REASON_REQUIRED`, `DAFTRA_DUPLICATE_INVALID`, `DAFTRA_BEFORE_REQUIRED`; `409 FIN_NOT_COMPANY`, `FIN_SOURCE_KEY_TAKEN`, `FIN_CUSTOMER_ACCOUNT_EXISTS`, `AW_VERSION_CONFLICT`, `DAFTRA_NOT_LINKED`, `DAFTRA_WRITE_IN_PROGRESS`, `DAFTRA_CHANGED_SINCE_PREVIEW`, `DAFTRA_OUTBOX_NOT_RETRYABLE`, `DAFTRA_OUTBOX_NOT_SENDING`, `DAFTRA_CLIENT_GONE`; `404 DAFTRA_OUTBOX_NOT_FOUND`, `FIN_ACCOUNT_NOT_FOUND`; `503 DAFTRA_DISABLED`, `DAFTRA_NOT_CONFIGURED`, `DAFTRA_UNREACHABLE`. The evidence file is uploaded with the finance file purpose `identity_evidence`.
+
 ## Desktop License Control
 
 - `GET /app-status` accepts the application password in `X-App-Password`.

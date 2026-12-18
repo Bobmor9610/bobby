@@ -1,8 +1,8 @@
 // edge-api/src/services/daftraClients.js
-// Read-only access to Daftra's clients (docs/superpowers/specs/2026-12-17-daftra-client-sync-design.md, D1).
+// Access to Daftra's clients (docs/superpowers/specs/2026-12-17-daftra-client-sync-design.md, D1).
 // GET https://<subdomain>.daftra.com/api2/clients.json?page=&limit= with the `apikey` header (docs.daftara.dev,
-// "GET All Clients"). This module never sends anything but GET. The key is the Worker secret DAFTRA_API_KEY;
-// it is never logged or returned.
+// "GET All Clients"). The only write is putClient (one PUT of one client), used solely by the Daftra outbox runner
+// (daftraOutboxRunner.js). The key is the Worker secret DAFTRA_API_KEY; it is never logged or returned.
 
 export const DAFTRA_PAGE_LIMIT = 100;
 export const DAFTRA_MAX_PAGES = 50;
@@ -13,7 +13,7 @@ const CR = /^[0-9]{10}$/;
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 
 export class DaftraError extends Error {
-  constructor(code) { super(code); this.code = code; }
+  constructor(code, detail = "") { super(code); this.code = code; this.detail = detail; }
 }
 
 export const daftraConfig = (env = {}) => {
@@ -71,4 +71,45 @@ export async function fetchClientsPage({ env, page, limit = DAFTRA_PAGE_LIMIT, f
   const pageCount = Number(body?.pagination?.page_count);
   const last = Number.isSafeInteger(pageCount) ? page >= pageCount : body.data.length < limit;
   return { rows, last, received: body.data.length };
+}
+
+// One client (D2). Body shapes: docs/superpowers/specs/2026-12-19-daftra-field-mapping.md section 2.
+// ASSUMPTION, to be checked on the trial account: the REST path below and the `apikey` header work for GET and PUT of one client.
+const CLIENT_PATH = (subdomain, id) => `https://${subdomain}.daftra.com/api2/clients/${id}.json`;
+const RETRYABLE = /^DAFTRA_(TIMEOUT|NETWORK|RESPONSE_INVALID|HTTP_429|HTTP_5\d\d)$/;
+export const isRetryableDaftraError = (error) => RETRYABLE.test(String(error?.code || ""));
+
+async function clientRequest({ env, id, method, body, fetchImpl }) {
+  const config = daftraConfig(env);
+  if (!config) throw new DaftraError("DAFTRA_NOT_CONFIGURED");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new DaftraError("DAFTRA_CLIENT_ID_INVALID");
+  const headers = { apikey: config.apiKey, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) };
+  let response;
+  try {
+    response = await fetchImpl(CLIENT_PATH(config.subdomain, id), { method, headers,
+      ...(body ? { body: JSON.stringify(body) } : {}), signal: globalThis.AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    throw new DaftraError(error?.name === "TimeoutError" || error?.name === "AbortError" ? "DAFTRA_TIMEOUT" : "DAFTRA_NETWORK");
+  }
+  let parsed = null;
+  try { parsed = await response.json(); } catch { parsed = null; }
+  if (response.status === 404) throw new DaftraError("DAFTRA_CLIENT_GONE");
+  if (!response.ok) {
+    const message = parsed?.message ?? parsed?.errors;
+    const detail = clean(message === undefined ? "" : typeof message === "string" ? message : JSON.stringify(message), 300)
+      .split(config.apiKey).join("[key]");
+    throw new DaftraError(`DAFTRA_HTTP_${response.status}`, detail);
+  }
+  return parsed;
+}
+
+export async function getClient({ env, id, fetchImpl = fetch }) {
+  const body = await clientRequest({ env, id, method: "GET", fetchImpl });
+  const raw = body?.data?.Client;
+  if (!raw || typeof raw !== "object" || Number(raw.id) !== id) throw new DaftraError("DAFTRA_RESPONSE_INVALID");
+  return raw;
+}
+
+export async function putClient({ env, id, body, fetchImpl = fetch }) {
+  await clientRequest({ env, id, method: "PUT", body, fetchImpl });
 }

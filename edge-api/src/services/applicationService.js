@@ -202,6 +202,7 @@ import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
 import { scheduleInstallationCapture } from "./installationAccrualCapture.js";
 import { scheduleDaftraClientPull } from "./daftraClientSync.js";
+import { scheduleDaftraOutbox } from "./daftraOutboxRunner.js";
 import { createDayCloseNotifications, isDayCloseNotificationsEnabled } from "./dayCloseNotifications.js";
 import {
   buildAssignmentRequestContext,
@@ -388,6 +389,9 @@ export default {
     // Daftra client pull (D1): same alert cron, once per 6-hour Riyadh window, only with DAFTRA_SYNC_ENABLED="true"
     // and the Daftra key set. Reads Daftra only. Never throws.
     scheduleDaftraClientPull(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
+    // Daftra client updates from approved billing identities: same alert cron, only with DAFTRA_WRITES_ENABLED="true"
+    // (a Worker secret) plus the D1 switch and key. One job at a time, at most five per firing. Never throws.
+    scheduleDaftraOutbox(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
     // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close and accountant-alert
     // checks above), never the other scheduled jobs.
     if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
