@@ -34,7 +34,9 @@ export function createCustomerIdentityRoutes({ runtime, fetchImpl = (...args) =>
   const area = "finance";
 
   // The Daftra record must be this account's linked primary; returns the raw record.
+  const daftraOn = (env) => env?.DAFTRA_SYNC_ENABLED === "true" && Boolean(daftraConfig(env));
   async function readDaftra(env, current, daftraClientId) {
+    if (env?.DAFTRA_SYNC_ENABLED !== "true") throw new AwV2Error("DAFTRA_DISABLED", 503);
     const source = (current.sources || []).find((s) => Number(s.client?.daftraClientId) === daftraClientId);
     if (!source || source.linkStatus !== "linked" || source.role !== "primary") throw new AwV2Error("DAFTRA_NOT_LINKED", 409);
     if (!daftraConfig(env)) throw new AwV2Error("DAFTRA_NOT_CONFIGURED", 503);
@@ -56,7 +58,7 @@ export function createCustomerIdentityRoutes({ runtime, fetchImpl = (...args) =>
     read: handle(async (request, params, env) => {
       const a = await access(request, env, { area, roles: READ });
       const out = await a.finance.readIdentity({ accountId: accountId(params), actorUserId: a.userId });
-      return json({ ...out, daftraConfigured: Boolean(daftraConfig(env)) }, 200, request, env);
+      return json({ ...out, daftraConfigured: daftraOn(env) }, 200, request, env);
     }),
 
     preview: handle(async (request, params, env) => {

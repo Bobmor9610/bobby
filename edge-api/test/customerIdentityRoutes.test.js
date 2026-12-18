@@ -135,3 +135,34 @@ test("retry with acceptCurrentDaftra reads Daftra and passes the record as the n
   assert.equal(args.outboxId, 9);
   assert.equal(args.newBefore.business_name, "Old");
 });
+
+test("with DAFTRA_SYNC_ENABLED off, Daftra steps are refused without any Daftra or approve call; RentIT-only preview works", async () => {
+  for (const sync of [undefined, "false"]) {
+    const env = { ...ON, DAFTRA_SYNC_ENABLED: sync };
+    let fetched = 0;
+    const { routes, calls } = setup("accountant", { fetchImpl: async () => { fetched += 1; return json({ data: { Client: RAW } }); } });
+    const pv = await routes.preview(post({ identity: IDENTITY, daftraClientId: 5 }), { id: "3" }, env);
+    assert.equal(pv.status, 503);
+    assert.equal((await body(pv)).code, "DAFTRA_DISABLED");
+    const ap = await routes.approve(post({ identity: IDENTITY, daftraClientId: 5, duplicateDaftraClientIds: [], sourceKeys: [],
+      evidenceFileId: 8, reason: "PO 123", expectedVersion: 4, previewToken: "x" }), { id: "3" }, env);
+    assert.equal((await body(ap)).code, "DAFTRA_DISABLED");
+    assert.equal(fetched, 0);
+    assert.ok(!calls.some(([m]) => m === "approveIdentity"));
+    assert.equal((await body(await routes.read(get(), { id: "3" }, env))).daftraConfigured, false);
+    const local = await routes.preview(post({ identity: IDENTITY }), { id: "3" }, env);
+    assert.equal(local.status, 200);
+    assert.equal((await body(local)).daftra, null);
+  }
+});
+
+test("a failing Daftra fetch is DAFTRA_UNREACHABLE 503 and a 404 is DAFTRA_CLIENT_GONE 409", async () => {
+  const down = setup("accountant", { fetchImpl: async () => { throw new Error("network"); } });
+  const r1 = await down.routes.preview(post({ identity: IDENTITY, daftraClientId: 5 }), { id: "3" }, ON);
+  assert.equal(r1.status, 503);
+  assert.equal((await body(r1)).code, "DAFTRA_UNREACHABLE");
+  const gone = setup("accountant", { fetchImpl: async () => json({}, 404) });
+  const r2 = await gone.routes.preview(post({ identity: IDENTITY, daftraClientId: 5 }), { id: "3" }, ON);
+  assert.equal(r2.status, 409);
+  assert.equal((await body(r2)).code, "DAFTRA_CLIENT_GONE");
+});
