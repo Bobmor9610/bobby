@@ -135,7 +135,7 @@ function FinalForm({ lang, ctx, claim, onDone }) {
   return (
     <form className="panel" data-form="copper-final" onSubmit={(e) => e.preventDefault()}>
       <h3>{ar ? 'القرار النهائي' : 'Final decision'}</h3>
-      <fieldset data-testid="copper-final-choices">
+      <fieldset data-testid="copper-final-choices" style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 8 }}>
       <legend>{ar ? 'التعويض ومن يتحمّل الفرق' : 'Reimbursement and who bears the gap'}</legend>
       {choices.map((c) => (
         <label key={c.choice} className="aw2-field" data-choice={c.choice}>
