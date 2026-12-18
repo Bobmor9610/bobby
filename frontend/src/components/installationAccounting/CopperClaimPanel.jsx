@@ -4,10 +4,11 @@ import useFinanceCommand from '../awFinance/useFinanceCommand';
 import { moneyField } from '../awFinance/settlementShared';
 import { awV2Message } from '../../utils/awV2';
 import { fromHalalas, money, toHalalas, useSectionCtx, word } from './shared';
+import { riyadhDateTime } from '../../utils/riyadhDate';
 
 // The accountant's words for a copper claim (copper B, design §6), Arabic first.
 export const COPPER_STATUS_WORDS = {
-  recorded: ['جديدة', 'New'], submitted: ['مرفوعة للزامل', 'At Zamil'], zamil_approved: ['موافقة الزامل – بانتظار القرار النهائي', 'Zamil approved, awaiting final'],
+  recorded: ['جديدة', 'New'], submitted: ['مرفوعة للزامل', 'Submitted to Zamil'], zamil_approved: ['موافقة الزامل – بانتظار القرار النهائي', 'Zamil approved, awaiting final'],
   zamil_partial: ['موافقة جزئية', 'Partly approved'], zamil_rejected: ['رفض الزامل', 'Rejected by Zamil'], final: ['نهائية', 'Final'], cancelled: ['ملغاة', 'Cancelled'],
 };
 const EVENT_WORDS = {
@@ -41,15 +42,20 @@ export function finalChoices(claim) {
 const RESUBMIT = new Set(['zamil_partial', 'zamil_rejected']);
 const DECIDED = new Set(['zamil_approved', 'zamil_partial', 'zamil_rejected']);
 
+// The approved amount is parsed by aw_parse_money(p_approved_amount, 100000) in inst_record_copper_decision.
+export const MAX_APPROVED_AMOUNT = '100000.00';
+// A rejected claim (or a final rejected one) carries 0 as its approved amount; it is shown as «—», not as an approval of 0.
+export const shownApproved = (claim) => (claim.status === 'zamil_rejected' || claim.outcome === 'rejected' || !claim.approvedAmount ? null : claim.approvedAmount);
+
 // inst_record_copper_decision (ruling C3): approved needs an amount >= the receipt, partial 0 < amount < the receipt, rejected no amount.
 export function decisionError(decision, amountText, receiptAmount, ar) {
   if (decision === 'rejected') return '';
-  const amount = moneyField(amountText, { ar });
+  const amount = moneyField(amountText, { ar, max: MAX_APPROVED_AMOUNT, maxLabel: ['الحد الأعلى', 'the maximum'] });
   if (amount.error) return amount.error;
   const value = toHalalas(amount.value);
   const receipt = toHalalas(receiptAmount);
-  if (decision === 'approved' && value < receipt) return ar ? 'الموافقة الكاملة لا تقل عن مبلغ الإيصال.' : 'A full approval is at least the receipt amount.';
-  if (decision === 'partial' && value >= receipt) return ar ? 'الموافقة الجزئية أقل من مبلغ الإيصال.' : 'A partial approval is below the receipt amount.';
+  if (decision === 'approved' && value < receipt) return ar ? 'يجب ألا يقل مبلغ الموافقة الكاملة عن مبلغ الإيصال.' : 'Enter a full approval of at least the receipt amount.';
+  if (decision === 'partial' && value >= receipt) return ar ? 'يجب أن يكون مبلغ الموافقة الجزئية أقل من مبلغ الإيصال.' : 'Enter a partial approval below the receipt amount.';
   return '';
 }
 
@@ -85,7 +91,7 @@ function SubmitForm({ lang, ctx, claim, onDone }) {
       <h3>{again ? (ar ? 'إعادة الرفع للزامل' : 'Resubmit to Zamil') : (ar ? 'الرفع للزامل' : 'Submit to Zamil')}</h3>
       <label className="aw2-field"><span>{ar ? 'رقم طلب الزامل' : 'Zamil request number'}</span>
         <input name="zamilRequestNumber" maxLength={60} value={number} onChange={(e) => { cmd.touch(); setNumber(e.target.value); }} /></label>
-      <button type="button" data-action="submit" disabled={!number.trim() || cmd.busy}
+      <button type="button" data-action="submit" disabled={!number.trim() || cmd.busy || cmd.blocked}
         onClick={() => cmd.run(() => ({ expectedVersion: claim.version, zamilRequestNumber: number.trim() }), (body, key) => repository.submit(claim.claimId, body, key))}>
         {again ? (ar ? 'إعادة الرفع' : 'Resubmit') : (ar ? 'رفع' : 'Submit')}</button>
     </form>
@@ -111,7 +117,7 @@ function DecisionForm({ lang, ctx, claim, onDone }) {
           <input name="approvedAmount" inputMode="decimal" value={form.amount} onChange={edit('amount')} /></label>) : null}
       <label className="aw2-field"><span>{ar ? 'ملاحظة' : 'Note'}</span><input name="decisionNote" maxLength={500} value={form.note} onChange={edit('note')} /></label>
       {needsAmount && form.amount && error ? <p role="alert" className="aw2-error" data-testid="decision-error">{error}</p> : null}
-      <button type="button" data-action="decision" disabled={Boolean(error) || cmd.busy}
+      <button type="button" data-action="decision" disabled={Boolean(error) || cmd.busy || cmd.blocked}
         onClick={() => cmd.run(build, (body, key) => repository.decision(claim.claimId, body, key))}>{ar ? 'تسجيل القرار' : 'Record decision'}</button>
     </form>
   );
@@ -138,7 +144,7 @@ function FinalForm({ lang, ctx, claim, onDone }) {
       {needsReason ? (
         <label className="aw2-field"><span>{ar ? 'السبب (3 أحرف على الأقل)' : 'Reason (at least 3 characters)'}</span>
           <textarea name="finalReason" maxLength={500} value={reason} onChange={(e) => { cmd.touch(); setReason(e.target.value); }} /></label>) : null}
-      <button type="button" data-action="finalize" disabled={!valid || cmd.busy}
+      <button type="button" data-action="finalize" disabled={!valid || cmd.busy || cmd.blocked}
         onClick={() => cmd.run(build, (body, key) => repository.finalize(claim.claimId, body, key))}>{ar ? 'اعتماد القرار النهائي' : 'Finalize'}</button>
     </form>
   );
@@ -153,7 +159,7 @@ function CancelForm({ lang, ctx, claim, onDone }) {
       <h3>{ar ? 'إلغاء المطالبة' : 'Cancel the claim'}</h3>
       <label className="aw2-field"><span>{ar ? 'السبب (3 أحرف على الأقل)' : 'Reason (at least 3 characters)'}</span>
         <input name="cancelReason" maxLength={500} value={reason} onChange={(e) => { cmd.touch(); setReason(e.target.value); }} /></label>
-      <button type="button" data-action="cancel" disabled={reason.trim().length < 3 || cmd.busy}
+      <button type="button" data-action="cancel" disabled={reason.trim().length < 3 || cmd.busy || cmd.blocked}
         onClick={() => cmd.run(() => ({ expectedVersion: claim.version, reason: reason.trim() }), (body, key) => repository.cancel(claim.claimId, body, key))}>
         {ar ? 'إلغاء المطالبة' : 'Cancel claim'}</button>
     </form>
@@ -182,7 +188,7 @@ export default function CopperClaimPanel({ lang = 'ar', readOnly = false, contra
         <h2>{claim.orderReference || `#${claim.serviceOrderId}`} · {name} · {word(COPPER_STATUS_WORDS, s, lang)}</h2>
         <p>{ar ? 'الأمتار' : 'Metres'}: {money(claim.meters, lang)} · {ar ? 'الإيصال' : 'Receipt'}: {money(claim.receiptAmount, lang)}
           {claim.zamilRequestNumber ? ` · ${ar ? 'رقم الزامل' : 'Zamil no.'}: ${claim.zamilRequestNumber}` : ''}
-          {claim.approvedAmount ? ` · ${ar ? 'المعتمد' : 'Approved'}: ${money(claim.approvedAmount, lang)}` : ''}</p>
+          {` · ${ar ? 'المعتمد' : 'Approved'}: ${shownApproved(claim) ? money(claim.approvedAmount, lang) : '—'}`}</p>
         {s === 'final' ? (
           <p data-testid="copper-final">{`${ar ? 'النتيجة' : 'Outcome'}: ${word(OUTCOME_WORDS, claim.outcome, lang)} · ${ar ? 'التعويض' : 'Reimbursement'}: ${money(claim.reimbursementAmount, lang)} · ${ar ? 'المتحمّل' : 'Bearer'}: ${word(BEARER_WORDS, claim.bearer, lang)}`}
             {claim.finalReason ? ` · ${claim.finalReason}` : ''}</p>) : null}
@@ -200,7 +206,7 @@ export default function CopperClaimPanel({ lang = 'ar', readOnly = false, contra
         </div>) : null}
       <h3>{ar ? 'السجل' : 'History'}</h3>
       <ul data-testid="copper-events">{(claim.events || []).map((e) => (
-        <li key={e.eventId}>{[word(EVENT_WORDS, e.kind, lang), String(e.createdAt || '').slice(0, 16).replace('T', ' '),
+        <li key={e.eventId}>{[word(EVENT_WORDS, e.kind, lang), riyadhDateTime(e.createdAt),
           e.zamilRequestNumber, e.amount ? money(e.amount, lang) : '', e.note].filter(Boolean).join(' · ')}</li>))}</ul>
     </article>
   );

@@ -193,6 +193,20 @@ test('the admin sees the copper claims with no action', async () => {
   expect(container.querySelector('[data-testid="copper-actions"]')).toBeNull();
 });
 
+test('an accountant with finance writes off sees the copper claims with no action', async () => {
+  useAwStatus.mockReturnValue({ ...ON, installationCopper: true, financeWrites: false });
+  const claim = { claimId: 3, version: 1, serviceOrderId: 9, orderReference: 'Z-9', contractorTechnicianId: 7, contractorName: 'C7',
+    meters: '1.00', receiptAmount: '10.00', status: 'recorded' };
+  copperRepository.claims.mockResolvedValue({ items: [claim], nextCursor: null });
+  copperRepository.claim.mockResolvedValue({ ...claim, events: [] });
+  await render('/accountant/installations/copper');
+  expect(container.textContent).toContain('الحفظ غير مفعّل حاليًا.');
+  await click(container.querySelector('[data-testid="copper-row-3"] button[data-action="open"]'));
+  await tick();
+  expect(container.querySelector('[data-testid="copper-claim"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="copper-actions"]')).toBeNull();
+});
+
 describe('settlement confirm for the admin', () => {
   const OVERVIEW = { settlements: [{ settlementId: 21, contractorTechnicianId: 7, status: 'reserved', number: 'ST-21', periodStart: '2026-12-01', periodEnd: '2026-12-07', netTotal: '9.00', version: 5 }],
     suggestedDeductions: 0, contractors: [{ contractorTechnicianId: 7, cycle: 'weekly', awaitingCount: 0, readyCount: 0 }] };

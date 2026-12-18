@@ -13,7 +13,7 @@ const CLAIM = { claimId: 11, version: 3, serviceOrderId: 500, orderReference: 'Z
   customerAccountId: 2, meters: '12.50', receiptAmount: '100.00', status: 'recorded', zamilRequestNumber: null, approvedAmount: null,
   outcome: null, reimbursementAmount: null, bearer: null, invoiceId: null, receiptFileId: 44, note: 'extra run', finalReason: '', cancelReason: '',
   events: [{ eventId: 1, kind: 'recorded', zamilRequestNumber: null, amount: null, note: '', actorUserId: 5, createdAt: '2026-12-17T10:20:00Z' },
-    { eventId: 2, kind: 'submitted', zamilRequestNumber: 'ZR-1', amount: null, note: '', actorUserId: 6, createdAt: '2026-12-17T11:00:00Z' }] };
+    { eventId: 2, kind: 'submitted', zamilRequestNumber: 'ZR-1', amount: null, note: '', actorUserId: 6, createdAt: '2026-12-17T22:30:00Z' }] };
 const fail = (code, status = 409) => Object.assign(new Error(code), { response: { status, data: { code } } });
 let container; let root;
 beforeEach(() => {
@@ -44,6 +44,10 @@ test('the receipt opens through receiptUrl as a blob URL (revoked on unmount) an
   expect(events[0]).toContain('تسجيل');
   expect(events[1]).toContain('رفع للزامل');
   expect(events[1]).toContain('ZR-1');
+  // Riyadh time (UTC+3): 10:20Z is 13:20, and 22:30Z is already the next day.
+  expect(events[0]).toContain('2026-12-17 13:20');
+  expect(events[1]).toContain('2026-12-18 01:30');
+  expect(events[1]).not.toContain('22:30');
   await act(async () => root.unmount());
   expect(revoke).toHaveBeenCalledWith('blob:receipt');
   root = createRoot(container);
@@ -76,15 +80,15 @@ test('partial and rejected resubmit; a claim on an active invoice line does not'
 });
 
 test('decision: approved needs an amount at least the receipt, partial below it, rejected sends no amount', async () => {
-  expect(decisionError('approved', '99.99', '100.00', true)).toBe('الموافقة الكاملة لا تقل عن مبلغ الإيصال.');
+  expect(decisionError('approved', '99.99', '100.00', true)).toBe('يجب ألا يقل مبلغ الموافقة الكاملة عن مبلغ الإيصال.');
   expect(decisionError('approved', '100.00', '100.00', true)).toBe('');
-  expect(decisionError('partial', '100.00', '100.00', true)).toBe('الموافقة الجزئية أقل من مبلغ الإيصال.');
+  expect(decisionError('partial', '100.00', '100.00', true)).toBe('يجب أن يكون مبلغ الموافقة الجزئية أقل من مبلغ الإيصال.');
   expect(decisionError('partial', '0', '100.00', true)).not.toBe('');
   expect(decisionError('rejected', '', '100.00', true)).toBe('');
   repository.decision.mockResolvedValue({});
   await show({ status: 'submitted', zamilRequestNumber: 'ZR-1' });
   await change($('input[name="approvedAmount"]'), '90.00');
-  expect($('[data-testid="decision-error"]').textContent).toBe('الموافقة الكاملة لا تقل عن مبلغ الإيصال.');
+  expect($('[data-testid="decision-error"]').textContent).toBe('يجب ألا يقل مبلغ الموافقة الكاملة عن مبلغ الإيصال.');
   expect($('button[data-action="decision"]').disabled).toBe(true);
   await change($('select[name="decision"]'), 'partial');
   expect($('[data-testid="decision-error"]')).toBeNull();
@@ -179,4 +183,33 @@ test('a final claim shows its outcome, reimbursement and bearer, and no action',
   await show({ status: 'final', zamilRequestNumber: 'ZR-1', approvedAmount: '80.00', outcome: 'partial', reimbursementAmount: '80.00', bearer: 'technician', finalReason: 'overuse' });
   expect($('[data-testid="copper-final"]').textContent).toBe('النتيجة: جزئية · التعويض: ٨٠٫٠٠ · المتحمّل: الفني · overuse');
   expect(actionButtons()).toEqual([]);
+});
+
+test('the approved amount cannot exceed 100000.00, the aw_parse_money limit of inst_record_copper_decision', async () => {
+  expect(decisionError('approved', '100000.00', '100.00', true)).toBe('');
+  expect(decisionError('approved', '100000.01', '100.00', true)).toContain('الحد الأعلى');
+  expect(decisionError('partial', '100000.01', '200000.00', true)).toContain('الحد الأعلى');
+  await show({ status: 'submitted', zamilRequestNumber: 'ZR-1' });
+  await change($('input[name="approvedAmount"]'), '100000.01');
+  expect($('[data-testid="decision-error"]').textContent).toContain('100000.00');
+  expect($('button[data-action="decision"]').disabled).toBe(true);
+});
+
+test('while a submit with an uncertain outcome holds its lock, the cancel on the same claim is blocked', async () => {
+  repository.submit.mockRejectedValue(fail('AW_V2_UNAVAILABLE', 503));
+  await show({});
+  await change($('input[name="cancelReason"]'), 'recorded twice');
+  expect($('button[data-action="cancel"]').disabled).toBe(false);
+  await change($('input[name="zamilRequestNumber"]'), 'ZR-3');
+  await click($('button[data-action="submit"]')); await tick();
+  expect($('button[data-action="submit"]').disabled).toBe(false); // the held command may retry with the same key
+  expect($('button[data-action="cancel"]').disabled).toBe(true);
+  await click($('button[data-action="cancel"]'));
+  expect(repository.cancel).not.toHaveBeenCalled();
+});
+
+test('a rejected claim shows «—» for the approved amount, not 0.00', async () => {
+  await show({ status: 'zamil_rejected', zamilRequestNumber: 'ZR-1', approvedAmount: '0.00' });
+  expect($('[data-testid="copper-claim-header"]').textContent).toContain('المعتمد: —');
+  expect($('[data-testid="copper-claim-header"]').textContent).not.toContain('المعتمد: ٠٫٠٠');
 });

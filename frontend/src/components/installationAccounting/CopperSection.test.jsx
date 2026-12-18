@@ -81,3 +81,28 @@ test('a failed read shows an Arabic error', async () => {
   await show();
   expect(container.querySelector('[role="alert"]').textContent).toBe('تعذّر تحميل مطالبات النحاس.');
 });
+
+test('a double click on «تحميل المزيد» sends one page request and appends no duplicates', async () => {
+  let resolveMore;
+  repository.claims.mockResolvedValueOnce({ items: [row(9), row(8)], nextCursor: 8 })
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveMore = resolve; }));
+  await show();
+  const button = container.querySelector('button[data-action="more"]');
+  await click(button);
+  expect(button.disabled).toBe(true);
+  await click(button);
+  expect(repository.claims).toHaveBeenCalledTimes(2);
+  await act(async () => { resolveMore({ items: [row(7)], nextCursor: null }); });
+  await tick();
+  expect([...container.querySelectorAll('[data-testid^="copper-row-"]')].map((r) => r.dataset.testid)).toEqual(['copper-row-9', 'copper-row-8', 'copper-row-7']);
+});
+
+test('a rejected claim shows «—» for the approved amount; the at-Zamil tab and status share one wording', async () => {
+  repository.claims.mockResolvedValue({ items: [row(5, { status: 'zamil_rejected', zamilRequestNumber: 'ZR-5', approvedAmount: '0.00' }),
+    row(6, { status: 'submitted', zamilRequestNumber: 'ZR-6' })], nextCursor: null });
+  await show();
+  const cells = (id) => [...container.querySelectorAll(`[data-testid="copper-row-${id}"] td`)].map((td) => td.textContent);
+  expect(cells(5)[5]).toBe('—');
+  expect(tab('submitted').textContent).toBe(cells(6)[6]);
+  expect(cells(6)[6]).toBe('مرفوعة للزامل');
+});
