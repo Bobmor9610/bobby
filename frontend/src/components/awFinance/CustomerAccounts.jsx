@@ -292,7 +292,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
     </form> : null}
     {selected ? <article className="panel"><h3>{selected.legalName}</h3>
       <p className="aw2-hint">{pickText(KINDS, selected.kind, ar)} · {t('التسجيل الضريبي', 'VAT')}: {pickText(VAT_STATUSES, selected.vatStatus, ar)} · {t('القناة', 'Channel')}: {pickText(CHANNELS, selected.invoiceChannel, ar)} · {pickText(STATUSES, selected.status, ar)}</p>
-      {selected.kind === 'company' ? <IdentityCard key={selected.id} lang={lang} accountId={selected.id} readOnly={readOnly} canWrite={canWrite} /> : null}
+      {selected.kind === 'company' ? <IdentityCard key={selected.id} lang={lang} accountId={selected.id} readOnly={readOnly} canWrite={canWrite} onApproved={reloadAccounts} /> : null}
       {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || locked} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
       <div className="finance-tabs" role="tablist" aria-label={t('الفروع', 'Branches')}>
         <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} disabled={locked} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>

@@ -40,10 +40,5 @@
 .aw2-field select:focus-visible,
 .aw2-field textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
-.identity-choose td, .identity-choose th, .identity-chosen th { background: var(--warn-bg); }
-.identity-missing td, .identity-missing th, .identity-invalid td { background: var(--bad-bg); }
-.identity-approved { color: var(--ok-fg); background: var(--ok-bg); }
-.identity-needs_decision { color: var(--warn-fg); background: var(--warn-bg); }
-.identity-incomplete { color: var(--bad-fg); background: var(--bad-bg); }
 .aw2-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); }
 .aw2-error { margin: 0; color: var(--bad-fg); }

@@ -8,7 +8,7 @@ let mockKey = 0;
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => { mockKey += 1; return `k-${mockKey}`; }, default: {} }));
 jest.mock('../../repositories/financeRepository', () => ({ __esModule: true, default: { customers: jest.fn(), createCustomer: jest.fn(), updateCustomer: jest.fn(),
   statement: jest.fn(), saveBranch: jest.fn(), creditRefund: jest.fn(), downloadReport: jest.fn() } }));
-jest.mock('./IdentityCard', () => ({ __esModule: true, default: (p) => <div data-identity-card-mock={p.accountId} /> }));
+jest.mock('./IdentityCard', () => ({ __esModule: true, default: (p) => <button type="button" data-identity-card-mock={p.accountId} onClick={p.onApproved} /> }));
 jest.mock('../../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -465,4 +465,12 @@ test('an individual account shows no identity badge and no identity card', async
   expect(container.querySelector('[data-identity-badge]')).toBeNull();
   await click('[data-account="3"]');
   expect(container.querySelector('[data-identity-card-mock]')).toBeNull();
+});
+
+test('after the identity card reports an approval the account list is fetched again', async () => {
+  await render();
+  await click('[data-account="3"]');
+  const before = finance.customers.mock.calls.length;
+  await click('[data-identity-card-mock="3"]');
+  expect(finance.customers.mock.calls.length).toBeGreaterThan(before);
 });
