@@ -5,6 +5,7 @@ import { formatSar, normalizeDecimalInput, positiveMoney } from '../../utils/awM
 import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import CreditRefundForm from './CreditRefundForm';
+import IdentityCard from './IdentityCard';
 import { creditTypeWords, isUsableCreditSource } from './bankLineRules';
 
 const EMPTY = { kind: 'company', legalName: '', legalNameEn: '', vatStatus: 'unknown', vatNumber: '', crNumber: '', taxGroupVatNumber: '', city: '', line: '',
@@ -13,6 +14,7 @@ const KINDS = { company: ['شركة أو مؤسسة', 'Company'], individual: ['
 const VAT_STATUSES = { registered: ['مسجّل', 'Registered'], not_registered: ['غير مسجّل', 'Not registered'], unknown: ['غير معروف', 'Unknown'] };
 const CHANNELS = { email: ['بريد إلكتروني', 'Email'], whatsapp: ['واتساب', 'WhatsApp'], other: ['أخرى', 'Other'] };
 const STATUSES = { active: ['نشط', 'Active'], needs_review: ['يحتاج تحقق', 'Needs review'], inactive: ['موقوف', 'Inactive'] };
+const IDENTITY_BADGES = { approved: ['معتمدة', 'Approved'], needs_decision: ['يحتاج قرارًا', 'Needs a decision'], incomplete: ['ناقصة', 'Incomplete'] };
 const DOC_KINDS = { invoice: ['فاتورة خارجية', 'External invoice'], credit_note: ['إشعار دائن', 'Credit note'] };
 
 const pickText = (map, key, ar) => (map[key] ? map[key][ar ? 0 : 1] : key || '—');
@@ -263,7 +265,8 @@ export default function CustomerAccounts({ lang, readOnly }) {
       {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
       {accounts.length === 0 ? <p className="aw2-hint">{t('لا توجد حسابات.', 'No accounts.')}</p> : null}
       <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" disabled={locked} data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
-        {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}</button></li>)}</ul>
+        {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}
+        {a.kind === 'company' && a.identityState ? <span className={`aw2-badge identity-${a.identityState}`} data-identity-badge={a.identityState}>{pickText(IDENTITY_BADGES, a.identityState, ar)}</span> : null}</button></li>)}</ul>
       {cursor ? <button type="button" className="btn-light" data-action="more-accounts" onClick={() => fetchAccounts(qRef.current, cursor)}>{t('تحميل المزيد', 'Load more')}</button> : null}
     </article>
     {form && !readOnly ? <form className="panel" data-form="account" onSubmit={save}>
@@ -289,6 +292,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
     </form> : null}
     {selected ? <article className="panel"><h3>{selected.legalName}</h3>
       <p className="aw2-hint">{pickText(KINDS, selected.kind, ar)} · {t('التسجيل الضريبي', 'VAT')}: {pickText(VAT_STATUSES, selected.vatStatus, ar)} · {t('القناة', 'Channel')}: {pickText(CHANNELS, selected.invoiceChannel, ar)} · {pickText(STATUSES, selected.status, ar)}</p>
+      {selected.kind === 'company' ? <IdentityCard key={selected.id} lang={lang} accountId={selected.id} readOnly={readOnly} canWrite={canWrite} /> : null}
       {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || locked} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
       <div className="finance-tabs" role="tablist" aria-label={t('الفروع', 'Branches')}>
         <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} disabled={locked} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>

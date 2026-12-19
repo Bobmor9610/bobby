@@ -145,3 +145,18 @@ test('the delivery and invoice inputs carry the Worker length limits', async () 
   expect(field('recipient').maxLength).toBe(300);
   expect(field('note').maxLength).toBe(500);
 });
+
+test('an issued statement shows the approved buyer, not the live account name', async () => {
+  repository.claim.mockResolvedValue({ ...ISSUED, buyer: { legalName: 'اسم معتمد', vatNumber: '399990000000113', crNumber: '7010000011', snapshot: true } });
+  await show({ lookups: { accountName: () => 'اسم حي' } });
+  const header = container.querySelector('[data-testid="stmt-header"]').textContent;
+  expect(header).toContain('اسم معتمد');
+  expect(header).not.toContain('اسم حي');
+  expect(header).toContain('399990000000113');
+  expect(header).toContain('7010000011');
+});
+
+test('a statement with no buyer falls back to the live account name', async () => {
+  await show();
+  expect(container.querySelector('[data-testid="stmt-header"]').textContent).toContain('A4');
+});

@@ -42,7 +42,8 @@ export default function ClaimStatement({ lang = 'ar', readOnly = false, lookups,
     <article className="panel" data-testid="claim-statement">
       <button type="button" onClick={onBack}>{ar ? 'رجوع' : 'Back'}</button>
       <header data-testid="stmt-header">
-        <h2>{lookups.accountName(stmt.customerAccountId)} {stmt.number ? `· ${stmt.number}` : ''} · {word(STATUS_WORDS, stmt.status, lang)}</h2>
+        <h2>{stmt.buyer?.legalName || lookups.accountName(stmt.customerAccountId)} {stmt.number ? `· ${stmt.number}` : ''} · {word(STATUS_WORDS, stmt.status, lang)}</h2>
+        {stmt.buyer?.vatNumber ? <p className="aw2-hint">{ar ? 'الرقم الضريبي' : 'VAT'}: {stmt.buyer.vatNumber}{stmt.buyer.crNumber ? ` · ${ar ? 'السجل التجاري' : 'CR'}: ${stmt.buyer.crNumber}` : ''}</p> : null}
         <p>{`${stmt.periodStart} → ${stmt.periodEnd}`}</p>
         <p>{ar ? 'عدد البنود' : 'Lines'}: {num(t.lineCount, lang)} · {ar ? 'الصافي' : 'Net'}: {money(t.netTotal, lang)} · {ar ? 'الضريبة' : 'VAT'}: {money(t.vatTotal, lang)} · {ar ? 'الإجمالي' : 'Gross'}: {money(t.grossTotal, lang)}</p>
         {stmt.invoiceNumber ? <p>{ar ? 'رقم الفاتورة' : 'Invoice'}: {stmt.invoiceNumber}</p> : null}

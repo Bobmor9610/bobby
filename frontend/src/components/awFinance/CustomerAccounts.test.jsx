@@ -8,6 +8,7 @@ let mockKey = 0;
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => { mockKey += 1; return `k-${mockKey}`; }, default: {} }));
 jest.mock('../../repositories/financeRepository', () => ({ __esModule: true, default: { customers: jest.fn(), createCustomer: jest.fn(), updateCustomer: jest.fn(),
   statement: jest.fn(), saveBranch: jest.fn(), creditRefund: jest.fn(), downloadReport: jest.fn() } }));
+jest.mock('./IdentityCard', () => ({ __esModule: true, default: (p) => <div data-identity-card-mock={p.accountId} /> }));
 jest.mock('../../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -16,7 +17,7 @@ const setValue = (el, value) => act(() => { const proto = el.tagName === 'SELECT
 let container; let root;
 const click = (selector) => act(async () => { container.querySelector(selector).click(); await flush(); });
 const render = async (props) => act(async () => { root.render(<CustomerAccounts lang="ar" readOnly={false} {...props} />); await flush(); });
-const account = { id: 3, kind: 'company', legalName: 'شركة أ', vatNumber: '300000000000003', status: 'active', version: 1, vatStatus: 'registered',
+const account = { id: 3, kind: 'company', legalName: 'شركة أ', vatNumber: '300000000000003', status: 'active', identityState: 'needs_decision', version: 1, vatStatus: 'registered',
   invoiceChannel: 'email', address: { city: 'جدة', line: 'شارع' }, paymentTermsDays: 30, branches: [{ id: 8, name: 'فرع الرياض' }] };
 const statement = { invoices: [{ id: 1, kind: 'invoice', number: 'EXT-1', issueDate: '2026-12-09', grossAmount: '500.00', due: '0.00', requestNumber: 'AWR-2026-000001' }],
   credits: [{ kind: 'bank_transaction', id: 2, reference: 'CO-T1', date: '2026-12-08', amount: '315.00', available: '200.00', purpose: 'customer_receipt' },
@@ -447,4 +448,21 @@ test('refund is offered only for credit notes and customer receipts; other lines
   expect(totals).toContain('260.00 ر.س');
   expect(totals).toContain('مبالغ بنكية غير قابلة للرد أو التخصيص');
   expect(totals).toContain('240.00 ر.س');
+});
+
+test('the account list shows the identity badge and a company account mounts the identity card', async () => {
+  await render();
+  expect(container.querySelector('[data-account="3"] [data-identity-badge="needs_decision"]').textContent).toBe('يحتاج قرارًا');
+  await click('[data-account="3"]');
+  expect(container.querySelector('[data-identity-card-mock="3"]')).not.toBeNull();
+});
+
+test('an individual account shows no identity badge and no identity card', async () => {
+  const person = { ...account, kind: 'individual', identityState: 'incomplete' };
+  finance.customers.mockResolvedValue({ items: [person], nextCursor: null });
+  finance.statement.mockResolvedValue({ ...statement, account: person });
+  await render();
+  expect(container.querySelector('[data-identity-badge]')).toBeNull();
+  await click('[data-account="3"]');
+  expect(container.querySelector('[data-identity-card-mock]')).toBeNull();
 });
