@@ -127,3 +127,40 @@ test('field rules match the server: Arabic digits, zero-width characters, upper-
   expect(fieldError('legalName', '  ')).toBe('required');
   expect(fieldError('legalName', 'ا')).toBe('invalid');
 });
+
+async function reachApprovable() {
+  await click('[data-identity-row="legalName"] [data-option="rentit"]');
+  const fill = { crNumber: '7010000011', 'nationalAddress.buildingNumber': '4416', 'nationalAddress.street': 's',
+    'nationalAddress.district': 'd', 'nationalAddress.city': 'c', 'nationalAddress.postalCode': '32234', 'nationalAddress.additionalNumber': '7590' };
+  for (const [k, v] of Object.entries(fill)) setValue(q(`[data-identity-row="${k}"] input[data-manual]`), v);
+  setValue(q('input[data-source-keys]'), 'keya');
+  finance.previewIdentity.mockResolvedValue({ fieldErrors: {}, rentit: { changes: [] }, daftra: { clientId: 5, before: {}, after: {}, changes: [],
+    previewToken: 'b'.repeat(64) }, duplicates: [] });
+  await click('[data-action="identity-preview"]');
+  const file = new File(['x'], 'po.pdf', { type: 'application/pdf' });
+  await act(async () => { Object.defineProperty(q('input[data-evidence]'), 'files', { value: [file] });
+    q('input[data-evidence]').dispatchEvent(new Event('change', { bubbles: true })); await flush(); });
+  setValue(q('input[data-reason]'), 'أمر شراء 456');
+  finance.uploadEvidence.mockResolvedValue({ fileId: 7 });
+}
+
+test.each([
+  ['DAFTRA_CHANGED_SINCE_PREVIEW', 'تغيّر سجل دفترة منذ المعاينة. اضغط «معاينة» من جديد.'],
+  ['FIN_SOURCE_KEY_TAKEN', 'أحد مفاتيح مصدر الطلبات مستخدم في حساب آخر.'],
+])('a 409 %s on approve keeps the typed form and requires a new preview', async (code, text) => {
+  await reachApprovable();
+  setValue(q('[data-identity-row="legalName"] input[data-manual]'), 'اسم مكتوب يدويا');
+  finance.previewIdentity.mockClear();
+  finance.approveIdentity.mockRejectedValue({ response: { status: 409, data: { code } } });
+  // the typed name changed after the preview, so preview again before approving
+  await click('[data-action="identity-preview"]');
+  await click('[data-action="identity-approve"]');
+  expect(q('[role="alert"]').textContent).toBe(text);
+  expect(q('[data-identity-row="legalName"] input[data-manual]').value).toBe('اسم مكتوب يدويا');
+  expect(q('input[data-reason]').value).toBe('أمر شراء 456');
+  expect(q('input[data-source-keys]').value).toBe('keya');
+  expect(q('[data-identity-row="crNumber"] input[data-manual]').value).toBe('7010000011');
+  expect(finance.identity.mock.calls.length).toBeGreaterThan(1);
+  expect(q('[data-identity-preview]')).toBeNull();
+  expect(q('[data-action="identity-approve"]').disabled).toBe(true);
+});

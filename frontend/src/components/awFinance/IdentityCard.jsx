@@ -55,8 +55,11 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
     setPreview(null);
   }).catch((e) => setMessage(awV2Message(e, lang))), [accountId, lang]);
   useEffect(() => { load(); }, [load]);
+  // After a server conflict: refresh only what the server owns (read: version, outbox, history) and keep the accountant's
+  // in-progress form. The preview is dropped so Approve needs a fresh one.
+  const refresh = useCallback(() => finance.identity(accountId).then((d) => { setRead(d); setPreview(null); }).catch(() => {}), [accountId]);
 
-  const cmd = useAwCommand({ lang, onApplied: (result) => { setFile(null); setReason(''); load(); onApproved?.(result); }, onMessage: setMessage, onReload: load });
+  const cmd = useAwCommand({ lang, onApplied: (result) => { setFile(null); setReason(''); load(); onApproved?.(result); }, onMessage: setMessage, onReload: refresh });
   const touchAll = () => { setPreview(null); cmd.touch(); };
   const change = (key, value) => { setIdentity((x) => setPath(x, key, value)); touchAll(); };
   const errors = useMemo(() => IDENTITY_FIELDS.map((f) => fieldError(f.key, getPath(identity, f.key))).filter(Boolean), [identity]);
