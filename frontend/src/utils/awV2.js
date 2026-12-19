@@ -186,6 +186,14 @@ const MESSAGES = Object.freeze({
   DAFTRA_CLIENT_NOT_BUSINESS: ['هذا العميل مسجّل في دفترة كفرد، لا كشركة.', 'This client is an individual in Daftra, not a business.'],
   DAFTRA_CLIENT_ALREADY_LINKED: ['عميل دفترة هذا مرتبط بحساب بالفعل. أُعيد التحميل.', 'This Daftra client is already linked. Reloaded.'],
   DAFTRA_PAYLOAD_INVALID: ['البيانات المرسلة غير صالحة.', 'The data sent is not valid.'],
+  DAFTRA_CHANGED_SINCE_PREVIEW: ['تغيّر سجل دفترة منذ المعاينة. اضغط «معاينة» من جديد.', 'The Daftra record changed since the preview. Preview again.'],
+  DAFTRA_UNREACHABLE: ['تعذّر الوصول إلى دفترة الآن. أعد المحاولة بعد قليل.', 'Daftra cannot be reached right now. Try again shortly.'],
+  DAFTRA_CLIENT_GONE: ['سجل دفترة لم يعد موجودًا. أُعيد التحميل.', 'The Daftra record no longer exists. Reloaded.'],
+  DAFTRA_WRITE_IN_PROGRESS: ['تحديث دفترة قيد التنفيذ. انتظر حتى ينتهي.', 'A Daftra update is in progress. Wait for it to finish.'],
+  DAFTRA_NOT_LINKED: ['سجل دفترة المختار ليس السجل الأساسي المرتبط بهذا الحساب.', 'The chosen Daftra record is not this account\'s linked primary.'],
+  FIN_SOURCE_KEY_TAKEN: ['أحد مفاتيح مصدر الطلبات مستخدم في حساب آخر.', 'One of the order source keys belongs to another account.'],
+  FIN_EVIDENCE_INVALID: ['ملف الإثبات مطلوب وغير صالح. ارفع ملفًا جديدًا.', 'The evidence file is required or not valid. Upload a new one.'],
+  FIN_IDENTITY_INVALID: ['بيانات الهوية غير صالحة. راجع الحقول.', 'The identity data is not valid. Check the fields.'],
 });
 // One wording for the finance values the request file and the settlement screens both show (SQL enums), Arabic first.
 export const AW_PAYABLE_STATUS = Object.freeze({ awaiting_funds: ['بانتظار التوريد', 'Awaiting funds'], ready: ['جاهز للصرف', 'Ready'],
