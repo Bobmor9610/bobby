@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { identityFingerprint, pickDaftraIdentity } from "../src/services/customerIdentity.js";
-import { isDaftraWritesEnabled, runDaftraOutbox, scheduleDaftraOutbox } from "../src/services/daftraOutboxRunner.js";
+import { isDaftraWritesEnabled, parseWriteAllowlist, runDaftraOutbox, scheduleDaftraOutbox } from "../src/services/daftraOutboxRunner.js";
 import { MONITORING_ALERT_CRON } from "../src/services/monitoringAlertService.js";
 
-const ENV = { DAFTRA_SYNC_ENABLED: "true", DAFTRA_WRITES_ENABLED: "true", DAFTRA_SUBDOMAIN: "trkeebpro", DAFTRA_API_KEY: "test-key-not-real" };
+const ENV = { DAFTRA_SYNC_ENABLED: "true", DAFTRA_WRITES_ENABLED: "true", DAFTRA_WRITE_ACCOUNT_IDS: "*", DAFTRA_SUBDOMAIN: "trkeebpro",
+  DAFTRA_API_KEY: "test-key-not-real" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const RAW = { id: 5, business_name: "Old", bn1: "399990000000113", bn2: "", address1: "", address2: "", city: "", postal_code: "",
   country_code: "SA", email: "keep@x.test" };
@@ -13,16 +14,17 @@ const ADDR = { building_no: "", short_address: "", state: "" };
 const PAYLOAD = { business_name: "New", bn2: "7010000011", ...ADDR };
 const job = (over = {}) => ({ id: 7, daftraClientId: 5, version: 12, before: pickDaftraIdentity(RAW), payload: PAYLOAD, attempts: 1, ...over });
 
-function harness({ jobs = [job()], responses }) {
+function harness({ jobs = [job()], responses, env = ENV }) {
   const recorded = [];
+  const claims = [];
   const queue = [...jobs];
-  const db = { daftra: { claimOutbox: async () => queue.shift() ?? null,
+  const db = { daftra: { claimOutbox: async (args) => { claims.push(args); return queue.shift() ?? null; },
     recordOutbox: async (args) => { recorded.push(args); return {}; } } };
   const calls = [];
   const fetchImpl = async (url, init) => { calls.push(init.method); const next = responses.shift(); return typeof next === "function" ? next(url, init) : next; };
   const logs = [];
   const logger = { info: (...a) => logs.push(a), warn: (...a) => logs.push(a), error: (...a) => logs.push(a) };
-  return { recorded, calls, logs, run: () => runDaftraOutbox(ENV, { getDatabase: () => db, fetchImpl, logger }) };
+  return { recorded, claims, calls, logs, run: () => runDaftraOutbox(env, { getDatabase: () => db, fetchImpl, logger }) };
 }
 
 test("writes needs DAFTRA_WRITES_ENABLED exactly true plus the sync switch and key", () => {
@@ -30,6 +32,31 @@ test("writes needs DAFTRA_WRITES_ENABLED exactly true plus the sync switch and k
   assert.equal(isDaftraWritesEnabled({ ...ENV, DAFTRA_WRITES_ENABLED: "1" }), false);
   assert.equal(isDaftraWritesEnabled({ ...ENV, DAFTRA_SYNC_ENABLED: "false" }), false);
   assert.equal(isDaftraWritesEnabled({ ...ENV, DAFTRA_API_KEY: "" }), false);
+});
+
+test("the write allowlist fails closed: absent, empty or malformed means no account", () => {
+  assert.equal(parseWriteAllowlist("*"), null);
+  assert.deepEqual(parseWriteAllowlist(" 12, 40 ,12"), [12, 40]);
+  for (const value of [undefined, "", " ", "0", "-3", "1.5", "12,", "abc", "12;40", "**", Array.from({ length: 201 }, (_, i) => i + 1).join(",")]) {
+    assert.equal(parseWriteAllowlist(value), undefined, String(value));
+  }
+  const { DAFTRA_WRITE_ACCOUNT_IDS: _omit, ...withoutList } = ENV;
+  assert.equal(isDaftraWritesEnabled(withoutList), false);
+  assert.equal(isDaftraWritesEnabled({ ...ENV, DAFTRA_WRITE_ACCOUNT_IDS: "x" }), false);
+  assert.equal(isDaftraWritesEnabled({ ...ENV, DAFTRA_WRITE_ACCOUNT_IDS: "6" }), true);
+});
+
+test("the claim carries the allowlist; '*' passes null; no list claims nothing and calls Daftra never", async () => {
+  const listed = harness({ env: { ...ENV, DAFTRA_WRITE_ACCOUNT_IDS: "6,9" }, jobs: [], responses: [] });
+  await listed.run();
+  assert.deepEqual(listed.claims, [{ accountIds: [6, 9] }]);
+  const all = harness({ jobs: [], responses: [] });
+  await all.run();
+  assert.deepEqual(all.claims, [{ accountIds: null }]);
+  const none = harness({ env: { ...ENV, DAFTRA_WRITE_ACCOUNT_IDS: "" }, responses: [] });
+  assert.deepEqual(await none.run(), { processed: 0, outcomes: [] });
+  assert.deepEqual(none.claims, []);
+  assert.deepEqual(none.calls, []);
 });
 
 test("happy path: GET, full PUT keeping other fields, GET verify, done with the claim version", async () => {

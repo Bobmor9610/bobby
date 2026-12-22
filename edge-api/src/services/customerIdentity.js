@@ -87,6 +87,13 @@ export const pickDaftraIdentity = (raw) => {
 };
 export const isSuspended = (raw) => String(unwrap(raw)[SUSPENDED_KEY] ?? "0") === "1";
 
+// The payload keys whose cleaned value in Daftra differs from what was written. Both the outbox runner (verify after a
+// write) and the daily identity check use it, so they agree on what counts as a difference.
+export function mismatchedKeys(raw, payload) {
+  const current = pickDaftraIdentity(raw);
+  return Object.keys(payload || {}).filter((key) => current[key] !== clean(payload[key]));
+}
+
 export function diffFields(before, after) {
   return Object.keys(after).filter((key) => clean(before?.[key]) !== clean(after[key]))
     .map((field) => ({ field, from: clean(before?.[field]), to: clean(after[field]) }));

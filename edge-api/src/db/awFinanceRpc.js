@@ -152,8 +152,12 @@ export const DAFTRA_RPC = Object.freeze({
   decideLink: spec("daftra_decide_link", ["linkId", "expectedVersion", "decision", "reason", "actorUserId"]),
   createAccount: spec("daftra_create_account", ["daftraClientId", "payload", ...K]),
   // Billing identity outbox (20261219100000): the system runner, no actor. record carries the claim's version as a token.
-  claimOutbox: spec("daftra_outbox_claim", []),
+  // claimOutbox hands out jobs of the listed accounts only; accountIds null means every account (20261223100000).
+  claimOutbox: spec("daftra_outbox_claim_accounts", ["accountIds"]),
   recordOutbox: spec("daftra_outbox_record", ["outboxId", "expectedVersion", "outcome", "errorCode", "errorDetail", "daftraAfter"]),
+  // Daily read-only identity check (20261223100000): the system job, no actor.
+  identityCheckTargets: spec("daftra_identity_check_targets", ["limit"]),
+  identityCheckRecord: spec("daftra_identity_check_record", ["customerAccountId", "identityVersionId", "daftraClientId", "result", "fields"]),
 });
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
