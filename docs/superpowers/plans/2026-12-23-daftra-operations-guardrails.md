@@ -49,3 +49,22 @@ Owner decision, 2026-12-22: start the recommended level for completing the billi
 - The ZATCA district question (step 4): the trial account's tools offer only filing with ZATCA, which cannot be undone, and no way to read the XML without filing.
 - Staging database read-only checks: the Supabase connector refuses the Staging project.
 - Claim statement (section 4 of the Staging check): needs a synthetic claim in the E2E seed.
+
+## Staging results (2026-12-22)
+
+- **Gate 51102121914 (main `549d2c71`): success.**
+  - Migration `20261223100000` applied, and the advisors passed (`--fail-on error`).
+  - Playwright: 72 passed, 3 skipped.
+  - The final lock check reached 5 locked answers on attempt 11, inside the new window from #198.
+  - The write check approved version 14 (a name change only), queuing outbox #4.
+- **Allowlist, negative case:**
+  - With `DAFTRA_WRITES_ENABLED="true"` and `DAFTRA_WRITE_ACCOUNT_IDS=999999`, the 16:22Z cron ran with no update line.
+  - Trial client 7 was unchanged (Daftra modified time still 18:32:24 Riyadh).
+- **Allowlist, positive case:**
+  - With `DAFTRA_WRITE_ACCOUNT_IDS=6`, the 16:32Z cron logged `Daftra client update {outboxId: 4, outcome: "done"}`.
+  - Client 7 got the new name (modified 19:32:24 Riyadh), and the Saudi address fields were unchanged.
+- **Restore:** both secrets deleted (confirmed absent from the secret list), and `STAGING_DAFTRA_WRITE_CHECK` deleted.
+- **Drift check, pending:**
+  - A hand edit was made on trial client 7 (`address1` set to «شارع تعديل للفحص اليومي», at 19:34:28 Riyadh).
+  - The 04:02 Riyadh firing on 2026-12-23 should record a drift for account 6 with `fields = {address1}` and notify the Staging accountant once.
+  - Afterwards, restore `address1` to «شارع الاعتماد» (by hand or by approving the identity again). The following daily check should then close the episode.
