@@ -187,3 +187,28 @@ A field left out of a write is saved empty, so the full PUT (`buildDaftraPut`) e
 identity explicitly sends all of `building_no`, `address1`, `address2`, `short_address`, `state`. Read back exactly:
 building_no 1234, address1 "شارع الاعتماد", address2 "5678", short_address ABCD1234, state = district. The approved identity is the
 authority: an absent short address is sent as an empty string and shows as a change in the preview.
+
+## ZATCA: where the buyer's district goes (checked 2026-12-22)
+
+Sources are the owner's local copies of the official ZATCA material in `tax/`:
+- the *Electronic Invoice XML Implementation Standard* (2023-05-19);
+- SDK 238-R3.4.9: the sample invoices in `Data/Samples` and the validation rules in `Data/Rules/Schematrons/20210819_ZATCA_E-invoice_Validation_Rules.xsl`.
+
+- **BR-KSA-63:** for a buyer whose country is `SA`, a standard tax invoice (`01…`) must carry:
+  - street name (`cbc:StreetName`, BT-50);
+  - building number (`cbc:BuildingNumber`, KSA-18);
+  - postal code (`cbc:PostalZone`, BT-53);
+  - city (`cbc:CityName`, BT-52);
+  - **district (`cbc:CitySubdivisionName`, KSA-4)**;
+  - country code.
+- **The region is a different element:** `cbc:CountrySubentity` (BT-54) is optional, and the SDK samples leave it out. The additional number (`cbc:PlotIdentification`) is also optional for the buyer.
+- **Severity:** the SDK flags BR-KSA-63 as `warning`, not `error`. An invoice whose buyer district is missing or misplaced is accepted with a warning, not rejected.
+
+What is still not proven is which Daftra client field Daftra's XML builder uses for `CitySubdivisionName`.
+- On a Saudi account, Daftra's client record has `building_no`, `address1` (street), `address2` (additional number), `short_address`, `city`, `state` and `postal_code`. `state` is the only field that can hold the district, so the mapping writes the district there.
+- The worst case, if Daftra put `state` into `CountrySubentity`, is a BR-KSA-63 warning. Production Daftra clients today have no separate district at all, so writing it to `state` cannot make an invoice worse.
+
+**How to close it without a test filing:**
+1. When the first real tax invoice is filed through Daftra for a company whose identity was written by RentIT, read Daftra's ZATCA result for that invoice.
+2. No BR-KSA-63 warning means the district is mapped correctly.
+3. A BR-KSA-63 warning means: change the mapping, and ask Daftra which field feeds KSA-4.
