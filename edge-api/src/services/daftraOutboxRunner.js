@@ -23,6 +23,8 @@ async function processJob(env, job, fetchImpl) {
   try {
     const raw = await getClient({ env, id, fetchImpl });
     if (isSuspended(raw)) return { outcome: "needs_attention", errorCode: "DAFTRA_CLIENT_SUSPENDED" };
+    // Rows queued before the Saudi address fields carry the old key set; never write such a payload.
+    if (!["building_no", "short_address", "state"].every((key) => key in (job.payload || {}))) return { outcome: "needs_attention", errorCode: "DAFTRA_PAYLOAD_STALE" };
     const current = pickDaftraIdentity(raw);
     if (!holds(current, job.payload)) {
       if (await identityFingerprint(current) !== await identityFingerprint(pickDaftraIdentity(job.before))) {

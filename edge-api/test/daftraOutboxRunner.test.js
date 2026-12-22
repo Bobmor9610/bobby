@@ -9,7 +9,8 @@ const ENV = { DAFTRA_SYNC_ENABLED: "true", DAFTRA_WRITES_ENABLED: "true", DAFTRA
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const RAW = { id: 5, business_name: "Old", bn1: "399990000000113", bn2: "", address1: "", address2: "", city: "", postal_code: "",
   country_code: "SA", email: "keep@x.test" };
-const PAYLOAD = { business_name: "New", bn2: "7010000011" };
+const ADDR = { building_no: "", short_address: "", state: "" };
+const PAYLOAD = { business_name: "New", bn2: "7010000011", ...ADDR };
 const job = (over = {}) => ({ id: 7, daftraClientId: 5, version: 12, before: pickDaftraIdentity(RAW), payload: PAYLOAD, attempts: 1, ...over });
 
 function harness({ jobs = [job()], responses }) {
@@ -47,11 +48,19 @@ test("happy path: GET, full PUT keeping other fields, GET verify, done with the 
 });
 
 test("Daftra's leading space + zero-width space on addresses does not cause a mismatch", async () => {
-  const payload = { business_name: "New", address1: "12 Main St" };
+  const payload = { business_name: "New", address1: "12 Main St", ...ADDR };
   const stored = { ...RAW, business_name: "New", address1: " \u200b12 Main St" };
   const h = harness({ jobs: [job({ payload })], responses: [json({ data: { Client: RAW } }), json({ result: "successful" }), json({ data: { Client: stored } })] });
   await h.run();
   assert.equal(h.recorded[0].outcome, "done");
+});
+
+test("an old outbox row without the Saudi address keys is never written", async () => {
+  const h = harness({ jobs: [job({ payload: { business_name: "New", address1: "4416 street" } })], responses: [json({ data: { Client: RAW } })] });
+  await h.run();
+  assert.deepEqual(h.calls, ["GET"]);
+  assert.equal(h.recorded[0].outcome, "needs_attention");
+  assert.equal(h.recorded[0].errorCode, "DAFTRA_PAYLOAD_STALE");
 });
 
 test("a change made in Daftra after the preview stops the job without writing", async () => {

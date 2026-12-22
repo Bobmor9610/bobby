@@ -55,13 +55,16 @@ export function optionsFor(key, read, ar = true) {
 }
 
 // Labels for the keys a preview or an outbox row shows: RentIT identity keys (IDENTITY_FIELDS) and Daftra client keys
-// (edge-api/src/services/customerIdentity.js: business_name, bn1 = VAT, bn2 = CR, address1/address2 folded from the national address).
+// (edge-api/src/services/customerIdentity.js: business_name, bn1 = VAT, bn2 = CR, dedicated Saudi address fields).
 export const DAFTRA_FIELD_LABELS = Object.freeze({
   business_name: ['اسم العميل', 'Client name'],
   bn1: ['الرقم الضريبي', 'VAT number'],
   bn2: ['السجل التجاري', 'CR'],
-  address1: ['العنوان 1 (رقم المبنى والشارع)', 'Address 1 (building number and street)'],
-  address2: ['العنوان 2 (الحي والرقم الإضافي)', 'Address 2 (district and additional number)'],
+  building_no: ['رقم المبنى', 'Building number'],
+  address1: ['اسم الشارع', 'Street name'],
+  address2: ['الرقم الإضافي', 'Additional number'],
+  short_address: ['العنوان المختصر', 'Short address'],
+  state: ['الحي', 'District'],
   city: ['المدينة', 'City'],
   postal_code: ['الرمز البريدي', 'Postal code'],
   country_code: ['رمز الدولة', 'Country code'],

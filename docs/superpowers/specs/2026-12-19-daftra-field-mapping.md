@@ -105,22 +105,25 @@ Leading prefix on address lines:
 | legal name | `business_name` | |
 | VAT number | `bn1` | 15 digits, starts and ends with 3 |
 | commercial registration | `bn2` | 10 digits |
-| building number + street | `address1` = building, space, street | fallback (no dedicated field) |
-| district + additional number | `address2` = district, space, hyphen, space, additional | fallback |
+| building number | `building_no` | dedicated field (section 9) |
+| street | `address1` | saved together with `building_no` |
+| additional number | `address2` | saved together with `short_address` |
+| district | `state` | |
 | city | `city` | |
 | postal code | `postal_code` | |
 | country | `country_code` = `SA` | constant |
-| short address | not sent | Daftra has no field |
+| short address | `short_address` | `""` when the approved identity has none |
 | suspended (read only) | `suspend` | see section 7 |
 
 Note: Daftra has a `state` field. RentIT does not write it (it only echoes back whatever the GET returned). In this
 spike `state` was set to the district on creation only to see the invoice block; it is not part of the mapping.
 
-Decision: **fallback mapping, no dedicated fields exist** (Task 4 uses the fallback unchanged).
+Decision (superseded 2026-12-22, see section 9): the fallback mapping above was replaced by the dedicated Saudi fields.
 
 ## 7. Constants for Task 4/5
 
 ```js
+// Superseded by section 9: the current key set also has building_no, short_address and state.
 export const DAFTRA_IDENTITY_KEYS = ['business_name','bn1','bn2','address1','address2','city','postal_code','country_code'];
 
 export function toDaftraIdentity(identity) {
@@ -163,3 +166,24 @@ REST URLs: `GET|PUT https://<sub>.daftra.com/api2/clients/<id>.json`, PUT body `
    Task 9 trial check.
 3. The ASSUMED read-only keys in section 7 are unverified.
 4. Draft invoice creation needed `Invoice.client_email`; irrelevant to client sync.
+
+## 9. Correction 2026-12-22: dedicated Saudi address fields exist
+
+Sections 2 and 5 to 7 above said Daftra has no dedicated building number, district, additional number or short address field.
+That was wrong. Those fields exist, but they are returned by `GET /api2/clients/{id}.json` (by id) and not by the list endpoint,
+which is why the first spike missed them. Verified on the trial account with a GET by id and a full PUT:
+
+| Daftra key | Holds |
+|---|---|
+| `building_no` | building number (saved together with `address1`) |
+| `address1` | street name |
+| `address2` | additional number (saved together with `short_address`) |
+| `short_address` | short address, e.g. `ABCD1234` |
+| `state` | district |
+| `city`, `postal_code`, `country_code` | as before |
+| `secondary_*` | the shipping address; RentIT does not touch it |
+
+A field left out of a write is saved empty, so the full PUT (`buildDaftraPut`) echoes the whole GET record and the approved
+identity explicitly sends all of `building_no`, `address1`, `address2`, `short_address`, `state`. Read back exactly:
+building_no 1234, address1 "شارع الاعتماد", address2 "5678", short_address ABCD1234, state = district. The approved identity is the
+authority: an absent short address is sent as an empty string and shows as a change in the preview.
