@@ -119,3 +119,20 @@ Original plan before writes on Production:
 - There is no link to open the evidence file or the Daftra record.
 - The list badge has no border.
 - Production step 3, the first Zamil approval, is an owner decision: approve for RentIT only, or select Daftra record 5. The card offers both, and by default it preselects the linked record.
+
+## Section 5 re-run after #196 (2026-12-22)
+
+- **Starting state:** trial client 7 was set back to the old address format, with everything in `address1`/`address2` and empty `building_no`, `short_address` and `state`.
+- **Gate 51090706686 (main `97801393`):**
+  - Playwright: 72 passed, 3 skipped. The write check approved version 11 and queued outbox #3.
+  - The preview showed exactly these fields to change: `building_no`, `address1`, `address2`, `short_address`, `state`.
+  - The gate's final "five locked 503" step failed for timing reasons. The relock version `fbdae1a9` was at 100% with `APP_ENABLED=false`, but the edge still answered a mix of 200 and 503 for all 20 attempts (about 40 s).
+  - A manual check right after showed the API 503, the proxied API 503 and the frontend 200 on the gate's own paths, so Staging was locked.
+  - Follow-up: give `staging:wait:locked` a longer window.
+- **Write:**
+  - `DAFTRA_WRITES_ENABLED` was set at 15:25Z.
+  - The cron at 15:32Z updated client 7 (Daftra modified 18:32:24 Riyadh): `building_no` 1234, `address1` «شارع الاعتماد», `address2` 5678, `short_address` ABCD1234, `state` «حي الاختبار».
+  - The name, email, VAT/CR, city, postal code and notes were unchanged. Clients 1–6 were untouched.
+  - Daftra's own list shows the address composed from the dedicated fields.
+- **Restore:** `DAFTRA_WRITES_ENABLED` was deleted (absent from the secret list), and the `STAGING_DAFTRA_WRITE_CHECK` variable was deleted.
+- **Still open before Production writes:** confirm that putting the district in `state` is right for the ZATCA XML (Daftra issues the XML).
