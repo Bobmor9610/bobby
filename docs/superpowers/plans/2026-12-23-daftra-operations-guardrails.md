@@ -41,12 +41,12 @@ Owner decision, 2026-12-22: start the recommended level for completing the billi
 1. Database: `20261219100000_customer_billing_identity.sql`, then `20261223100000_daftra_operations_guardrails.sql`, after the nightly backup.
 2. Worker code from `main`. `DAFTRA_WRITES_ENABLED` stays absent.
 3. Approve company identities inside RentIT, without writing to Daftra.
-4. Confirm how ZATCA reads the district: either through a simulation-mode invoice, or Daftra's written confirmation of which client field feeds `CitySubdivisionName`.
+4. ZATCA district: the owner decided on 2026-12-22 that this is not a blocker. BR-KSA-63 is a warning, and today's clients have no district at all (see `docs/superpowers/specs/2026-12-19-daftra-field-mapping.md`). Confirm it on the first real invoice filed for a company written by RentIT: Daftra's ZATCA result must show no BR-KSA-63 warning.
 5. Set `DAFTRA_WRITE_ACCOUNT_IDS` to one account and `DAFTRA_WRITES_ENABLED="true"`. Check that client in Daftra after the next cron, then widen the list.
 
 ## Still open
 
-- The ZATCA district question (step 4): the trial account's tools offer only filing with ZATCA, which cannot be undone, and no way to read the XML without filing.
+- ZATCA district: no longer a blocker (owner decision 2026-12-22). It is still to be confirmed on the first real filed invoice.
 - Staging database read-only checks: the Supabase connector refuses the Staging project.
 - Claim statement (section 4 of the Staging check): needs a synthetic claim in the E2E seed.
 
