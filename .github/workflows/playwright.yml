@@ -60,6 +60,12 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run Playwright only
         run: npm run test:e2e -- --workers=1
+      # error-context.md is a page snapshot at failure and can include a typed password; see staging-release-gate.yml.
+      - name: Remove page snapshots that can contain typed credentials
+        if: ${{ !cancelled() }}
+        run: |
+          find test-results -type f -name 'error-context.md' -delete 2>/dev/null || true
+          find playwright-report/data -type f -name '*.md' -delete 2>/dev/null || true
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

@@ -314,6 +314,16 @@ jobs:
           npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
           echo "final_state=locked" >> staging-release-gate.log
 
+      # Playwright's error-context.md holds an accessibility snapshot of the page at failure, including the
+      # value typed into a password field (a sign-in failure leaked the E2E admin password on 2026-12-22).
+      # The HTML report keeps the same file under playwright-report/data/*.md. Remove both before upload.
+      - name: Remove page snapshots that can contain typed credentials
+        if: ${{ always() }}
+        run: |
+          find test-results -type f -name 'error-context.md' -delete 2>/dev/null || true
+          find playwright-report/data -type f -name '*.md' -delete 2>/dev/null || true
+          echo "evidence_page_snapshots_removed=true" >> staging-release-gate.log
+
       - name: Always upload sanitized release evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

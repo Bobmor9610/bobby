@@ -176,3 +176,13 @@ test('optional Staging runner credential export is encrypted and short-lived', (
   assert.match(workflow, /retention-days: 1/);
   assert.doesNotMatch(workflow, /echo[^\n]*SUPABASE_DB_PASSWORD/);
 });
+
+test('page snapshots that can hold typed credentials are removed before the evidence upload', () => {
+  const strip = workflow.indexOf('name: Remove page snapshots that can contain typed credentials');
+  const upload = workflow.indexOf('name: Always upload sanitized release evidence');
+  assert.ok(strip > 0 && strip < upload);
+  const step = workflow.slice(strip, upload);
+  assert.match(step, /if: \$\{\{ always\(\) \}\}/);
+  assert.match(step, /find test-results -type f -name 'error-context\.md' -delete/);
+  assert.match(step, /find playwright-report\/data -type f -name '\*\.md' -delete/);
+});
