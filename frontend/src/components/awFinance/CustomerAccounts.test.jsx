@@ -516,3 +516,14 @@ test('admin (readOnly) gets the identity card in read-only mode and no edit butt
   expect(cardProps[cardProps.length - 1].readOnly).toBe(true);
   expect(container.querySelector('button[data-action="edit-account"]')).toBeNull();
 });
+
+test('a name typed before an approval does not survive the refresh once the identity is locked', async () => {
+  await openEdit(account);
+  setValue(container.querySelector('input[name="legalName"]'), 'اسم مكتوب قبل الاعتماد');
+  setValue(container.querySelector('input[name="invoiceRecipient"]'), 'ap@example.test');
+  finance.statement.mockResolvedValue({ ...statement, account: { ...approvedAccount, version: 2 } });
+  await click('[data-identity-card-mock="3"]');
+  expect(container.querySelector('input[name="legalName"]').value).toBe('شركة أ');
+  expect(container.querySelector('input[name="legalName"]').disabled).toBe(true);
+  expect(container.querySelector('input[name="invoiceRecipient"]').value).toBe('ap@example.test');
+});

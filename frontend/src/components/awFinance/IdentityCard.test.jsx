@@ -289,3 +289,18 @@ test('the Daftra client gone message does not claim a reload', () => {
     expect(awV2Message(e, 'en')).not.toBe(awV2Message({ response: { status: 409, data: { code: 'NOPE' } } }, 'en'));
   }
 });
+
+test('the outbox panel shows Daftra\'s own message after the mapped reason', async () => {
+  const row = { ...ATTENTION.outbox[0], lastError: 'DAFTRA_HTTP_422', lastErrorDetail: 'The bn1 field is invalid' };
+  await renderWith({ ...ATTENTION, outbox: [row] });
+  const text = q('[data-outbox-status="needs_attention"]').textContent;
+  expect(text).toContain('رفضت دفترة الطلب');
+  expect(q('[data-outbox-status] bdi[dir="auto"][data-error-detail]').textContent).toBe('The bn1 field is invalid');
+});
+
+test('the replace-manual-edit action appears only when Daftra was edited by hand; plain Retry stays', async () => {
+  const row = { ...ATTENTION.outbox[0], lastError: 'DAFTRA_VERIFY_MISMATCH' };
+  await renderWith({ ...ATTENTION, outbox: [row] });
+  expect(q('[data-action="identity-retry-accept"]')).toBeNull();
+  expect(q('[data-action="identity-retry"]')).not.toBeNull();
+});

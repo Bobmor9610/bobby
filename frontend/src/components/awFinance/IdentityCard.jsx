@@ -176,12 +176,12 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
       </> : null}
       {latest ? <section data-outbox-status={latest.status}>
         <h4>{t('حالة التحديث في دفترة', 'Daftra update')}: {t(...(OUTBOX_WORDS[latest.status] || [latest.status, latest.status]))}</h4>
-        {latest.lastError ? <p>{errorText(latest.lastError, lang)}</p> : null}
+        {latest.lastError ? <p>{errorText(latest.lastError, lang)}{latest.lastErrorDetail ? <><br /><bdi dir="auto" data-error-detail>{latest.lastErrorDetail}</bdi></> : null}</p> : null}
         {latest.status === 'needs_attention' ? <Comparison row={latest} ar={ar} /> : null}
         {editable && ['needs_attention', 'retry'].includes(latest.status) ? <>
           <button type="button" data-action="identity-retry" disabled={retryCmd.busy || acceptCmd.busy} onClick={() => retry(latest, false)}>{t('إعادة المحاولة', 'Retry')}</button>
-          <button type="button" data-action="identity-retry-accept" disabled={retryCmd.busy || acceptCmd.busy} onClick={() => retry(latest, true)}>
-            {t('استبدال التعديل اليدوي في دفترة بالهوية المعتمدة', 'Replace the manual Daftra edit with the approved identity')}</button></> : null}
+{latest.lastError === 'DAFTRA_CHANGED_IN_DAFTRA' ? <button type="button" data-action="identity-retry-accept" disabled={retryCmd.busy || acceptCmd.busy} onClick={() => retry(latest, true)}>
+            {t('استبدال التعديل اليدوي في دفترة بالهوية المعتمدة', 'Replace the manual Daftra edit with the approved identity')}</button> : null}</> : null}
       </section> : null}
       <section data-identity-history><h4>{t('سجل الاعتمادات', 'Approval history')}</h4>
         <ul>{(read.history || []).map((v) => <li key={v.id}>{v.versionNo} · {v.approvedByName} · {when(v.approvedAt, ar)} · {v.reason} · {v.evidenceFileName}</li>)}</ul>

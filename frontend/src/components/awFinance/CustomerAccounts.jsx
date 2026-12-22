@@ -158,7 +158,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
     setForm((f) => {
       if (!f || f.id !== fresh.id) return f;
       const next = formFromAccount(fresh);
-      Object.keys(touchedRef.current).forEach((key) => { if (key in next) next[key] = f[key]; });
+      Object.keys(touchedRef.current).forEach((key) => { if (key in next && !(fresh.identityVersionId && IDENTITY_LOCKED.has(key))) next[key] = f[key]; });
       return next;
     });
   }, []);
