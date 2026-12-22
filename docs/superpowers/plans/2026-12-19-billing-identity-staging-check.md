@@ -99,7 +99,15 @@ What this means for us:
 1. **Data loss.** `toDaftraIdentity` writes `address1` and `address2` without `building_no` and `short_address`. If an accountant filled those in Daftra, our PUT would blank them. They were empty on the trial client, so the check could not show it.
 2. **Wrong mapping for tax invoices.** We send `address1 = "<building> <street>"` and `address2 = "<district> - <additional>"`. The Saudi layout expects `building_no = building`, `address1 = street`, `address2 = additional number` and `short_address = short address`. The district probably belongs in `state`.
 
-Before `DAFTRA_WRITES_ENABLED` is ever set on Production:
+**Status, 2026-12-22: fixed in #196.**
+
+- The district goes in `state`. The trial account saved and read back this layout exactly: `building_no` 1234, `address1` = street, `address2` 5678, `short_address` ABCD1234, `state` = district.
+- The mapping now uses these fields. The full PUT sends all of them, together with every other field read from the GET.
+- Point 1 above (data loss) does not happen with the current code: the PUT has always echoed `building_no` and `short_address` from the GET. The real defect was point 2, the mapping.
+- An outbox row queued before #196 has the old payload. The runner marks it `needs_attention` (`DAFTRA_PAYLOAD_STALE`) and writes nothing.
+- Before writes on Production, section 5 must be re-run after #196.
+
+Original plan before writes on Production:
 1. Confirm with the trial account where the district goes, and how a draft tax invoice's buyer block shows `building_no` and `short_address`.
 2. Change `DAFTRA_ADDRESS_MAPPING`, `DAFTRA_IDENTITY_KEYS` and the frontend labels, and make sure the full PUT carries `building_no` and `short_address`.
 3. Re-run section 5.

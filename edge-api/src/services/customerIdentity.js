@@ -56,11 +56,16 @@ export function normalizeIdentity(input) {
   return { value, errors };
 }
 
-// Daftra has no dedicated building/district/additional/short-address fields (verified, mapping file sections 5-8):
-// the national address is folded into address1/address2 and the short address is never sent. VAT = bn1, CR = bn2.
+// Daftra's dedicated Saudi address fields (verified 2026-12-22 on GET /api2/clients/{id}.json, mapping file section 9):
+// building_no + address1 (street) and short_address + address2 (additional number) are saved as pairs, state = district.
+// A field left out of a write is saved empty, so all of them are always sent; the approved identity is the authority
+// (an absent short address is sent as ""). VAT = bn1, CR = bn2.
 const DAFTRA_ADDRESS_MAPPING = Object.freeze({
-  address1: (a) => [a.buildingNumber, a.street].filter(Boolean).join(" "),
-  address2: (a) => [a.district, a.additionalNumber].filter(Boolean).join(" - "),
+  building_no: (a) => a.buildingNumber,
+  address1: (a) => a.street,
+  address2: (a) => a.additionalNumber,
+  short_address: (a) => a.shortAddress,
+  state: (a) => a.district,
   city: (a) => a.city,
   postal_code: (a) => a.postalCode,
   country_code: () => "SA",

@@ -26,15 +26,13 @@ test("normalizeIdentity reports every missing or invalid field by name", () => {
   assert.equal(normalizeIdentity(null).errors.legalName, "required");
 });
 
-test("toDaftraIdentity maps only identity keys and never sends the short address", () => {
+test("toDaftraIdentity maps the dedicated Saudi address fields", () => {
   const d = toDaftraIdentity(normalizeIdentity(GOOD).value);
   assert.deepEqual(Object.keys(d).sort(), [...DAFTRA_IDENTITY_KEYS].sort());
-  assert.equal(d.bn1, "399990000000113");
-  assert.equal(d.bn2, "7010000011");
-  assert.equal(d.address1, "4416 شارع 11");
-  assert.equal(d.address2, "الصناعية الأولى - 7590");
-  assert.equal(d.country_code, "SA");
-  assert.ok(!JSON.stringify(d).includes("EDGA4416"));
+  assert.deepEqual(d, { business_name: "شركة [CHECK]", bn1: "399990000000113", bn2: "7010000011", building_no: "4416", address1: "شارع 11",
+    address2: "7590", short_address: "EDGA4416", state: "الصناعية الأولى", city: "الدمام", postal_code: "32234", country_code: "SA" });
+  const noShort = normalizeIdentity({ ...GOOD, nationalAddress: { ...GOOD.nationalAddress, shortAddress: "" } }).value;
+  assert.equal(toDaftraIdentity(noShort).short_address, "");
 });
 
 test("pickDaftraIdentity handles the bare record and the { Client } shape (callers unwrap data) and ignores other fields", () => {
@@ -45,6 +43,11 @@ test("pickDaftraIdentity handles the bare record and the { Client } shape (calle
     assert.equal(p.email, undefined);
     assert.equal(p.address1, "");
   }
+});
+
+test("pickDaftraIdentity reads building_no, short_address and state", () => {
+  const p = pickDaftraIdentity({ Client: { building_no: " 4416", short_address: "EDGA4416", state: " \u200bحي", secondary_building_no: "9" } });
+  assert.deepEqual([p.building_no, p.short_address, p.state, p.secondary_building_no], ["4416", "EDGA4416", "حي", undefined]);
 });
 
 test("zero-width characters Daftra prepends to addresses are stripped everywhere", async () => {
@@ -70,6 +73,16 @@ test("buildDaftraPut keeps every other field, drops read-only keys and replaces 
   assert.equal(body.Client.extra_details, raw.extra_details);
   assert.ok(!("site_id" in body.Client));
   assert.throws(() => buildDaftraPut(raw, { email: "x" }), /DAFTRA_PAYLOAD_KEY/);
+});
+
+test("buildDaftraPut carries building_no and short_address from the approved identity and keeps secondary_* fields", () => {
+  const raw = { id: 5, business_name: "Old", building_no: "1", address1: "old", address2: "2", short_address: "OLDX1111", state: "x",
+    secondary_building_no: "77", secondary_address1: "ship", secondary_short_address: "SECO2222", email: "keep@x.test" };
+  const approved = toDaftraIdentity(normalizeIdentity(GOOD).value);
+  const { Client } = buildDaftraPut(raw, approved);
+  assert.deepEqual([Client.building_no, Client.address1, Client.address2, Client.short_address, Client.state], ["4416", "شارع 11", "7590", "EDGA4416", "الصناعية الأولى"]);
+  assert.deepEqual([Client.secondary_building_no, Client.secondary_address1, Client.secondary_short_address, Client.email], ["77", "ship", "SECO2222", "keep@x.test"]);
+  assert.ok(!("id" in Client));
 });
 
 test("identityFingerprint is stable under key order and changes with a value", async () => {
