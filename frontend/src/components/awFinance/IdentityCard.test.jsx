@@ -50,7 +50,7 @@ test('approve stays disabled until fields, evidence and reason are complete; pre
     daftra: { clientId: 5, before: {}, after: {}, changes: [{ field: 'bn2', from: '', to: '7010000011' }], previewToken: 'a'.repeat(64) }, duplicates: [] });
   await click('[data-action="identity-preview"]');
   expect(finance.previewIdentity).toHaveBeenCalledTimes(1);
-  expect(q('[data-identity-preview]').textContent).toContain('bn2');
+  expect(q('[data-identity-preview]').textContent).toContain('السجل التجاري');
   expect(q('[data-action="identity-approve"]').disabled).toBe(true);
   const file = new File(['x'], 'po.pdf', { type: 'application/pdf' });
   await act(async () => { Object.defineProperty(q('input[data-evidence]'), 'files', { value: [file] });
@@ -163,4 +163,129 @@ test.each([
   expect(finance.identity.mock.calls.length).toBeGreaterThan(1);
   expect(q('[data-identity-preview]')).toBeNull();
   expect(q('[data-action="identity-approve"]').disabled).toBe(true);
+});
+
+// ---- final review fixes ----
+const ATTENTION = { ...READ, state: 'approved', current: { versionNo: 1, reason: 'PO', approvedByName: 'م', approvedAt: '2026-12-19T10:00:00Z', evidenceFileName: 'po.pdf', daftraClientId: 5 },
+  outbox: [{ id: 9, status: 'needs_attention', lastError: 'DAFTRA_CHANGED_IN_DAFTRA', version: 3, daftraClientId: 5,
+    before: { business_name: 'A', bn1: '399990000000013' },
+    daftraAfter: { business_name: 'اسم يدوي', bn1: '399990000000013', address1: 'Manual Street' },
+    payload: { business_name: 'شركة أ', bn1: '399990000000013', address1: '4416 شارع 11' } }] };
+const renderWith = async (read, props = {}, lang = 'ar') => {
+  finance.identity.mockResolvedValue(read);
+  await act(async () => { root.render(<IdentityCard lang={lang} accountId={3} readOnly={false} canWrite key={`r${Math.random()}`} {...props} />); await flush(); });
+};
+const networkError = () => Object.assign(new Error('Network Error'), { response: undefined });
+
+test('"RentIT only, no Daftra record" sends daftraClientId null and the preview has no Daftra part', async () => {
+  await click('[data-identity-row="legalName"] [data-option="rentit"]');
+  const fill = { crNumber: '7010000011', 'nationalAddress.buildingNumber': '4416', 'nationalAddress.street': 's',
+    'nationalAddress.district': 'd', 'nationalAddress.city': 'c', 'nationalAddress.postalCode': '32234', 'nationalAddress.additionalNumber': '7590' };
+  for (const [k, v] of Object.entries(fill)) setValue(q(`[data-identity-row="${k}"] input[data-manual]`), v);
+  expect(q('[data-daftra-primary="5"]').getAttribute('aria-pressed')).toBe('true');
+  expect(q('[data-daftra-none]').getAttribute('aria-pressed')).toBe('false');
+  await click('[data-daftra-none]');
+  expect(q('[data-daftra-none]').getAttribute('aria-pressed')).toBe('true');
+  expect(q('[data-daftra-primary="5"]').getAttribute('aria-pressed')).toBe('false');
+  finance.previewIdentity.mockResolvedValue({ fieldErrors: {}, rentit: { changes: [{ field: 'crNumber', from: '', to: '7010000011' }] }, daftra: null, duplicates: [] });
+  await click('[data-action="identity-preview"]');
+  expect(finance.previewIdentity.mock.calls[0][1]).toMatchObject({ daftraClientId: null });
+  expect(q('[data-identity-preview]')).not.toBeNull();
+  expect(q('[data-daftra-preview]')).toBeNull();
+  const file = new File(['x'], 'po.pdf', { type: 'application/pdf' });
+  await act(async () => { Object.defineProperty(q('input[data-evidence]'), 'files', { value: [file] });
+    q('input[data-evidence]').dispatchEvent(new Event('change', { bubbles: true })); await flush(); });
+  setValue(q('input[data-reason]'), 'أمر شراء 789');
+  finance.uploadEvidence.mockResolvedValue({ fileId: 8 });
+  finance.approveIdentity.mockResolvedValue({ ...READ, replayed: false });
+  await click('[data-action="identity-approve"]');
+  expect(finance.approveIdentity.mock.calls[0][1]).toMatchObject({ daftraClientId: null, previewToken: null });
+});
+
+test('a failed retry-accept does not freeze the plain Retry: it sends acceptCurrentDaftra false with a new key', async () => {
+  await renderWith(ATTENTION);
+  finance.retryIdentityWrite.mockRejectedValueOnce(networkError());
+  await click('[data-action="identity-retry-accept"]');
+  expect(finance.retryIdentityWrite.mock.calls[0]).toEqual([3, 9, { expectedVersion: 3, acceptCurrentDaftra: true }, 'k-1']);
+  finance.retryIdentityWrite.mockResolvedValue({ id: 9, status: 'queued' });
+  await click('[data-action="identity-retry"]');
+  expect(finance.retryIdentityWrite.mock.calls[1]).toEqual([3, 9, { expectedVersion: 3, acceptCurrentDaftra: false }, 'k-2']);
+});
+
+test('needs_attention shows a mapped reason and a field-by-field comparison, never raw codes or JSON', async () => {
+  await renderWith(ATTENTION);
+  const text = q('[data-outbox-status="needs_attention"]').textContent;
+  expect(text).toContain('عُدّل سجل دفترة يدويًا');
+  expect(text).not.toContain('DAFTRA_CHANGED_IN_DAFTRA');
+  expect(text).not.toMatch(/[{}"]/);
+  expect(text).not.toMatch(/business_name|bn1|address1/);
+  const rows = [...container.querySelectorAll('[data-compare-row]')];
+  expect(rows.map((r) => r.dataset.compareRow)).toEqual(['business_name', 'bn1', 'address1']);
+  const name = q('[data-compare-row="business_name"]').textContent;
+  expect(name).toContain('اسم العميل');
+  expect(name).toContain('اسم يدوي');
+  expect(name).toContain('شركة أ');
+  expect(q('[data-compare-row="bn1"]').dataset.same).toBe('true');
+  expect(text).toContain('في دفترة الآن');
+  expect(text).toContain('سيُكتب');
+  expect(q('[data-action="identity-retry-accept"]').textContent).toBe('استبدال التعديل اليدوي في دفترة بالهوية المعتمدة');
+});
+
+test('the accept action and the comparison are worded in English too', async () => {
+  await renderWith(ATTENTION, {}, 'en');
+  expect(q('[data-action="identity-retry-accept"]').textContent).toBe('Replace the manual Daftra edit with the approved identity');
+  expect(q('[data-outbox-status]').textContent).toContain('edited by hand');
+  expect(q('[data-compare-row="bn1"]').textContent).toContain('VAT number');
+});
+
+test('preview lists use labels, bidi-safe values and an arrow that points the right way in each language', async () => {
+  const preview = { fieldErrors: {}, rentit: { changes: [{ field: 'nationalAddress.city', from: 'Old', to: 'الدمام' }] },
+    daftra: { clientId: 5, before: {}, after: {}, changes: [{ field: 'bn2', from: '', to: '7010000011' }], previewToken: 'c'.repeat(64) }, duplicates: [] };
+  const fill = { legalName: 'شركة أ', crNumber: '7010000011', 'nationalAddress.buildingNumber': '4416', 'nationalAddress.street': 's',
+    'nationalAddress.district': 'd', 'nationalAddress.city': 'c', 'nationalAddress.postalCode': '32234', 'nationalAddress.additionalNumber': '7590' };
+  for (const lang of ['ar', 'en']) {
+    await renderWith(READ, {}, lang);
+    for (const [k, v] of Object.entries(fill)) setValue(q(`[data-identity-row="${k}"] input[data-manual]`), v);
+    finance.previewIdentity.mockResolvedValue(preview);
+    await click('[data-action="identity-preview"]');
+    const text = q('[data-identity-preview]').textContent;
+    expect(text).toContain(lang === 'ar' ? 'المدينة' : 'City');
+    expect(text).toContain(lang === 'ar' ? 'السجل التجاري' : 'CR');
+    expect(text).not.toContain('nationalAddress.city');
+    expect(text).not.toContain('bn2');
+    expect(text).toContain(lang === 'ar' ? '←' : '→');
+    expect(text).not.toContain(lang === 'ar' ? '→' : '←');
+    expect(q('[data-identity-preview] bdi[dir="auto"]')).not.toBeNull();
+  }
+});
+
+test('a duplicate source cannot be made primary; an unconfirmed primary candidate points to the Daftra clients screen; sources are labelled in English', async () => {
+  const dup = { ...READ, sources: [...READ.sources, { linkId: 3, linkStatus: 'needs_review', role: 'duplicate', client: { daftraClientId: 77, businessName: 'شركة ج', vatNumber: '399990000000113' } }] };
+  await renderWith(dup, {}, 'en');
+  expect(q('[data-daftra-primary="77"]').disabled).toBe(true);
+  expect(q('[data-daftra-primary="76"]').disabled).toBe(true);
+  expect(q('[data-link-hint="76"]').textContent).toContain('Daftra clients');
+  expect(q('[data-link-hint="77"]')).toBeNull();
+  expect(q('[data-link-hint="5"]')).toBeNull();
+  expect(q('[data-identity-row="legalName"] [data-option="daftra-5"]').textContent).toContain('Daftra 5');
+});
+
+test('refresh after a conflict shows a failed read and still drops the preview', async () => {
+  await reachApprovable();
+  finance.approveIdentity.mockRejectedValue({ response: { status: 409, data: { code: 'AW_VERSION_CONFLICT' } } });
+  finance.identity.mockRejectedValue({ response: { status: 503, data: {} } });
+  await click('[data-action="identity-approve"]');
+  expect(q('[data-identity-preview]')).toBeNull();
+  expect(q('[role="alert"]').textContent.length).toBeGreaterThan(0);
+  expect(q('[role="alert"]').textContent).toMatch(/دفترة|تعذّر|حاول|المحاولة/);
+});
+
+test('the Daftra client gone message does not claim a reload', () => {
+  const { awV2Message } = require('../../utils/awV2');
+  expect(awV2Message({ response: { status: 409, data: { code: 'DAFTRA_CLIENT_GONE' } } }, 'en')).not.toMatch(/reload/i);
+  for (const code of ['DAFTRA_DUPLICATE_INVALID', 'DAFTRA_OUTBOX_NOT_RETRYABLE', 'DAFTRA_OUTBOX_NOT_FOUND', 'FIN_NOT_COMPANY', 'FIN_BRANCH_INVALID', 'DAFTRA_BEFORE_REQUIRED']) {
+    const e = { response: { status: 409, data: { code } } };
+    expect(awV2Message(e, 'ar')).not.toBe(awV2Message({ response: { status: 409, data: { code: 'NOPE' } } }, 'ar'));
+    expect(awV2Message(e, 'en')).not.toBe(awV2Message({ response: { status: 409, data: { code: 'NOPE' } } }, 'en'));
+  }
 });

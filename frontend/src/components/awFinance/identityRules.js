@@ -43,13 +43,31 @@ export const setPath = (obj, key, value) => {
 // Candidate values per field: the current RentIT account and each Daftra record linked or suggested for it.
 // Daftra's mirror has no dedicated national-address fields, so only name, VAT, CR and city come from it.
 const DAFTRA_KEYS = { legalName: 'businessName', vatNumber: 'vatNumber', crNumber: 'crNumber', 'nationalAddress.city': 'address.city' };
-export function optionsFor(key, read) {
+export function optionsFor(key, read, ar = true) {
   const out = [];
   const accountValue = getPath({ ...read?.account, nationalAddress: read?.account?.nationalAddress || {} }, key);
   if (accountValue) out.push({ source: 'rentit', label: 'RentIT', value: String(accountValue) });
   for (const s of read?.sources || []) {
     const v = DAFTRA_KEYS[key] ? getPath(s.client, DAFTRA_KEYS[key]) : '';
-    if (v) out.push({ source: `daftra-${s.client.daftraClientId}`, label: `دفترة ${s.client.daftraClientId}`, value: String(v) });
+    if (v) out.push({ source: `daftra-${s.client.daftraClientId}`, label: `${ar ? 'دفترة' : 'Daftra'} ${s.client.daftraClientId}`, value: String(v) });
   }
   return out;
+}
+
+// Labels for the keys a preview or an outbox row shows: RentIT identity keys (IDENTITY_FIELDS) and Daftra client keys
+// (edge-api/src/services/customerIdentity.js: business_name, bn1 = VAT, bn2 = CR, address1/address2 folded from the national address).
+export const DAFTRA_FIELD_LABELS = Object.freeze({
+  business_name: ['اسم العميل', 'Client name'],
+  bn1: ['الرقم الضريبي', 'VAT number'],
+  bn2: ['السجل التجاري', 'CR'],
+  address1: ['العنوان 1 (رقم المبنى والشارع)', 'Address 1 (building number and street)'],
+  address2: ['العنوان 2 (الحي والرقم الإضافي)', 'Address 2 (district and additional number)'],
+  city: ['المدينة', 'City'],
+  postal_code: ['الرمز البريدي', 'Postal code'],
+  country_code: ['رمز الدولة', 'Country code'],
+});
+export function fieldLabel(key, ar, scope = 'rentit') {
+  const f = scope === 'daftra' ? DAFTRA_FIELD_LABELS[key] : IDENTITY_FIELDS.find((x) => x.key === key);
+  if (!f) return key;
+  return Array.isArray(f) ? f[ar ? 0 : 1] : (ar ? f.ar : f.en);
 }

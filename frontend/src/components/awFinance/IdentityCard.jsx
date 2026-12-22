@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import finance from '../../repositories/financeRepository';
 import { awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
-import { IDENTITY_FIELDS, fieldError, getPath, optionsFor, setPath } from './identityRules';
+import { DAFTRA_FIELD_LABELS, IDENTITY_FIELDS, fieldError, fieldLabel, getPath, optionsFor, setPath } from './identityRules';
 
 // Billing identity of a company account: the accountant picks one value per field from RentIT / Daftra, adds evidence and a
 // reason, previews the changes and approves once. Daftra is touched only when a Daftra record is selected and the server's
@@ -10,6 +10,9 @@ import { IDENTITY_FIELDS, fieldError, getPath, optionsFor, setPath } from './ide
 const OUTBOX_WORDS = { queued: ['في الانتظار', 'Queued'], sending: ['قيد الإرسال', 'Sending'], done: ['تم وتحقق', 'Done and verified'],
   retry: ['إعادة محاولة مجدولة', 'Retry scheduled'], needs_attention: ['يحتاج متابعة', 'Needs attention'], superseded: ['استُبدل', 'Superseded'] };
 const ERROR_WORDS = { required: ['مطلوب', 'Required'], invalid: ['غير صحيح', 'Invalid'] };
+const ERROR_FALLBACK = ['سبب غير معروف. افتح سجل دفترة وتحقق منه.', 'Unknown reason. Open the Daftra record and check it.'];
+// The outbox row carries a bare code (DAFTRA_HTTP_<status> for an HTTP failure); the shared texts own the wording.
+const errorText = (code, lang) => awV2Message({ response: { data: { code: /^DAFTRA_HTTP_/.test(code) ? 'DAFTRA_HTTP_ERROR' : code } } }, lang, { fallback: ERROR_FALLBACK });
 const when = (iso, ar) => (iso ? new Date(iso).toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
 // choose: sources differ and nothing is set yet (amber); chosen: sources differ and a value is set;
@@ -20,6 +23,25 @@ function rowState(key, options, value) {
   const err = fieldError(key, value);
   if (err) return err === 'required' ? 'missing' : 'invalid';
   return differ ? 'chosen' : 'agreed';
+}
+
+function ChangeItem({ change, scope, ar }) {
+  const arrow = ar ? '←' : '→';
+  return <li><bdi>{fieldLabel(change.field, ar, scope)}</bdi>: <bdi dir="auto">{change.from || '—'}</bdi> {arrow} <bdi dir="auto">{change.to || '—'}</bdi></li>;
+}
+
+// Field by field: what Daftra holds now against what the approved identity will write.
+function Comparison({ row, ar }) {
+  const t = (a, e) => (ar ? a : e);
+  const payload = row.payload || {};
+  const now = row.daftraAfter || {};
+  const keys = Object.keys(DAFTRA_FIELD_LABELS).filter((k) => k in payload || k in now);
+  if (!keys.length) return null;
+  return <table className="aw2-table" data-outbox-compare>
+    <thead><tr><th>{t('الحقل', 'Field')}</th><th>{t('في دفترة الآن', 'In Daftra now')}</th><th>{t('سيُكتب', 'Will be written')}</th></tr></thead>
+    <tbody>{keys.map((k) => <tr key={k} data-compare-row={k} data-same={String((now[k] ?? '') === (payload[k] ?? ''))}>
+      <th scope="row">{fieldLabel(k, ar, 'daftra')}</th><td><bdi dir="auto">{now[k] || '—'}</bdi></td><td><bdi dir="auto">{payload[k] || '—'}</bdi></td></tr>)}</tbody>
+  </table>;
 }
 
 export default function IdentityCard({ lang, accountId, readOnly, canWrite, onApproved }) {
@@ -34,13 +56,14 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
   const [reason, setReason] = useState('');
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
+  const guard = useRef(false);
 
   const load = useCallback(() => finance.identity(accountId).then((d) => {
     setRead(d);
     // Preselect each field where all sources agree (or the approved value); leave the rest for the accountant.
     let next = { nationalAddress: {} };
     for (const f of IDENTITY_FIELDS) {
-      const opts = optionsFor(f.key, d);
+      const opts = optionsFor(f.key, d, lang === 'ar');
       const current = d.current ? getPath(d.current, f.key) : undefined;
       const agreed = new Set(opts.map((o) => o.value)).size === 1 ? opts[0].value : '';
       next = setPath(next, f.key, current ?? agreed);
@@ -57,9 +80,15 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
   useEffect(() => { load(); }, [load]);
   // After a server conflict: refresh only what the server owns (read: version, outbox, history) and keep the accountant's
   // in-progress form. The preview is dropped so Approve needs a fresh one.
-  const refresh = useCallback(() => finance.identity(accountId).then((d) => { setRead(d); setPreview(null); }).catch(() => {}), [accountId]);
+  const refresh = useCallback(() => finance.identity(accountId).then((d) => { setRead(d); setPreview(null); })
+    .catch((e) => { setPreview(null); setMessage(awV2Message(e, lang)); }), [accountId, lang]);
 
-  const cmd = useAwCommand({ lang, onApplied: (result) => { setFile(null); setReason(''); load(); onApproved?.(result); }, onMessage: setMessage, onReload: refresh });
+  // One command per action, sharing one in-flight guard: a retry that failed on the network keeps its own frozen key and body,
+  // and a different action never reuses them.
+  const shared = { lang, guard, onApplied: (result) => { setFile(null); setReason(''); load(); onApproved?.(result); }, onMessage: setMessage, onReload: refresh };
+  const cmd = useAwCommand(shared);
+  const retryCmd = useAwCommand(shared);
+  const acceptCmd = useAwCommand(shared);
   const touchAll = () => { setPreview(null); cmd.touch(); };
   const change = (key, value) => { setIdentity((x) => setPath(x, key, value)); touchAll(); };
   const errors = useMemo(() => IDENTITY_FIELDS.map((f) => fieldError(f.key, getPath(identity, f.key))).filter(Boolean), [identity]);
@@ -78,8 +107,11 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
     const uploaded = await finance.uploadEvidence('identity_evidence', file, key);
     return finance.approveIdentity(accountId, { ...body, evidenceFileId: uploaded.fileId ?? uploaded.id }, key);
   });
-  const retry = (row, acceptCurrentDaftra) => cmd.run(() => ({ expectedVersion: row.version, acceptCurrentDaftra }),
-    (body, key) => finance.retryIdentityWrite(accountId, row.id, body, key));
+  const retry = (row, acceptCurrentDaftra) => {
+    const [own, other] = acceptCurrentDaftra ? [acceptCmd, retryCmd] : [retryCmd, acceptCmd];
+    other.reset();
+    return own.run(() => ({ expectedVersion: row.version, acceptCurrentDaftra }), (body, key) => finance.retryIdentityWrite(accountId, row.id, body, key));
+  };
 
   if (!read) return <article className="panel"><h3>{t('هوية الفوترة', 'Billing identity')}</h3>{message ? <p role="alert" className="form-error">{message}</p> : null}</article>;
   const latest = (read.outbox || [])[0];
@@ -93,7 +125,7 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
       <table className="aw2-table">
         <thead><tr><th>{t('الحقل', 'Field')}</th><th>{t('المصادر', 'Sources')}</th><th>{t('القيمة المعتمدة', 'Approved value')}</th></tr></thead>
         <tbody>{IDENTITY_FIELDS.map((f) => {
-          const opts = optionsFor(f.key, read);
+          const opts = optionsFor(f.key, read, ar);
           const value = getPath(identity, f.key) ?? '';
           const state = rowState(f.key, opts, value);
           const err = fieldError(f.key, value) || (fieldErrors[f.key] ? 'invalid' : '');
@@ -109,16 +141,19 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
         })}</tbody>
       </table>
       {daftraOn ? <fieldset><legend>{t('سجلات دفترة', 'Daftra records')}</legend>
+        {editable ? <p><button type="button" className="btn-light" data-daftra-none aria-pressed={primary === null}
+          onClick={() => { setPrimary(null); touchAll(); }}>{t('RentIT فقط، دون سجل دفترة', 'RentIT only, no Daftra record')}</button></p> : null}
         {sources.map((s) => (
           <p key={s.linkId}>{s.client.daftraClientId} · {s.client.businessName} · {s.linkStatus}{s.role === 'duplicate' ? t(' · مكرر غير مستخدم', ' · duplicate, not used') : ''}
             {editable ? <>
-              <button type="button" className="btn-light" data-daftra-primary={s.client.daftraClientId} disabled={s.linkStatus !== 'linked'}
+              <button type="button" className="btn-light" data-daftra-primary={s.client.daftraClientId} disabled={s.linkStatus !== 'linked' || s.role === 'duplicate'}
                 aria-pressed={primary === s.client.daftraClientId} onClick={() => { setPrimary(s.client.daftraClientId); touchAll(); }}>
                 {t('السجل المعتمد', 'Primary')}</button>
               <button type="button" className="btn-light" data-daftra-duplicate={s.client.daftraClientId} disabled={s.linkStatus === 'linked'}
                 aria-pressed={duplicates.includes(s.client.daftraClientId)}
                 onClick={() => { setDuplicates((d) => (d.includes(s.client.daftraClientId) ? d.filter((x) => x !== s.client.daftraClientId) : [...d, s.client.daftraClientId])); touchAll(); }}>
-                {t('مكرر', 'Duplicate')}</button></> : null}
+                {t('مكرر', 'Duplicate')}</button>
+              {s.role === 'primary' && s.linkStatus !== 'linked' ? <small className="aw2-hint" data-link-hint={s.client.daftraClientId}>{t('أكّد الربط أولًا من «عملاء دفترة».', 'Confirm the link first in «Daftra clients».')}</small> : null}</> : null}
           </p>))}
         {sources.some((s) => s.role === 'duplicate') ? <p className="aw2-hint">{t('تذكير: عطّل السجلات المكررة أو ادمجها يدويًا في دفترة.', 'Reminder: deactivate or merge duplicate records by hand in Daftra.')}</p> : null}
       </fieldset> : null}
@@ -128,9 +163,9 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
       </> : null}
       {preview ? <section data-identity-preview>
         <h4>{t('التغييرات في RentIT', 'Changes in RentIT')}</h4>
-        <ul>{(preview.rentit?.changes || []).map((c) => <li key={c.field}>{c.field}: {c.from || '—'} ← {c.to}</li>)}</ul>
-        {preview.daftra ? <><h4>{t('التغييرات في سجل دفترة', 'Changes to the Daftra record')} {preview.daftra.clientId}</h4>
-          <ul>{(preview.daftra.changes || []).map((c) => <li key={c.field}>{c.field}: {c.from || '—'} ← {c.to}</li>)}</ul></> : null}
+        <ul>{(preview.rentit?.changes || []).map((c) => <ChangeItem key={c.field} change={c} scope="rentit" ar={ar} />)}</ul>
+        {preview.daftra ? <div data-daftra-preview><h4>{t('التغييرات في سجل دفترة', 'Changes to the Daftra record')} {preview.daftra.clientId}</h4>
+          <ul>{(preview.daftra.changes || []).map((c) => <ChangeItem key={c.field} change={c} scope="daftra" ar={ar} />)}</ul></div> : null}
         {selection.duplicateDaftraClientIds.length ? <p>{t('ستُعلَّم كمكررة:', 'Will be marked duplicate:')} {selection.duplicateDaftraClientIds.join('، ')}</p> : null}
       </section> : null}
       {editable ? <>
@@ -141,12 +176,12 @@ export default function IdentityCard({ lang, accountId, readOnly, canWrite, onAp
       </> : null}
       {latest ? <section data-outbox-status={latest.status}>
         <h4>{t('حالة التحديث في دفترة', 'Daftra update')}: {t(...(OUTBOX_WORDS[latest.status] || [latest.status, latest.status]))}</h4>
-        {latest.lastError ? <p>{latest.lastError}{latest.lastErrorDetail ? ` · ${latest.lastErrorDetail}` : ''}</p> : null}
-        {latest.status === 'needs_attention' && latest.daftraAfter ? <p>{t('في دفترة الآن:', 'In Daftra now:')} {JSON.stringify(latest.daftraAfter)}</p> : null}
+        {latest.lastError ? <p>{errorText(latest.lastError, lang)}</p> : null}
+        {latest.status === 'needs_attention' ? <Comparison row={latest} ar={ar} /> : null}
         {editable && ['needs_attention', 'retry'].includes(latest.status) ? <>
-          <button type="button" data-action="identity-retry" disabled={cmd.busy} onClick={() => retry(latest, false)}>{t('إعادة المحاولة', 'Retry')}</button>
-          <button type="button" data-action="identity-retry-accept" disabled={cmd.busy} onClick={() => retry(latest, true)}>
-            {t('قبول سجل دفترة الحالي ثم إعادة المحاولة', 'Accept the current Daftra record, then retry')}</button></> : null}
+          <button type="button" data-action="identity-retry" disabled={retryCmd.busy || acceptCmd.busy} onClick={() => retry(latest, false)}>{t('إعادة المحاولة', 'Retry')}</button>
+          <button type="button" data-action="identity-retry-accept" disabled={retryCmd.busy || acceptCmd.busy} onClick={() => retry(latest, true)}>
+            {t('استبدال التعديل اليدوي في دفترة بالهوية المعتمدة', 'Replace the manual Daftra edit with the approved identity')}</button></> : null}
       </section> : null}
       <section data-identity-history><h4>{t('سجل الاعتمادات', 'Approval history')}</h4>
         <ul>{(read.history || []).map((v) => <li key={v.id}>{v.versionNo} · {v.approvedByName} · {when(v.approvedAt, ar)} · {v.reason} · {v.evidenceFileName}</li>)}</ul>

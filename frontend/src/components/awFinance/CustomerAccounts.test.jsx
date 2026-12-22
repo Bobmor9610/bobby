@@ -8,7 +8,8 @@ let mockKey = 0;
 jest.mock('../../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => { mockKey += 1; return `k-${mockKey}`; }, default: {} }));
 jest.mock('../../repositories/financeRepository', () => ({ __esModule: true, default: { customers: jest.fn(), createCustomer: jest.fn(), updateCustomer: jest.fn(),
   statement: jest.fn(), saveBranch: jest.fn(), creditRefund: jest.fn(), downloadReport: jest.fn() } }));
-jest.mock('./IdentityCard', () => ({ __esModule: true, default: (p) => <button type="button" data-identity-card-mock={p.accountId} onClick={p.onApproved} /> }));
+let mockCardProps = null;
+jest.mock('./IdentityCard', () => ({ __esModule: true, default: (p) => { if (mockCardProps) mockCardProps.push(p); return <button type="button" data-identity-card-mock={p.accountId} onClick={p.onApproved} />; } }));
 jest.mock('../../hooks/useAwStatus', () => ({ __esModule: true, default: jest.fn() }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -473,4 +474,45 @@ test('after the identity card reports an approval the account list is fetched ag
   const before = finance.customers.mock.calls.length;
   await click('[data-identity-card-mock="3"]');
   expect(finance.customers.mock.calls.length).toBeGreaterThan(before);
+});
+
+const approvedAccount = { ...account, identityState: 'approved', identityVersionId: 12, legalNameEn: 'Co', crNumber: '7010000011', taxGroupVatNumber: '300000000000003' };
+const openEdit = async (acc) => {
+  finance.customers.mockResolvedValue({ items: [acc], nextCursor: null });
+  finance.statement.mockResolvedValue({ ...statement, account: acc });
+  finance.updateCustomer.mockResolvedValue(acc);
+  await render();
+  await click('button[data-account="3"]');
+  await click('button[data-action="edit-account"]');
+};
+
+test('an account with an approved identity locks the identity fields in the edit form and keeps the others editable', async () => {
+  await openEdit(approvedAccount);
+  for (const n of ['legalName', 'legalNameEn', 'vatNumber', 'crNumber', 'taxGroupVatNumber', 'city', 'line']) expect(container.querySelector(`input[name="${n}"]`).disabled).toBe(true);
+  expect(container.querySelector('select[name="vatStatus"]').disabled).toBe(true);
+  for (const n of ['invoiceRecipient', 'phone', 'paymentTermsDays']) expect(container.querySelector(`input[name="${n}"]`).disabled).toBe(false);
+  for (const n of ['invoiceChannel', 'status']) expect(container.querySelector(`select[name="${n}"]`).disabled).toBe(false);
+  expect(container.querySelector('[data-hint="identity-locked"]').textContent).toContain('بطاقة هوية الفوترة');
+  setValue(container.querySelector('input[name="invoiceRecipient"]'), 'ap@example.test');
+  await submit();
+  const payload = finance.updateCustomer.mock.calls[0][2];
+  expect(payload).toMatchObject({ legalName: 'شركة أ', legalNameEn: 'Co', vatStatus: 'registered', vatNumber: '300000000000003', crNumber: '7010000011',
+    taxGroupVatNumber: '300000000000003', invoiceRecipient: 'ap@example.test' });
+  expect(payload.address).toEqual({ city: 'جدة', line: 'شارع' });
+});
+
+test('an account without an approved identity keeps every edit field open', async () => {
+  await openEdit(account);
+  expect(container.querySelector('input[name="legalName"]').disabled).toBe(false);
+  expect(container.querySelector('[data-hint="identity-locked"]')).toBeNull();
+});
+
+test('admin (readOnly) gets the identity card in read-only mode and no edit button', async () => {
+  const cardProps = [];
+  mockCardProps = cardProps;
+  await render({ readOnly: true });
+  await click('button[data-account="3"]');
+  expect(container.querySelector('[data-identity-card-mock="3"]')).not.toBeNull();
+  expect(cardProps[cardProps.length - 1].readOnly).toBe(true);
+  expect(container.querySelector('button[data-action="edit-account"]')).toBeNull();
 });
