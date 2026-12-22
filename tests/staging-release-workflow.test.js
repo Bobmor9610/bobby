@@ -44,6 +44,13 @@ test('final five locked checks run unconditionally without another deploy', () =
   assert.doesNotMatch(workflow.slice(finalCheck), /npx wrangler deploy --env staging --config wrangler\.toml/);
 });
 
+// The relock version reaches 100% before every Cloudflare edge serves it; on 2026-12-22 the
+// edges answered a mix of 200 and 503 for the whole 40-second default window after a good relock.
+test('final locked check allows up to three minutes for the relock to reach every edge', () => {
+  const finalCheck = workflow.slice(workflow.indexOf('name: Always verify five locked 503 checks'));
+  assert.match(finalCheck, /staging:wait:locked -- --consecutive=5 --attempts=60 --interval-ms=3000 \|/);
+});
+
 test('workflow accepts optional role credentials with a required shared Staging fallback', () => {
   for (const name of [
     'E2E_ADMIN_EMAIL', 'E2E_ADMIN_PASSWORD',

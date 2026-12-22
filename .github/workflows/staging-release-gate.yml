@@ -312,7 +312,7 @@ jobs:
         if: ${{ always() }}
         run: |
           set -o pipefail
-          npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
+          npm run staging:wait:locked -- --consecutive=5 --attempts=60 --interval-ms=3000 | tee -a staging-release-gate.log
           echo "final_state=locked" >> staging-release-gate.log
 
       # Playwright's error-context.md holds an accessibility snapshot of the page at failure, including the
