@@ -10,7 +10,7 @@ Results are filled in as each step runs. "Pending" means not run yet.
 |---|---|
 | PR A (#190) merged to `main` | Done: `7bd0a2ad`, 2026-12-19 |
 | `npm run ops:staging-gate:remote` from `main` | Done: run 50413889549 succeeded at `7bd0a2ad` (applied the migration, deployed, ran E2E, relocked Staging) |
-| Staging migration history includes `20261219100000` | Pending: read-only check |
+| Staging migration history includes `20261219100000` | Partial: the gate step "Preview and apply Staging migrations" succeeded; a direct history read is pending (the Supabase connector was refused access to the Staging ref on 2026-12-22) |
 | Supabase security and performance advisors on the Staging ref: nothing new above INFO | Pending: read-only check |
 | `customer_identity_versions` and `daftra_outbox`: RLS on, no browser grants (`pg_class.relrowsecurity`, `has_table_privilege('anon', …)`) | Pending: read-only check |
 | PR B (screens) merged, then the gate run from `main` | Pending: owner approval |
@@ -58,7 +58,9 @@ Expected within one alert-cron firing:
 - Its other fields are unchanged.
 
 Then:
-- Edit the client by hand in the trial account and approve a version 2. Expected: `needs_attention` with `DAFTRA_CHANGED_IN_DAFTRA`, and both versions shown.
+- Approve a version 2. Then, after the approval and before the cron sends the row, edit the client by hand in the trial account. Expected: `needs_attention` with `DAFTRA_CHANGED_IN_DAFTRA`, and both versions shown field by field.
+  - A hand edit made before Preview is simply included in the diff.
+  - A hand edit made between Preview and Approve gets `DAFTRA_CHANGED_SINCE_PREVIEW` (409), and the accountant previews again.
 - Rejected data: try a VAT number the trial account refuses. If it refuses none, record that.
 - The duplicate test client was never modified: its `modified` time is unchanged.
 
