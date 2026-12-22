@@ -186,3 +186,8 @@ test('page snapshots that can hold typed credentials are removed before the evid
   assert.match(step, /find test-results -type f -name 'error-context\.md' -delete/);
   assert.match(step, /find playwright-report\/data -type f -name '\*\.md' -delete/);
 });
+
+test('the Daftra trial-account write check is opt-in and defaults to off', () => {
+  assert.match(workflow, /^\s+STAGING_DAFTRA_WRITE_CHECK: \$\{\{ vars\.STAGING_DAFTRA_WRITE_CHECK \|\| 'false' \}\}$/m);
+  assert.doesNotMatch(workflow, /DAFTRA_WRITES_ENABLED/);
+});
