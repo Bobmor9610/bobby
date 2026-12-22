@@ -1,22 +1,35 @@
 // edge-api/src/services/daftraOutboxRunner.js
 // Daftra client updates from approved billing identities (docs/superpowers/specs/2026-12-19-billing-identity-design.md
 // section 5). On the monitoring-alert cron, only when DAFTRA_WRITES_ENABLED is exactly "true" (a Worker secret, never in
-// wrangler.toml) and the D1 sync switch and key are set. One job at a time, at most five per firing:
+// wrangler.toml), DAFTRA_WRITE_ACCOUNT_IDS names the accounts that may be written ("*" for all; absent or invalid means
+// none), and the D1 sync switch and key are set. One job at a time, at most five per firing:
 // GET -> unseen change? stop -> already applied? verify -> full PUT -> GET verify. Never resends after a failed verification.
 // Writes only rows the database hands out (a linked primary link); never creates clients, invoices or ZATCA documents.
 // The claim's version is the token passed back to daftra_outbox_record. Logs carry ids, outcomes and codes only.
 import { DaftraError, getClient, isRetryableDaftraError, putClient } from "./daftraClients.js";
 import { isDaftraSyncEnabled } from "./daftraClientSync.js";
-import { buildDaftraPut, identityFingerprint, isSuspended, pickDaftraIdentity } from "./customerIdentity.js";
+import { buildDaftraPut, identityFingerprint, isSuspended, mismatchedKeys, pickDaftraIdentity } from "./customerIdentity.js";
 import { MONITORING_ALERT_CRON } from "./monitoringAlertService.js";
 
-export const isDaftraWritesEnabled = (env = {}) => env?.DAFTRA_WRITES_ENABLED === "true" && isDaftraSyncEnabled(env);
+const MAX_ALLOWED_ACCOUNTS = 200;
+
+// DAFTRA_WRITE_ACCOUNT_IDS: "*" -> every account (null for the claim); "12, 40" -> those customer account ids.
+// Anything else (absent, empty, a non-positive or non-integer id, too many ids) -> undefined: nothing is written.
+export function parseWriteAllowlist(value) {
+  const text = String(value ?? "").trim();
+  if (text === "*") return null;
+  if (!text) return undefined;
+  const ids = text.split(",").map((part) => part.trim());
+  if (ids.length > MAX_ALLOWED_ACCOUNTS || ids.some((id) => !/^[1-9][0-9]{0,15}$/.test(id))) return undefined;
+  const numbers = [...new Set(ids.map(Number))];
+  return numbers.every(Number.isSafeInteger) ? numbers : undefined;
+}
+
+export const isDaftraWritesEnabled = (env = {}) => env?.DAFTRA_WRITES_ENABLED === "true" && isDaftraSyncEnabled(env)
+  && parseWriteAllowlist(env?.DAFTRA_WRITE_ACCOUNT_IDS) !== undefined;
 
 // Compare cleaned values only: Daftra saves addresses with a leading space + zero-width space.
-function holds(current, payload) {
-  const wanted = pickDaftraIdentity(payload);
-  return Object.keys(payload).every((key) => current[key] === wanted[key]);
-}
+const holds = (current, payload) => mismatchedKeys(current, payload).length === 0;
 
 async function processJob(env, job, fetchImpl) {
   const id = Number(job.daftraClientId);
@@ -44,8 +57,10 @@ async function processJob(env, job, fetchImpl) {
 export async function runDaftraOutbox(env, { getDatabase, fetchImpl = fetch, logger = console, maxJobs = 5 } = {}) {
   const daftra = getDatabase(env).daftra;
   const outcomes = [];
+  const accountIds = parseWriteAllowlist(env?.DAFTRA_WRITE_ACCOUNT_IDS);
+  if (accountIds === undefined) return { processed: 0, outcomes };
   for (let i = 0; i < maxJobs; i += 1) {
-    const job = await daftra.claimOutbox({});
+    const job = await daftra.claimOutbox({ accountIds });
     if (!job) break;
     const r = await processJob(env, job, fetchImpl);
     await daftra.recordOutbox({ outboxId: job.id, expectedVersion: job.version, outcome: r.outcome, errorCode: r.errorCode || "",

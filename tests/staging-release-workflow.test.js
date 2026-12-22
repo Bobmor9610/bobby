@@ -197,4 +197,5 @@ test('page snapshots that can hold typed credentials are removed before the evid
 test('the Daftra trial-account write check is opt-in and defaults to off', () => {
   assert.match(workflow, /^\s+STAGING_DAFTRA_WRITE_CHECK: \$\{\{ vars\.STAGING_DAFTRA_WRITE_CHECK \|\| 'false' \}\}$/m);
   assert.doesNotMatch(workflow, /DAFTRA_WRITES_ENABLED/);
+  assert.doesNotMatch(workflow, /DAFTRA_WRITE_ACCOUNT_IDS/);
 });

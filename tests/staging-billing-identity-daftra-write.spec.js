@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto';
 //      previous cycle, read by the operator after the cron ran with DAFTRA_WRITES_ENABLED on Staging);
 //   2. links the trial client to a RentIT account if needed («إنشاء حساب»), previews the Daftra changes and approves a new
 //      identity version for that client, which queues one outbox row.
-// The Worker sends the row to Daftra only on the alert cron and only while DAFTRA_WRITES_ENABLED="true" (a Staging secret the
-// operator sets for the check and removes afterwards). This spec never calls Daftra itself and never touches other clients.
+// The Worker sends the row to Daftra only on the alert cron and only while DAFTRA_WRITES_ENABLED="true" and
+// DAFTRA_WRITE_ACCOUNT_IDS names this account (Staging secrets the operator sets for the check and removes afterwards). This spec never calls Daftra itself and never touches other clients.
 import { expect, test } from './staging-test.js';
 import { api, awSkipReason, expectOk, requireDeployedAw, signInAs } from './aw-v2-e2e-helpers.js';
 

@@ -88,7 +88,7 @@ declare f text; t text;
 begin
   foreach f in array array['public.cust_read_identity(bigint, bigint)',
     'public.cust_approve_identity(bigint, integer, jsonb, jsonb, uuid, text, bigint, text)',
-    'public.cust_identity_state(bigint)', 'public.cust_statement_buyer(bigint)', 'public.daftra_outbox_claim()',
+    'public.cust_identity_state(bigint)', 'public.cust_statement_buyer(bigint)', 'public.daftra_outbox_claim_accounts(bigint[])',
     'public.daftra_outbox_record(bigint, integer, text, text, text, jsonb)',
     'public.daftra_outbox_retry(bigint, integer, jsonb, uuid, text, bigint, text)'] loop
     if has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute') then
@@ -281,10 +281,10 @@ set local role service_role;
 do $$
 declare j jsonb; o public.daftra_outbox%rowtype; i integer;
 begin
-  j := public.daftra_outbox_claim();
+  j := public.daftra_outbox_claim_accounts(null);
   if j is null or j->>'status' <> 'sending' or (j->>'attempts')::int <> 1 or (j->>'daftraClientId')::bigint <> 990001 then
     raise exception 'claim wrong: %', j; end if;
-  if public.daftra_outbox_claim() is not null then raise exception 'a second claim found work while one is sending'; end if;
+  if public.daftra_outbox_claim_accounts(null) is not null then raise exception 'a second claim found work while one is sending'; end if;
   perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int, 'retry', 'DAFTRA_HTTP_503', '', null);
   select * into o from public.daftra_outbox where id = (j->>'id')::bigint;
   if o.status <> 'retry' or o.claimed_at is not null or o.next_attempt_at < now() + interval '4 minutes 59 seconds'
@@ -292,7 +292,7 @@ begin
     raise exception 'first retry should be 5 minutes'; end if;
   for i in 2..6 loop
     update public.daftra_outbox set next_attempt_at = now() - interval '1 second' where id = o.id;
-    j := public.daftra_outbox_claim();
+    j := public.daftra_outbox_claim_accounts(null);
     -- a stale claim token is refused
     begin
       perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int - 1, 'retry', 'DAFTRA_TIMEOUT', '', null);
@@ -332,7 +332,7 @@ begin
   if o.status <> 'queued' or o.attempts <> 0 or o.before->>'business_name' <> 'Changed in Daftra' then raise exception 'retry did not requeue'; end if;
   if (select count(*) from public.audit_logs where action = 'write_requeued' and target_type = 'daftra_outbox' and target_id = o.id::text) <> 1 then
     raise exception 'retry wrote no audit row'; end if;
-  j := public.daftra_outbox_claim();
+  j := public.daftra_outbox_claim_accounts(null);
   perform public.daftra_outbox_record((j->>'id')::bigint, (j->>'version')::int, 'done', '', '', jsonb_build_object('bn2', '7010000011'));
   if (select status from public.daftra_outbox where id = o.id) <> 'done' then raise exception 'done not recorded'; end if;
 end $$;
@@ -344,7 +344,7 @@ update public.daftra_outbox set status = 'queued', daftra_client_id = 990002, li
   where status = 'superseded';
 set local role service_role;
 do $$ begin
-  if public.daftra_outbox_claim() is not null then raise exception 'claimed a duplicate link'; end if;
+  if public.daftra_outbox_claim_accounts(null) is not null then raise exception 'claimed a duplicate link'; end if;
   if (select status || ':' || last_error from public.daftra_outbox where daftra_client_id = 990002) <> 'needs_attention:DAFTRA_LINK_NOT_PRIMARY' then
     raise exception 'duplicate row not parked'; end if;
 end $$;
@@ -354,7 +354,7 @@ reset role;
 update public.daftra_outbox set status = 'sending', claimed_at = now() - interval '16 minutes' where daftra_client_id = 990001 and status = 'done';
 set local role service_role;
 do $$ begin
-  perform public.daftra_outbox_claim();
+  perform public.daftra_outbox_claim_accounts(null);
   if (select last_error || ':' || attempts from public.daftra_outbox where daftra_client_id = 990001) <> 'DAFTRA_SENDING_STALE:2' then
     raise exception 'stale sending row not recovered'; end if;
   -- recovery returned the row to retry and the same call re-claimed it
@@ -366,7 +366,7 @@ reset role;
 update public.daftra_outbox set status = 'sending', attempts = 6, claimed_at = now() - interval '16 minutes' where daftra_client_id = 990001;
 set local role service_role;
 do $$ begin
-  perform public.daftra_outbox_claim();
+  perform public.daftra_outbox_claim_accounts(null);
   if (select status || ':' || last_error || ':' || attempts from public.daftra_outbox where daftra_client_id = 990001)
      <> 'needs_attention:DAFTRA_SENDING_STALE:6' then raise exception 'stale row at the limit not parked'; end if;
 end $$;
