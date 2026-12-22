@@ -1,83 +1,113 @@
 # Billing identity: Staging walk-through and trial-account write check
 
 Plan: `docs/superpowers/plans/2026-12-19-billing-identity.md`, Task 9. Production is out of scope.
-Every step that deploys, writes to the Staging database, changes a Staging secret or writes to the Daftra trial account needs the owner's approval for that action first.
-Results are filled in as each step runs. "Pending" means not run yet.
+The owner approved this whole section on Staging on 2026-12-22. That covered the merges, the gate runs, the Staging secret changes and the trial-account writes.
+Sections 2 to 4 run automatically in every Staging Release Gate: `tests/staging-billing-identity.spec.js` (#192). Section 5 runs only when the GitHub `staging` variable `STAGING_DAFTRA_WRITE_CHECK` is `true`: `tests/staging-billing-identity-daftra-write.spec.js` (#194).
 
 ## 1. Gate
 
 | Check | Result |
 |---|---|
 | PR A (#190) merged to `main` | Done: `7bd0a2ad`, 2026-12-19 |
-| `npm run ops:staging-gate:remote` from `main` | Done: run 50413889549 succeeded at `7bd0a2ad` (applied the migration, deployed, ran E2E, relocked Staging) |
-| Staging migration history includes `20261219100000` | Partial: the gate step "Preview and apply Staging migrations" succeeded; a direct history read is pending (the Supabase connector was refused access to the Staging ref on 2026-12-22) |
-| Supabase security and performance advisors on the Staging ref: nothing new above INFO | Pending: read-only check |
-| `customer_identity_versions` and `daftra_outbox`: RLS on, no browser grants (`pg_class.relrowsecurity`, `has_table_privilege('anon', …)`) | Pending: read-only check |
-| PR B (screens) merged, then the gate run from `main` | Pending: owner approval |
+| Gate from `main` after PR A | Done: run 50413889549 succeeded. It applied the migration, deployed, ran E2E and relocked Staging. |
+| Staging migration history includes `20261219100000` | Indirect only. The gate step "Preview and apply Staging migrations" succeeded, and the identity routes answer on Staging (sections 2 and 5). A direct history read is still pending: the Supabase connector is refused access to the Staging ref. |
+| Supabase security and performance advisors on the Staging ref | Pending, for the same reason. |
+| `customer_identity_versions` and `daftra_outbox`: RLS on, no browser grants | Pending, for the same reason. The migration enables RLS and grants nothing to `anon` or `authenticated`. |
+| PR B (#191) merged, then the gate run from `main` | Done: #191 merged `c5d3a07e`, plus #192 to #194. |
+| Gate runs on 2026-12-22 | Run 51062147120 failed before anything was deployed: GitHub's `CLOUDFLARE_API_TOKEN` was invalid, and the owner rotated it. Run 51064598077 failed on an unrelated admin sign-in (see the note below), and run 51069916583 on two auth tests that hit the old, locked version right after the window opened, a rollout delay. Staging was rolled back after each failure. Runs **51073964195** and **51079586175** succeeded: 72 passed, 3 skipped. |
+
+Note: in run 51064598077 the failed sign-in uploaded Playwright's `error-context.md`, which held the E2E admin password typed into the form. The artifact was deleted. The other 36 gate artifacts were scanned and none held a password. #193 now removes these page snapshots before every upload. The owner should rotate `E2E_ADMIN_PASSWORD`.
 
 ## 2. Writes off (Staging)
 
-`DAFTRA_WRITES_ENABLED` absent. Signed in as the Staging accountant E2E account on `staging.trkeebpro.app`:
+The test approves the synthetic company `[CHECK] شركة تجريبية` in the browser as the E2E accountant: it previews, uploads a synthetic PDF, gives a reason, chooses «RentIT فقط» and approves.
 
-1. Create the synthetic company `[CHECK] شركة تجريبية`.
-2. Upload a synthetic PDF as evidence.
-3. Fill in the identity, preview it, and approve it.
-
-Expected:
+Result, in gate runs 51064598077, 51069916583, 51073964195 and 51079586175: **passed**.
 - The card shows «معتمدة».
 - A history row shows the file name.
-- An outbox row is `queued`, but only when a Daftra link exists.
-- `wrangler tail` shows no `Daftra client update`.
-
-Result: Pending.
+- The version number rose.
+- No outbox row was queued.
+- Earlier versions are unchanged.
 
 ## 3. Refusals in the browser
 
 | Case | Expected | Result |
 |---|---|---|
-| Invalid VAT | Red row; Preview disabled | Pending |
-| Reason of 2 characters | Approve disabled | Pending |
-| A second tab approves with the old version | «تعارض في النسخة» | Pending |
+| Invalid VAT | The row is marked invalid; Preview is disabled | Passed |
+| Reason of 2 characters | Approve is disabled | Passed |
+| Approve with an old version (API, and a second session in the UI) | 409 `AW_VERSION_CONFLICT`; the card shows «تغيّر الطلب. أُعيد تحميله؛ راجع ثم أعد المحاولة.» | Passed |
 
 ## 4. Claim statement
 
-1. Issue a synthetic statement after an approval. Its heading shows the approved name.
-2. Approve a version 2 afterwards. The statement already issued does not change.
+Skipped, with a recorded reason. A claim statement needs a completed installation order, a claim and an entity source for this account, and the Staging seed has none. The snapshot buyer is covered by the SQL and component tests (`ClaimStatement.test.jsx`). Verifying it on Staging is still open.
 
-Result: Pending.
+## 5. Trial-account write check
 
-## 5. Trial-account write check (separate owner approval)
+Staging already pointed at the Daftra trial account: `DAFTRA_SUBDOMAIN`, `DAFTRA_API_KEY` and `DAFTRA_SYNC_ENABLED` were set. They were not changed.
 
-1. Set the Staging secrets `DAFTRA_SUBDOMAIN` and `DAFTRA_API_KEY` to the trial account. The owner saves the key in a mode-600 file, we run `wrangler secret put … < file`, then delete the file.
-2. Run a pull, link the Task 1 test client (trial client 7), and approve an identity.
-3. Set `DAFTRA_WRITES_ENABLED=true` on Staging only.
+Before the check, trial client 7 «[CHECK] شركة اختبار الهوية» had modified time `2026-12-19 01:09:52`. Clients 2 to 6 were last modified on 2026-12-17.
 
-Expected within one alert-cron firing:
-- The outbox row is `done`.
-- The trial client shows the new values.
-- Its other fields are unchanged.
+### First write
 
-Then:
-- Approve a version 2. Then, after the approval and before the cron sends the row, edit the client by hand in the trial account. Expected: `needs_attention` with `DAFTRA_CHANGED_IN_DAFTRA`, and both versions shown field by field.
-  - A hand edit made before Preview is simply included in the diff.
-  - A hand edit made between Preview and Approve gets `DAFTRA_CHANGED_SINCE_PREVIEW` (409), and the accountant previews again.
-- Rejected data: try a VAT number the trial account refuses. If it refuses none, record that.
-- The duplicate test client was never modified: its `modified` time is unchanged.
+1. Gate run 51073964195, with `STAGING_DAFTRA_WRITE_CHECK=true`:
+   - Account 6 was linked to trial client 7.
+   - Version 5 was approved.
+   - Outbox #1 was `queued`, covering `business_name`, `address1` and `address2`.
+2. `DAFTRA_WRITES_ENABLED=true` was set at 14:10Z. The cron at 14:12Z logged `Daftra client update {outboxId: 1, daftraClientId: 7, attempt: 1, outcome: "done"}`.
+3. The trial client then showed:
+   - `business_name` = «[CHECK] شركة اختبار الهوية المعتمدة»
+   - `address1` = «1234 شارع الاعتماد»
+   - `address2` = «حي الاختبار - 5678»
+   - unchanged: `bn1`, `bn2`, `city`, `state`, `postal_code`, `notes` and `type`
+   - modified time `2026-12-22 17:12:23`
+4. Clients 2 to 6 kept their modified times.
+5. The secret was deleted at 14:15Z. The next gate run read outbox #1 as `done`.
 
-Result: Pending.
+**Passed.**
+
+### Hand edit in Daftra
+
+1. Gate run 51079586175 approved version 8 (legal name «… المعتمدة 2»), and outbox #2 was `queued`.
+2. Then, by hand in the trial account, `address1` was set to «1234 شارع تعديل يدوي», plus a synthetic email, which this route requires. Modified time: `2026-12-22 17:35:58`.
+3. `DAFTRA_WRITES_ENABLED=true` was set from 14:36Z to 14:43Z. The cron logged `Daftra client update not done {outboxId: 2, outcome: "needs_attention", code: "DAFTRA_CHANGED_IN_DAFTRA"}`.
+4. The trial client was unchanged after that: the hand edit stayed, and the modified time is still `17:35:58`.
+
+**Passed.** Outbox #2 stays `needs_attention` for the accountant to decide.
+
+### Not run
+
+- **Rejected data:** sending a VAT number the trial account refuses was not attempted.
+- **Duplicates:** no duplicate role was used in these runs. The other trial clients were never modified.
 
 ## 6. Restore
 
-1. Remove `DAFTRA_WRITES_ENABLED` from Staging.
-2. Restore the Staging Daftra secrets to their previous state. Record which secrets were restored, never their values.
+- `DAFTRA_WRITES_ENABLED`: absent on Staging. The last delete was at 14:43Z, confirmed by `wrangler secret list`.
+- `DAFTRA_SUBDOMAIN`, `DAFTRA_API_KEY`, `DAFTRA_SYNC_ENABLED`: unchanged throughout; they still point at the trial account.
+- The GitHub `staging` variable `STAGING_DAFTRA_WRITE_CHECK` was deleted, so the write check is off again.
+- Trial client 7 keeps the synthetic test values, and outbox #2 stays `needs_attention`.
 
-Result: Pending.
+## Finding: Daftra has dedicated Saudi address fields (must fix before writes on Production)
 
-## Known follow-ups (from task reviews, not blockers)
+`daftra_get_client` returns `building_no`, `short_address`, `secondary_building_no` and `secondary_short_address`. Task 1 recorded "no dedicated fields" because it read the list and search shape, which omits them.
 
-- In the identity card, a Primary button is shown for a linked duplicate source, and the server rejects it.
-- The preview and outbox panels show raw field keys and error codes.
-- The Daftra source label is Arabic only, field errors lack `aria-describedby`, and mixed RTL strings have no `dir="auto"`.
-- The card's refresh swallows read errors.
-- The list badge has no border and no gap from the account name.
-- Missing tests: the admin read-only path in CustomerAccounts, and the address patterns in the card.
+Daftra's update tool documents the Saudi meaning of these fields:
+- `address1` is the street, saved as a pair with `building_no`.
+- `address2` is the secondary (additional) number, saved as a pair with `short_address`.
+- In each pair, the field left out of a write is saved empty.
+
+What this means for us:
+1. **Data loss.** `toDaftraIdentity` writes `address1` and `address2` without `building_no` and `short_address`. If an accountant filled those in Daftra, our PUT would blank them. They were empty on the trial client, so the check could not show it.
+2. **Wrong mapping for tax invoices.** We send `address1 = "<building> <street>"` and `address2 = "<district> - <additional>"`. The Saudi layout expects `building_no = building`, `address1 = street`, `address2 = additional number` and `short_address = short address`. The district probably belongs in `state`.
+
+Before `DAFTRA_WRITES_ENABLED` is ever set on Production:
+1. Confirm with the trial account where the district goes, and how a draft tax invoice's buyer block shows `building_no` and `short_address`.
+2. Change `DAFTRA_ADDRESS_MAPPING`, `DAFTRA_IDENTITY_KEYS` and the frontend labels, and make sure the full PUT carries `building_no` and `short_address`.
+3. Re-run section 5.
+
+## Known follow-ups (not blockers)
+
+- A retry after a lost response uploads the evidence file again. Bank and Settlement use the same pattern.
+- The invoice branch is not chosen yet.
+- There is no link to open the evidence file or the Daftra record.
+- The list badge has no border.
+- Production step 3, the first Zamil approval, is an owner decision: approve for RentIT only, or select Daftra record 5. The card offers both, and by default it preselects the linked record.
