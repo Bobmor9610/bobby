@@ -8,3 +8,8 @@
 .finance-timeline { display: grid; gap: var(--space-2); border-inline-start: 2px solid var(--line); padding-inline-start: var(--space-3); }
 .finance-totals { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: 0; }
 .finance-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+.identity-choose td, .identity-choose th, .identity-chosen th { background: var(--warn-bg); }
+.identity-missing td, .identity-missing th, .identity-invalid td { background: var(--bad-bg); }
+.identity-approved { color: var(--ok-fg); background: var(--ok-bg); }
+.identity-needs_decision { color: var(--warn-fg); background: var(--warn-bg); }
+.identity-incomplete { color: var(--bad-fg); background: var(--bad-bg); }

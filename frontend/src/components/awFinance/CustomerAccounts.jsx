@@ -5,6 +5,7 @@ import { formatSar, normalizeDecimalInput, positiveMoney } from '../../utils/awM
 import { AW_WRITES_OFF_TEXT, awV2ErrorKind, awV2Message } from '../../utils/awV2';
 import useAwCommand from '../awV2/useAwCommand';
 import CreditRefundForm from './CreditRefundForm';
+import IdentityCard from './IdentityCard';
 import { creditTypeWords, isUsableCreditSource } from './bankLineRules';
 
 const EMPTY = { kind: 'company', legalName: '', legalNameEn: '', vatStatus: 'unknown', vatNumber: '', crNumber: '', taxGroupVatNumber: '', city: '', line: '',
@@ -13,8 +14,11 @@ const KINDS = { company: ['شركة أو مؤسسة', 'Company'], individual: ['
 const VAT_STATUSES = { registered: ['مسجّل', 'Registered'], not_registered: ['غير مسجّل', 'Not registered'], unknown: ['غير معروف', 'Unknown'] };
 const CHANNELS = { email: ['بريد إلكتروني', 'Email'], whatsapp: ['واتساب', 'WhatsApp'], other: ['أخرى', 'Other'] };
 const STATUSES = { active: ['نشط', 'Active'], needs_review: ['يحتاج تحقق', 'Needs review'], inactive: ['موقوف', 'Inactive'] };
+const IDENTITY_BADGES = { approved: ['معتمدة', 'Approved'], needs_decision: ['يحتاج قرارًا', 'Needs a decision'], incomplete: ['ناقصة', 'Incomplete'] };
 const DOC_KINDS = { invoice: ['فاتورة خارجية', 'External invoice'], credit_note: ['إشعار دائن', 'Credit note'] };
 
+// Edit-form fields that belong to the approved billing identity (address = city and line).
+const IDENTITY_LOCKED = new Set(['legalName', 'legalNameEn', 'vatStatus', 'vatNumber', 'crNumber', 'taxGroupVatNumber', 'city', 'line']);
 const pickText = (map, key, ar) => (map[key] ? map[key][ar ? 0 : 1] : key || '—');
 const options = (map, ar) => Object.keys(map).map((value) => <option key={value} value={value}>{map[value][ar ? 0 : 1]}</option>);
 
@@ -154,7 +158,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
     setForm((f) => {
       if (!f || f.id !== fresh.id) return f;
       const next = formFromAccount(fresh);
-      Object.keys(touchedRef.current).forEach((key) => { if (key in next) next[key] = f[key]; });
+      Object.keys(touchedRef.current).forEach((key) => { if (key in next && !(fresh.identityVersionId && IDENTITY_LOCKED.has(key))) next[key] = f[key]; });
       return next;
     });
   }, []);
@@ -224,6 +228,9 @@ export default function CustomerAccounts({ lang, readOnly }) {
     setTouched((x) => ({ ...x, [key]: true, ...(key === 'vatStatus' ? { vatNumber: true } : {}) }));
     setForm((f) => ({ ...f, [key]: e.target.value }));
   };
+  // An account with an approved identity changes those fields only through a new approved version (the identity card).
+  const identityLocked = Boolean(form?.id && form.stored?.identityVersionId);
+  const lock = (name) => (identityLocked && IDENTITY_LOCKED.has(name) ? { disabled: true } : {});
   const errors = form ? accountErrors(form, ar) : {};
   const formValid = Boolean(form) && Object.keys(errors).length === 0;
   const save = (event) => {
@@ -263,20 +270,22 @@ export default function CustomerAccounts({ lang, readOnly }) {
       {!readOnly && !canWrite ? <p className="aw2-hint" role="status">{AW_WRITES_OFF_TEXT[ar ? 0 : 1]}</p> : null}
       {accounts.length === 0 ? <p className="aw2-hint">{t('لا توجد حسابات.', 'No accounts.')}</p> : null}
       <ul>{accounts.map((a) => <li key={a.id}><button type="button" className="btn-light" disabled={locked} data-account={a.id} aria-current={selectedId === a.id ? 'true' : undefined} onClick={() => choose(a)}>
-        {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}</button></li>)}</ul>
+        {a.legalName}{a.status === 'needs_review' ? ` · ${pickText(STATUSES, 'needs_review', ar)}` : ''}
+        {a.kind === 'company' && a.identityState ? <span className={`aw2-badge identity-${a.identityState}`} data-identity-badge={a.identityState}>{pickText(IDENTITY_BADGES, a.identityState, ar)}</span> : null}</button></li>)}</ul>
       {cursor ? <button type="button" className="btn-light" data-action="more-accounts" onClick={() => fetchAccounts(qRef.current, cursor)}>{t('تحميل المزيد', 'Load more')}</button> : null}
     </article>
     {form && !readOnly ? <form className="panel" data-form="account" onSubmit={save}>
       <h3>{form.id ? t('تعديل الحساب', 'Edit account') : t('حساب جديد', 'New account')}</h3>
+      {identityLocked ? <p className="aw2-hint" data-hint="identity-locked">{t('تُعدَّل هذه الحقول من بطاقة هوية الفوترة.', 'These fields are changed from the billing identity card.')}</p> : null}
       <label>{t('النوع', 'Kind')}<select name="kind" value={form.kind} onChange={set('kind')} disabled={Boolean(form.id)}>{options(KINDS, ar)}</select></label>
-      <label>{t('الاسم النظامي', 'Legal name')}<input aria-invalid={Boolean(touched.legalName && errors.legalName)} aria-describedby="err-legalName" name="legalName" value={form.legalName} onChange={set('legalName')} /></label><FieldError id="err-legalName" text={touched.legalName ? errors.legalName : ''} />
-      <label>{t('الاسم بالإنجليزية', 'English name')}<input name="legalNameEn" dir="ltr" value={form.legalNameEn} onChange={set('legalNameEn')} /></label>
-      <label>{t('التسجيل الضريبي', 'VAT status')}<select name="vatStatus" value={form.vatStatus} onChange={set('vatStatus')}>{options(VAT_STATUSES, ar)}</select></label>
-      <label>{t('الرقم الضريبي', 'VAT number')}<input aria-invalid={Boolean(touched.vatNumber && errors.vatNumber)} aria-describedby="err-vatNumber" name="vatNumber" inputMode="numeric" dir="ltr" value={form.vatNumber} onChange={set('vatNumber')} /></label><FieldError id="err-vatNumber" text={touched.vatNumber ? errors.vatNumber : ''} />
-      <label>{t('السجل التجاري', 'Commercial registration')}<input aria-invalid={Boolean(touched.crNumber && errors.crNumber)} aria-describedby="err-crNumber" name="crNumber" inputMode="numeric" dir="ltr" value={form.crNumber} onChange={set('crNumber')} /></label><FieldError id="err-crNumber" text={touched.crNumber ? errors.crNumber : ''} />
-      <label>{t('رقم المجموعة الضريبية', 'VAT group number')}<input aria-invalid={Boolean(touched.taxGroupVatNumber && errors.taxGroupVatNumber)} aria-describedby="err-taxGroupVatNumber" name="taxGroupVatNumber" inputMode="numeric" dir="ltr" value={form.taxGroupVatNumber} onChange={set('taxGroupVatNumber')} /></label><FieldError id="err-taxGroupVatNumber" text={touched.taxGroupVatNumber ? errors.taxGroupVatNumber : ''} />
-      <label>{t('المدينة', 'City')}<input aria-invalid={Boolean(touched.city && errors.city)} aria-describedby="err-city" name="city" value={form.city} onChange={set('city')} /></label><FieldError id="err-city" text={touched.city ? errors.city : ''} />
-      <label>{t('العنوان', 'Address')}<input aria-invalid={Boolean(touched.line && errors.line)} aria-describedby="err-line" name="line" value={form.line} onChange={set('line')} /></label><FieldError id="err-line" text={touched.line ? errors.line : ''} />
+      <label>{t('الاسم النظامي', 'Legal name')}<input aria-invalid={Boolean(touched.legalName && errors.legalName)} aria-describedby="err-legalName" name="legalName" {...lock('legalName')} value={form.legalName} onChange={set('legalName')} /></label><FieldError id="err-legalName" text={touched.legalName ? errors.legalName : ''} />
+      <label>{t('الاسم بالإنجليزية', 'English name')}<input name="legalNameEn" {...lock('legalNameEn')} dir="ltr" value={form.legalNameEn} onChange={set('legalNameEn')} /></label>
+      <label>{t('التسجيل الضريبي', 'VAT status')}<select name="vatStatus" {...lock('vatStatus')} value={form.vatStatus} onChange={set('vatStatus')}>{options(VAT_STATUSES, ar)}</select></label>
+      <label>{t('الرقم الضريبي', 'VAT number')}<input aria-invalid={Boolean(touched.vatNumber && errors.vatNumber)} aria-describedby="err-vatNumber" name="vatNumber" {...lock('vatNumber')} inputMode="numeric" dir="ltr" value={form.vatNumber} onChange={set('vatNumber')} /></label><FieldError id="err-vatNumber" text={touched.vatNumber ? errors.vatNumber : ''} />
+      <label>{t('السجل التجاري', 'Commercial registration')}<input aria-invalid={Boolean(touched.crNumber && errors.crNumber)} aria-describedby="err-crNumber" name="crNumber" {...lock('crNumber')} inputMode="numeric" dir="ltr" value={form.crNumber} onChange={set('crNumber')} /></label><FieldError id="err-crNumber" text={touched.crNumber ? errors.crNumber : ''} />
+      <label>{t('رقم المجموعة الضريبية', 'VAT group number')}<input aria-invalid={Boolean(touched.taxGroupVatNumber && errors.taxGroupVatNumber)} aria-describedby="err-taxGroupVatNumber" name="taxGroupVatNumber" {...lock('taxGroupVatNumber')} inputMode="numeric" dir="ltr" value={form.taxGroupVatNumber} onChange={set('taxGroupVatNumber')} /></label><FieldError id="err-taxGroupVatNumber" text={touched.taxGroupVatNumber ? errors.taxGroupVatNumber : ''} />
+      <label>{t('المدينة', 'City')}<input aria-invalid={Boolean(touched.city && errors.city)} aria-describedby="err-city" name="city" {...lock('city')} value={form.city} onChange={set('city')} /></label><FieldError id="err-city" text={touched.city ? errors.city : ''} />
+      <label>{t('العنوان', 'Address')}<input aria-invalid={Boolean(touched.line && errors.line)} aria-describedby="err-line" name="line" {...lock('line')} value={form.line} onChange={set('line')} /></label><FieldError id="err-line" text={touched.line ? errors.line : ''} />
       <label>{t('الجوال', 'Phone')}<input name="phone" inputMode="tel" dir="ltr" value={form.phone} onChange={set('phone')} /></label>
       <label>{t('قناة استلام الفواتير', 'Invoice channel')}<select name="invoiceChannel" value={form.invoiceChannel} onChange={set('invoiceChannel')}>{options(CHANNELS, ar)}</select></label>
       <label>{t('جهة الاستلام', 'Recipient')}<input name="invoiceRecipient" dir="ltr" value={form.invoiceRecipient} onChange={set('invoiceRecipient')} /></label>
@@ -289,6 +298,7 @@ export default function CustomerAccounts({ lang, readOnly }) {
     </form> : null}
     {selected ? <article className="panel"><h3>{selected.legalName}</h3>
       <p className="aw2-hint">{pickText(KINDS, selected.kind, ar)} · {t('التسجيل الضريبي', 'VAT')}: {pickText(VAT_STATUSES, selected.vatStatus, ar)} · {t('القناة', 'Channel')}: {pickText(CHANNELS, selected.invoiceChannel, ar)} · {pickText(STATUSES, selected.status, ar)}</p>
+      {selected.kind === 'company' ? <IdentityCard key={selected.id} lang={lang} accountId={selected.id} readOnly={readOnly} canWrite={canWrite} onApproved={reloadAccounts} /> : null}
       {!readOnly ? <button type="button" className="btn-light" data-action="edit-account" disabled={!canWrite || locked} onClick={() => { accountCmd.reset(); setMessage(''); touchedRef.current = {}; setTouched({}); setForm(formFromAccount(selected)); }}>{t('تعديل', 'Edit')}</button> : null}
       <div className="finance-tabs" role="tablist" aria-label={t('الفروع', 'Branches')}>
         <button type="button" role="tab" id={tabId(null)} aria-controls="customer-statement-panel" className="btn-light" aria-selected={branchId === null} disabled={locked} onClick={() => chooseBranch(null)}>{t('موحّد', 'Consolidated')}</button>

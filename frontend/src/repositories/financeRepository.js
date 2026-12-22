@@ -11,6 +11,11 @@ const repository = {
   saveBranch: (accountId, body, key) => data(api.post(`/accounting/customer-accounts/${accountId}/branches`, body, withKey(key))),
   statement: (accountId, branchId) => data(api.get(`/accounting/customer-accounts/${accountId}/statement`, { params: clean({ branchId }) })),
   openInvoices: (accountId) => data(api.get(`/accounting/customer-accounts/${accountId}/open-invoices`)),
+  identity: (accountId) => data(api.get(`/accounting/customer-accounts/${accountId}/identity`)),
+  previewIdentity: (accountId, body) => data(api.post(`/accounting/customer-accounts/${accountId}/identity/preview`, body)),
+  approveIdentity: (accountId, body, key) => data(api.post(`/accounting/customer-accounts/${accountId}/identity/approve`, body, withKey(key))),
+  retryIdentityWrite: (accountId, outboxId, body, key) =>
+    data(api.post(`/accounting/customer-accounts/${accountId}/identity/outbox/${outboxId}/retry`, body, withKey(key))),
   bankList: (params) => data(api.get('/accounting/bank-transactions', { params: clean(params) })),
   bankCreate: (body, key) => data(api.post('/accounting/bank-transactions', body, withKey(key))),
   remittanceCandidates: (bankId) => data(api.get(`/accounting/bank-transactions/${bankId}/remittance-candidates`)),
