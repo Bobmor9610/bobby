@@ -97,6 +97,17 @@ begin
   if has_table_privilege('anon', 'public.daftra_identity_checks', 'select')
      or has_table_privilege('authenticated', 'public.daftra_identity_checks', 'select') then raise exception 'browser reads checks'; end if;
   if not (select relrowsecurity from pg_class where oid = 'public.daftra_identity_checks'::regclass) then raise exception 'RLS off'; end if;
+  -- 20261224100000: service_role has exactly the intended table privileges (Production default privileges grant ALL).
+  foreach f in array array['public.daftra_sync_runs', 'public.daftra_clients', 'public.daftra_client_links', 'public.daftra_sync_events',
+    'public.customer_identity_versions', 'public.daftra_outbox', 'public.daftra_identity_checks'] loop
+    if has_table_privilege('service_role', f, 'delete') or has_table_privilege('service_role', f, 'truncate')
+       or has_table_privilege('service_role', f, 'references') or has_table_privilege('service_role', f, 'trigger') then
+      raise exception 'service_role has delete/truncate/references/trigger on %', f; end if;
+    if not has_table_privilege('service_role', f, 'select') or not has_table_privilege('service_role', f, 'insert') then
+      raise exception 'service_role cannot read or insert %', f; end if;
+  end loop;
+  if has_table_privilege('service_role', 'public.daftra_sync_events', 'update')
+     or has_table_privilege('service_role', 'public.customer_identity_versions', 'update') then raise exception 'append-only table updatable'; end if;
 end $$;
 
 set local role service_role;
