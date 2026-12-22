@@ -198,6 +198,7 @@ const MESSAGES = Object.freeze({
   FIN_BRANCH_INVALID: ['الفرع المختار غير صالح لهذا الحساب.', 'The chosen branch is not valid for this account.'],
   DAFTRA_BEFORE_REQUIRED: ['تعذّرت قراءة سجل دفترة قبل الاعتماد. اضغط «معاينة» من جديد.', 'The Daftra record could not be read before approval. Preview again.'],
   DAFTRA_CHANGED_IN_DAFTRA: ['عُدّل سجل دفترة يدويًا بعد الاعتماد.', 'The Daftra record was edited by hand after approval.'],
+  DAFTRA_PAYLOAD_STALE: ['اعتُمد هذا التحديث بصيغة العنوان القديمة، فلم يُرسل إلى دفترة. اعتمد الهوية مرة أخرى.', 'This update was approved in the old address format and was not sent to Daftra. Approve the identity again.'],
   DAFTRA_CLIENT_SUSPENDED: ['سجل العميل موقوف في دفترة.', 'The client record is suspended in Daftra.'],
   DAFTRA_VERIFY_MISMATCH: ['كُتب التحديث لكن القيم في دفترة لا تطابق المعتمد.', 'The update was written but the values in Daftra do not match the approved ones.'],
   DAFTRA_WRITE_FAILED: ['فشلت كتابة التحديث في دفترة.', 'Writing the update to Daftra failed.'],
