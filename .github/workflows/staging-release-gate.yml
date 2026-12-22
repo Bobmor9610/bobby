@@ -53,6 +53,7 @@ jobs:
       E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
       STAGING_ZAMIL_RUNNER_ENABLED: ${{ vars.STAGING_ZAMIL_RUNNER_ENABLED || 'false' }}
       STAGING_PUSH_REPLAY_CRON_ENABLED: ${{ vars.STAGING_PUSH_REPLAY_CRON_ENABLED || 'false' }}
+      STAGING_DAFTRA_WRITE_CHECK: ${{ vars.STAGING_DAFTRA_WRITE_CHECK || 'false' }}
       STAGING_SMOKE_WINDOW_HEADER: ${{ secrets.STAGING_SMOKE_WINDOW_HEADER }}
     steps:
       - name: Check out release candidate
