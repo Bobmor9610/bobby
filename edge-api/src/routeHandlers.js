@@ -1,4 +1,9 @@
+import { createCustomerOrderAccess, createCustomerLinkManagement } from "./services/customerOrderAccess.js";
+
+const customerOrderAccess = createCustomerOrderAccess();
+
 export function createRouteHandlers(deps = {}) {
+  const manageCustomerLink = createCustomerLinkManagement({ requireRoles: deps.requireRoles });
   const {
     json,
     getDesktopAppStatus,
@@ -473,6 +478,12 @@ export function createRouteHandlers(deps = {}) {
     projectUploaderAccessSet: ({ request, id, env }) => setProjectUploaderAccess(request, id, env),
     projectAuditList: ({ request, id, url, env }) => listProjectAudit(request, id, url, env),
     projectWorkspace: ({ request, id, env }) => getProjectWorkspace(request, id, env),
+    staffCustomerLinkRead: ({ request, params, env }) => manageCustomerLink("read", request, params, env),
+    staffCustomerLinkIssue: ({ request, params, env }) => manageCustomerLink("issue", request, params, env),
+    staffCustomerLinkRevoke: ({ request, params, env }) => manageCustomerLink("revoke", request, params, env),
+    customerAccessStart: ({ request, env }) => customerOrderAccess("start", request, env),
+    customerAccessVerify: ({ request, env }) => customerOrderAccess("verify", request, env),
+    customerAccessSession: ({ request, env }) => customerOrderAccess("session", request, env),
     customerProjectsList: ({ request, env }) => listCustomerProjects(request, env),
     customerSchoolSubmissions: ({ request, id, siteId, env }) => listSchoolCustomerSubmissions(request, id, siteId, env),
     customerSchoolSubmit: ({ request, id, siteId, env }) => submitSchoolCustomerSubmission(request, id, siteId, env),

@@ -38,6 +38,7 @@ export function readWhatsAppSettingsFromEnv(env = {}) {
     accessToken: String(env.WHATSAPP_ACCESS_TOKEN || env.META_ACCESS_TOKEN || "").trim(),
     phoneNumberId: String(env.WHATSAPP_PHONE_NUMBER_ID || "").trim(),
     graphVersion: String(env.WHATSAPP_GRAPH_VERSION || "v25.0").trim(),
+    accessCodeTemplateName: String(env.WHATSAPP_ACCESS_CODE_TEMPLATE_NAME || "").trim(),
     defaultTemplateName: String(env.WHATSAPP_DEFAULT_TEMPLATE_NAME || "order_update_ar").trim(),
     defaultTemplateLanguage: String(env.WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE || "ar").trim(),
     businessDisplayName: String(env.WHATSAPP_BUSINESS_DISPLAY_NAME || "kumeel work").trim(),
@@ -287,6 +288,45 @@ export async function sendWhatsAppTemplateMessage(
     },
     fetchImpl
   );
+}
+
+// The caller must resolve the authorized recipient before handing it to this transport.
+export async function sendCustomerAccessCode(settings, recipient, code, fetchImpl = fetch) {
+  if (!isWhatsAppCloudConfigured(settings) || !settings.accessCodeTemplateName) {
+    throw new Error("Customer access code messaging is not configured.");
+  }
+  if (typeof recipient !== "string" || !/^\+?[1-9]\d{7,14}$/.test(recipient)) {
+    throw new Error("An international recipient number is required.");
+  }
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) {
+    throw new Error("A six-digit access code is required.");
+  }
+
+  const parameters = [{ type: "text", text: code }];
+  let response;
+  try {
+    response = await callWhatsAppGraphApi(settings, {
+      messaging_product: "whatsapp",
+      to: recipient.replace(/^\+/, ""),
+      type: "template",
+      template: {
+        name: settings.accessCodeTemplateName,
+        language: { code: "ar" },
+        components: [
+          { type: "body", parameters },
+          { type: "button", sub_type: "url", index: "0", parameters },
+        ],
+      },
+    }, fetchImpl);
+  } catch {
+    // Provider and transport errors can echo the submitted code.
+    throw new Error("WhatsApp access code submission could not be confirmed.");
+  }
+  const messageId = response?.messages?.[0]?.id;
+  if (typeof messageId !== "string" || !messageId.trim()) {
+    throw new Error("WhatsApp access code submission could not be confirmed.");
+  }
+  return { messageId };
 }
 
 export async function sendOrderWhatsAppMessage(env, order, options = {}, fetchImpl = fetch) {

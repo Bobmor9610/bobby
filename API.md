@@ -1323,3 +1323,19 @@ customer-service workspace before reading any team or summary data. Existing adm
 Excel-uploader behavior is retained. The handler lives in `operationsReadService`; customer service continues to use
 its dedicated engagement/customer-file reads and catalog-only intake reference data. This is a local correction,
 not a statement about the currently deployed environment.
+
+## Customer order link verification
+
+The guest page at `/customer/access#<random-link>` exchanges an explicitly provisioned beneficiary link through the same-origin frontend gateway. The fragment is removed from the address bar. Existing project customers keep their protected `/customer` workspace.
+
+| Method and path | Input and outcome |
+|---|---|
+| POST /api/customer/access/challenges | JSON `{link}`. A well-formed link returns 202 with an opaque challengeId. The server selects the attested recipient from the grant. Unknown and throttled links also return 202. Provider acceptance is not proof of delivery. |
+| POST /api/customer/access/challenges/verify | JSON `{challengeId,code}`. One successful verification issues a 15-minute Secure, HttpOnly, SameSite=Strict guest cookie. Invalid, exhausted, expired or consumed challenges return 401. |
+| GET /api/customer/access/session | Returns only the linked order reference; a missing, expired or revoked guest session returns 401. |
+
+Opt-in via CUSTOMER_ORDER_ACCESS_ENABLED=true and a dedicated high-entropy Worker secret CUSTOMER_ORDER_ACCESS_SECRET (at least 32 characters). Sending requires the existing WhatsApp Cloud settings and the Arabic authentication template selected by WHATSAPP_ACCESS_CODE_TEMPLATE_NAME. Both POSTs require an allowed browser origin and a JSON payload of at most 1 KiB. All three routes use the authentication rate-limit policy. No staff role or project access is issued. Link issuance and beneficiary attestation are prerequisites and are outside these public routes.
+
+### Staff management of guest links
+
+Under `/api/customer-service/orders/:id/access-link`, GET reads the attested order name, eligible normalized contacts, current grant version/expiry and an opaque UUID revision. The client must echo the most recently read revision on mutation. POST requires explicit confirmation, the observed customer name, a selected stored contact and that revision. Success (201) returns the relative guest URL once. POST to the `/revoke` suffix requires the observed grant version and revision. A stale mutation returns 409; refresh the status before taking another action. The interface supports manual delivery of the newly issued link. Each mutation rechecks the active admin/customer_service workspace role and allowed origin. The same CUSTOMER_ORDER_ACCESS_ENABLED flag controls these routes.

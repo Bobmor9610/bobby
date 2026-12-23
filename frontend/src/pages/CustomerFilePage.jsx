@@ -5,7 +5,7 @@ import { useLang } from '../context/LangContext';
 import customerServiceRepository from '../repositories/customerServiceRepository';
 import { normalizeSaudiPhoneNumber } from '../services/api';
 
-export default function CustomerFilePage() {
+export default function CustomerFilePage({ canManageCustomerLinks = false }) {
   const { phone = '' } = useParams();
   const { lang } = useLang();
   const [customerFile, setCustomerFile] = React.useState(null);
@@ -41,6 +41,7 @@ export default function CustomerFilePage() {
     <section className="workspace-page">
       {error ? <p className="program-control-alert">{error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر تحميل ملف العميل' : 'Unable to load customer file')}</p> : null}
       <CustomerFile
+        canManageCustomerLinks={canManageCustomerLinks}
         customerFile={customerFile}
         lang={lang}
         loading={loading}

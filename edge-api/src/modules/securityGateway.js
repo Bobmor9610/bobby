@@ -239,6 +239,7 @@ function resolveRateLimitPolicy(path, method = "GET") {
   if (path === "/app-status") return "api";
   if (String(path || "").startsWith("/admin/api/")) return "auth";
   if (!String(path || "").startsWith("/api/")) return "";
+  if (String(path).startsWith("/api/customer/access/")) return "auth";
   if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
   if (method === "POST" && (CUSTOMER_SCHOOL_SUBMISSION_PATH.test(String(path)) || AW_REFUND_PROOF_UPLOAD_PATH.test(String(path)) || FINANCE_FILE_UPLOAD_PATH.test(String(path))
     || COPPER_RECEIPT_UPLOAD_PATH.test(String(path)))) return "customerUpload";
