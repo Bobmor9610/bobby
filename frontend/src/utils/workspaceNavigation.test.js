@@ -348,6 +348,12 @@ describe('finance navigation', () => {
     expect(admin({ financeEnabled: true, daftraEnabled: true })).toContain('/admin/accounting/daftra-clients');
   });
 
+  it('puts the accountant setup guide first among the finance items, only when finance is on', () => {
+    const acc = (opts) => paths(getWorkspaceNavSections('accountant', financeLabels, '/accountant', { role: 'accountant' }, opts));
+    expect(acc({ financeEnabled: true }).slice(0, 3)).toEqual(['/accountant', '/accountant/additional-works', '/accountant/setup']);
+    expect(acc({ financeEnabled: false })).not.toContain('/accountant/setup');
+  });
+
   it('adds the installation accounting item only when finance and the installation switch are both on', () => {
     const acc = (opts) => paths(getWorkspaceNavSections('accountant', financeLabels, '/accountant', { role: 'accountant' }, opts));
     expect(acc({ financeEnabled: true })).not.toContain('/accountant/installations');

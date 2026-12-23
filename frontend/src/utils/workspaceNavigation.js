@@ -333,6 +333,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
 
   if (role === 'accountant') {
     const financeItems = navigation.financeEnabled ? [
+      item(`${workspaceBasePath}/setup`, labels.setupGuide, 'book'),
       item(`${workspaceBasePath}/requests`, labels.awRequests, 'clipboard'),
       item(`${workspaceBasePath}/customers`, labels.customerAccounts, 'users'),
       item(`${workspaceBasePath}/bank`, labels.bankReconciliation, 'activity'),
