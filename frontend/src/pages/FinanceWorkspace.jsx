@@ -10,6 +10,7 @@ import BankReconciliation from '../components/awFinance/BankReconciliation';
 import ContractorSettlement from '../components/awFinance/ContractorSettlement';
 import FinanceReports from '../components/awFinance/FinanceReports';
 import DaftraClients from '../components/awFinance/DaftraClients';
+import AccountantSetupGuide from '../components/awFinance/AccountantSetupGuide';
 import '../components/awFinance/AwFinance.css';
 
 const TITLES = {
@@ -20,6 +21,7 @@ const TITLES = {
   contractors: ['تسويات المقاولين', 'Contractor settlement'],
   reports: ['التقارير المالية', 'Finance reports'],
   daftra: ['عملاء دفترة', 'Daftra clients'],
+  setup: ['خطوات إكمال النظام', 'Finish setting up'],
 };
 
 export default function FinanceWorkspace({ view = 'requests' }) {
@@ -50,6 +52,7 @@ export default function FinanceWorkspace({ view = 'requests' }) {
                 : view === 'contractors' ? <ContractorSettlement {...props} isSystemOwner={status.isSystemOwner} />
                   : view === 'reports' ? <FinanceReports {...props} />
                     : view === 'daftra' ? <DaftraClients {...props} />
+                    : view === 'setup' ? <AccountantSetupGuide lang={lang} basePath={basePath} />
                     : <AwQueues {...props} />}
     </section>
   );

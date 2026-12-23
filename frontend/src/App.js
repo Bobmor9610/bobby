@@ -243,6 +243,7 @@ function AppChrome() {
             <Route path="/accountant/reports" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="reports" /></ProtectedRoute>} />
             <Route path="/accountant/installations" element={<ProtectedRoute allowedRoles={['accountant']}><InstallationAccounting /></ProtectedRoute>} />
             <Route path="/accountant/installations/:section" element={<ProtectedRoute allowedRoles={['accountant']}><InstallationAccounting /></ProtectedRoute>} />
+            <Route path="/accountant/setup" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="setup" /></ProtectedRoute>} />
             <Route path="/accountant/daftra-clients" element={<ProtectedRoute allowedRoles={['accountant']}><FinanceWorkspace view="daftra" /></ProtectedRoute>} />
             <Route path="/admin/accounting" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace readOnly /></FinanceAdminGate></ProtectedRoute>} />
             <Route path="/admin/accounting/additional-works" element={<ProtectedRoute allowedRoles={['admin']}><FinanceAdminGate><AccountantWorkspace view="additional-works" readOnly /></FinanceAdminGate></ProtectedRoute>} />
