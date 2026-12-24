@@ -9,6 +9,7 @@ jest.mock('react-router-dom', () => {
   Object.assign(global, { TextDecoder, TextEncoder });
   return jest.requireActual('react-router');
 });
+jest.mock('../components/awFinance/AccountantDashboard', () => ({ __esModule: true, default: ({ basePath }) => <div data-testid="dashboard" data-base={basePath} /> }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'ar' }) }));
 let mockRole = 'accountant';
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
@@ -35,10 +36,18 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 
-test('overview links to the accounting queue without fetching it', async () => {
+test('the accountant overview is the dashboard and does not fetch the queue', async () => {
   await renderPage();
   expect(container.querySelector('h1').textContent).toBe('المحاسبة');
-  expect(container.querySelector('a[href="/accountant/additional-works"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="dashboard"]').getAttribute('data-base')).toBe('/accountant');
+  expect(repository.listAccounting).not.toHaveBeenCalled();
+});
+
+test('the admin read-only overview keeps the plain card linking to the queue', async () => {
+  mockRole = 'admin';
+  await renderPage({ readOnly: true });
+  expect(container.querySelector('[data-testid="dashboard"]')).toBeNull();
+  expect(container.querySelector('a[href="/admin/accounting/additional-works"]')).not.toBeNull();
   expect(repository.listAccounting).not.toHaveBeenCalled();
 });
 
