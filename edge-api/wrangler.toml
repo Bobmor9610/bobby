@@ -276,6 +276,15 @@ X_FRAME_OPTIONS = "DENY"
 X_CONTENT_TYPE_OPTIONS = "nosniff"
 X_XSS_PROTECTION = "1; mode=block"
 REFERRER_POLICY = "strict-origin-when-cross-origin"
+# Zamil sync stale alert (src/services/zamilSyncStaleAlert.js): off until the destination address is verified in
+# Cloudflare Email Routing and the owner turns it on.
+SYNC_STALE_ALERT_ENABLED = "false"
+OPS_ALERT_EMAIL_FROM = "alerts@trkeebpro.app"
+OPS_ALERT_EMAIL_TO = "bobkumeel@gmail.com"
+
+[[env.staging.send_email]]
+name = "OPS_ALERT_EMAIL"
+destination_address = "bobkumeel@gmail.com"
 
 [[env.staging.services]]
 binding = "ZAMIL_SIMULATOR"
