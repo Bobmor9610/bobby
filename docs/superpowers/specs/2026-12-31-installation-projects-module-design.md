@@ -349,3 +349,49 @@ with `securityGateway`, rate limits, request size limits, request IDs and audit 
    other equipment types have none. The documents-receipt sheet selects up to 8 completed
    certificate rows from any sites of the project, as in the tracker, using actual installed
    quantity.
+
+## 13. Field-practice additions (owner approved 2026-12-31: items 1–6 in v1, 7–9 later)
+
+These come from comparing the design with Tarkeeb Pro (`src/domain/types.ts`, `readiness.ts`,
+`serialNumbers.ts`) and common split/window commissioning and handover checklists. Where they
+conflict with earlier sections, this section wins.
+
+1. **Deliveries.** New `work_deliveries`: id, site_id, equipment_type_id, qty, planned_date,
+   delivered_at, status (`scheduled`, `in_transit`, `delivered`, `partial`, `problem`), vehicle,
+   driver, reference_number, receiving_person, note, created_by. delivered_qty per line is
+   derived (sum of delivered/partial). The site page "المورَّد" column reads it. Readiness check
+   `ac_delivered` is derived: delivered_qty ≥ remaining planned for the plan item's quantity.
+   Recording an install above delivered_qty is a warning, not a block.
+2. **Serial numbers.** New `work_unit_serials`: id, site_id, equipment_type_id, unit_part
+   (`split_indoor`, `split_outdoor`, `window`), serial (normalized key unique per project),
+   model, photo_ref, install_record_id (nullable), recorded_by, created_at, voided_at/by/reason.
+   A split unit has an indoor and an outdoor serial; window has one. Capture from the phone with a
+   label photo; port `serialSuggestions` / `validateReviewedSerial` for OCR text suggestions
+   (OCR itself may be a later step; manual entry plus photo is enough for v1). Serials are
+   optional per record but the inspection checklist shows "serials captured X / installed Y".
+   Export per project (port `serialExport`).
+3. **Richer daily record.** `work_install_records` gains removed_old_qty (int ≥ 0), start_time,
+   finish_time. A team-day note `work_team_days` (team_id, work_date, delay_minutes, delay_reason
+   from the fixed list: delivery_delay, school_access, school_coordination, material_shortage,
+   electrical_issue, drainage_issue, technical_issue, vehicle_transport, team_absence,
+   client_instruction, additional_work, other, plus free note). "Teams far below plan" on the home
+   page shows this reason; reports group delays by reason.
+4. **Inspection checklist.** Per equipment type the project has a checklist (seeded: test run OK,
+   drain test with water OK, no leaks, site clean, remote/controller works, unit labelled, photos
+   of indoor and outdoor unit). Items are editable per project; no hard-coded pressure or vacuum
+   values (they vary by manufacturer). `work_inspections` stores the checklist result as jsonb with
+   each item ok/not ok/n_a and photos; approve requires all mandatory items ok or n_a.
+5. **Readiness = Tarkeeb Pro's eight conditions.** access_confirmed, install_date_agreed,
+   ac_delivered (derived, item 1), qty_available, location_understood, removal_permitted,
+   materials_available, no_blocking_issue (derived from open blockers). The project chooses which
+   are mandatory. The operations manager may override a missing mandatory condition with a reason;
+   the override stays visible on the site and the board. §12.2 (`not_checked` does not block)
+   still applies.
+6. **Offline recording on the phone.** Install records, serials and messages written while
+   offline are queued in the browser (IndexedDB) with their `client_request_id` and sent when the
+   connection returns; the server treats a repeated id as the same write. The phone shows
+   "waiting to send (n)". Photos upload with the queued item.
+
+Later (not v1): 7. post-handover complaints and warranty cases linked to site and serial;
+8. materials consumed per site, including extra copper, later linked to the accounting copper
+claims; 9. a per-site difficulty factor (floor height, crane) that lowers team capacity.
