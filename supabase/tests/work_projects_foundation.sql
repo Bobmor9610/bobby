@@ -78,6 +78,10 @@ begin
   begin update public.work_site_lines set equipment_type_id = win where id = line; assert false, 'line movable';
   exception when insufficient_privilege then null; end;
 
+  -- stays unvoided, for the owner-level guard checks below
+  insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
+  values (p, s, split, current_date, 1, 990103, 'wp-check-live');
+
   update public.work_sites set lifecycle = 'cancelled' where id = s;
   begin
     insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
@@ -105,6 +109,65 @@ begin
     exception when raise_exception then assert sqlerrm like '%immutable%', sqlerrm; end;
   end loop;
 end $$;
+-- As the owner (past the column grants): a record only ever changes by being voided, once.
+do $$
+declare q text; live bigint; voided bigint;
+begin
+  select id into live from public.work_install_records where client_request_id = 'wp-check-live';
+  select id into voided from public.work_install_records where client_request_id = 'wp-check-1';
+  foreach q in array array[
+    format('update public.work_install_records set voided_at = null, voided_by = null, void_reason = null where id = %s', voided),
+    format('update public.work_install_records set voided_at = now() + interval ''1 day'' where id = %s', voided),
+    format('update public.work_install_records set void_reason = ''other'' where id = %s', voided),
+    format('update public.work_install_records set qty = 2 where id = %s', live),
+    format('update public.work_install_records set site_id = site_id + 1 where id = %s', live),
+    format('update public.work_install_records set equipment_type_id = equipment_type_id + 1 where id = %s', live),
+    format('update public.work_install_records set project_id = project_id + 1 where id = %s', live),
+    format('update public.work_install_records set work_date = work_date - 1 where id = %s', live),
+    format('update public.work_install_records set recorded_by_user_id = 990101 where id = %s', live),
+    format('update public.work_install_records set client_request_id = ''wp-check-other'' where id = %s', live),
+    format('update public.work_install_records set voided_at = now(), voided_by = 990102, void_reason = ''x'', qty = 2 where id = %s', live),
+    format('update public.work_install_records set voided_at = now() where id = %s', live),
+    format('update public.work_install_records set voided_at = now(), voided_by = 990102, void_reason = ''  '' where id = %s', live),
+    format('update public.work_install_records set voided_at = now(), voided_by = 990102, void_reason = repeat(''x'', 501) where id = %s', live)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  update public.work_install_records set voided_at = now(), voided_by = 990102, void_reason = repeat('x', 500) where id = live;
+end $$;
+-- A line or record cannot mix projects, neither when written nor by moving its parent.
+do $$
+declare q text; s bigint; p2 bigint; foreign_type bigint;
+begin
+  select id into s from public.work_sites where site_code = '90001';
+  select id into p2 from public.work_projects where name = 'Other Project';
+  insert into public.work_equipment_types (project_id, code, label_ar, default_daily_capacity)
+  values (p2, 'split', 'سبليت', 4) returning id into foreign_type;
+  foreach q in array array[
+    format('insert into public.work_site_lines (site_id, equipment_type_id, planned_qty) values (%s, %s, 1)', s, foreign_type),
+    format('update public.work_site_lines set equipment_type_id = %s where site_id = %s', foreign_type, s),
+    format('update public.work_sites set project_id = %s where id = %s', p2, s),
+    format('update public.work_equipment_types set project_id = project_id + 1 where id = %s', foreign_type)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+end $$;
+-- The record's same-project rule is a composite foreign key; show it holds without the insert guard.
+update public.work_sites set lifecycle = 'open' where site_code = '90001';
+alter table public.work_install_records disable trigger work_install_records_guard;
+do $$
+begin
+  begin
+    insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
+    select s.project_id, s.id, e.id, current_date, 1, 990103, 'wp-check-foreign'
+    from public.work_sites s, public.work_equipment_types e
+    where s.site_code = '90001' and e.project_id <> s.project_id;
+    assert false, 'record with another project''s equipment type accepted';
+  exception when foreign_key_violation then null; end;
+end $$;
+alter table public.work_install_records enable trigger work_install_records_guard;
 -- RLS everywhere; no client access; no delete or truncate for any application role.
 do $$
 declare t regclass; f regprocedure; r text; n int := 0;

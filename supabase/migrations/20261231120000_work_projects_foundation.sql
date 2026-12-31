@@ -4,6 +4,8 @@
 -- The database holds the invariants, so no caller can break them:
 --   * planned_qty - cancelled_qty >= installed quantity on every site line;
 --   * no install on a cancelled or closed site, or beyond the remaining quantity;
+--   * an install record is never edited, only voided once;
+--   * a line's or record's site and equipment type belong to one project;
 --   * history and command receipts are never changed or deleted;
 --   * no application role may delete any work_* row.
 --
@@ -11,6 +13,7 @@
 -- service_role after Worker authorization. Errors are stable codes (message = code):
 --   WORK_QTY_BELOW_INSTALLED   planned less cancelled would fall below what is installed
 --   WORK_SITE_NOT_OPEN         recording on a cancelled or closed site
+--   WORK_INPUT_INVALID         editing a record other than voiding it once, or mixing projects
 
 create table public.work_projects (
   id bigint generated always as identity primary key,
@@ -196,6 +199,50 @@ create trigger work_site_lines_guard
   before update on public.work_site_lines
   for each row execute function public.work_guard_site_line();
 
+create function public.work_guard_line_project()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.work_sites s join public.work_equipment_types e on e.project_id = s.project_id
+    where s.id = new.site_id and e.id = new.equipment_type_id
+  ) then
+    raise exception 'WORK_INPUT_INVALID';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger work_site_lines_project_guard
+  before insert or update of site_id, equipment_type_id on public.work_site_lines
+  for each row execute function public.work_guard_line_project();
+
+-- Sites and equipment types never change project, so lines cannot be mixed afterwards.
+create function public.work_guard_project_fixed()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.project_id is distinct from old.project_id then
+    raise exception 'WORK_INPUT_INVALID';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger work_sites_project_fixed
+  before update of project_id on public.work_sites
+  for each row execute function public.work_guard_project_fixed();
+
+create trigger work_equipment_types_project_fixed
+  before update of project_id on public.work_equipment_types
+  for each row execute function public.work_guard_project_fixed();
+
 create function public.work_guard_install_record()
 returns trigger
 language plpgsql
@@ -224,6 +271,30 @@ $$;
 create trigger work_install_records_guard
   before insert on public.work_install_records
   for each row execute function public.work_guard_install_record();
+
+-- The only change a record allows is being voided, once, with who and why.
+create function public.work_guard_install_void()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  void_columns constant text[] := array['voided_at', 'voided_by', 'void_reason'];
+begin
+  if old.voided_at is not null
+    or new.voided_at is null or new.voided_by is null
+    or length(btrim(coalesce(new.void_reason, ''))) not between 1 and 500
+    or (to_jsonb(new) - void_columns) is distinct from (to_jsonb(old) - void_columns) then
+    raise exception 'WORK_INPUT_INVALID';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger work_install_records_void_guard
+  before update on public.work_install_records
+  for each row execute function public.work_guard_install_void();
 
 create function public.work_guard_immutable()
 returns trigger
@@ -271,7 +342,7 @@ begin
     select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in (
       'work_actor_is_manager', 'work_line_installed_qty', 'work_guard_site_line', 'work_guard_install_record',
-      'work_guard_immutable'
+      'work_guard_install_void', 'work_guard_immutable', 'work_guard_line_project', 'work_guard_project_fixed'
     )
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);
