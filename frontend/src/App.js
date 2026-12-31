@@ -46,6 +46,7 @@ import WorkProjectsList from './pages/workProjects/WorkProjectsList';
 import WorkProjectCreate from './pages/workProjects/WorkProjectCreate';
 import WorkProjectShell from './pages/workProjects/WorkProjectShell';
 import TechnicianWorkspace from './pages/TechnicianWorkspace';
+import CustomerOrderAccess from './pages/CustomerOrderAccess';
 import CustomerPortal from './pages/CustomerPortal';
 import OAuthConsent from './pages/OAuthConsent';
 import HomepageEditor from './pages/HomepageEditor';
@@ -277,7 +278,7 @@ function AppChrome() {
             <Route path="/admin/customer-service/interactions" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementTimeline /></ProtectedRoute>} />
             <Route path="/admin/new-order" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/follow-up" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/customer-service/follow-ups" replace /></ProtectedRoute>} />
-            <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage canManageCustomerLinks /></ProtectedRoute>} />
             <Route path="/admin/technician-file/:technicianId" element={<ProtectedRoute allowedRoles={['admin']}><TechnicianFilePage /></ProtectedRoute>} />
             <Route path="/admin/daily" element={<ProtectedRoute allowedRoles={['admin']}><InternalDailyTasks /></ProtectedRoute>} />
             <Route path="/admin/weekly" element={<ProtectedRoute allowedRoles={['admin']}><InternalWeeklyTasks /></ProtectedRoute>} />
@@ -334,7 +335,7 @@ function AppChrome() {
             <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-ups" replace /></ProtectedRoute>} />
             <Route path="/customer-service/follow-ups" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
             <Route path="/customer-service/interactions" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementTimeline /></ProtectedRoute>} />
-            <Route path="/customer-service/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/customer-service/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerFilePage canManageCustomerLinks /></ProtectedRoute>} />
             <Route path="/customer-service/operations-date" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service" replace /></ProtectedRoute>} />
             <Route path="/customer-service/*" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/technician" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
@@ -344,6 +345,7 @@ function AppChrome() {
             <Route path="/technician/project-tasks" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace forcedViewKey="project-tasks" /></ProtectedRoute>} />
             <Route path="/technician/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['technician']}><ProjectSchoolPage /></ProtectedRoute>} />
             <Route path="/technician/:viewKey" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
+            <Route path="/customer/access" element={<CustomerOrderAccess />} />
             <Route path="/customer" element={<ProtectedRoute allowedRoles={['customer']}><CustomerPortal /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceRedirect /></ProtectedRoute>} />
             <Route path="/dashboard/operations-date" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><LegacyDashboardRedirect /></ProtectedRoute>} />

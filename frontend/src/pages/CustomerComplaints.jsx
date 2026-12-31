@@ -845,6 +845,7 @@ export default function CustomerComplaints() {
             <p className="muted">{t.lookupHint}</p>
           </div>
           <CustomerFile
+            canManageCustomerLinks={['admin', 'customer_service'].includes(user?.role)}
             complaints={complaints}
             customerFile={customerFile}
             lang={lang}

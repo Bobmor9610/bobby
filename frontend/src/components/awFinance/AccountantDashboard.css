@@ -1,0 +1,12 @@
+/* The accountant's home page: a grid of tiles, each a panel with a heading, a state badge, a few figures and one link. */
+.accountant-dashboard { display: grid; gap: var(--space-4); }
+.dash-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.dash-intro p { margin: 0; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); align-items: start; }
+.dash-tile { display: grid; gap: var(--space-3); }
+.dash-tile-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.dash-tile-head h2 { margin: 0; font-size: var(--text-lg); }
+.dash-tile[data-tone="warn"] { border-inline-start: 4px solid var(--warn-fg); }
+.dash-tile[data-tone="bad"] { border-inline-start: 4px solid var(--bad-fg); }
+.dash-tile[data-tone="off"] { opacity: 0.7; }
+.dash-tile-link { margin: 0; }

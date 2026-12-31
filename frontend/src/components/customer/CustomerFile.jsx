@@ -1,3 +1,4 @@
+import CustomerOrderLinkPanel from './CustomerOrderLinkPanel';
 import React from 'react';
 import { FiAlertTriangle, FiBox, FiBriefcase, FiClock, FiFileText, FiPhone, FiUser } from 'react-icons/fi';
 import { buildWhatsAppUrl, formatSaudiPhoneDisplay, normalizeSaudiPhoneNumber } from '../../services/api';
@@ -62,6 +63,7 @@ export default function CustomerFile({
   complaints = [],
   lang = 'ar',
   loading = false,
+  canManageCustomerLinks = false,
   onSelectOrder,
   phone = '',
   returnOrders = [],
@@ -98,6 +100,7 @@ export default function CustomerFile({
     const deviceCount = getOrderDeviceCount(order);
     const OrderCard = onSelectOrder ? 'button' : 'article';
     return (
+      <React.Fragment key={order.id}>
       <OrderCard
         className={`customer-request-card${String(selectedOrderId) === String(order.id) ? ' is-selected' : ''}`}
         key={`customer-file-order-${order.id}`}
@@ -108,6 +111,8 @@ export default function CustomerFile({
         <span>{[order.status, order.city, order.preferredDate || order.scheduledDate].filter(Boolean).join(' · ') || '—'}</span>
         <small><FiBox /> {t.devices}: {deviceCount || '—'}{getOrderDeviceSummary(order, lang) ? ` · ${getOrderDeviceSummary(order, lang)}` : ''}</small>
       </OrderCard>
+      {canManageCustomerLinks && <CustomerOrderLinkPanel order={order} lang={lang} />}
+      </React.Fragment>
     );
   };
 

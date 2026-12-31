@@ -2,6 +2,7 @@ import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import CustomerOrderLinkPanel from '../components/customer/CustomerOrderLinkPanel';
 import OrderDetailCoreSections from '../components/OrderDetailCoreSections';
 import OrderMasterDetail from '../components/OrderMasterDetail';
 import CopySoIdButton from '../components/CopySoIdButton';
@@ -2018,6 +2019,7 @@ function TaskCardBody({
         <Badge className={`status-badge ${order.status || ''}`} data-tone={orderStatusTone(order)}>{displayStatus}</Badge>
       </div>
 
+      {canCreateOrders && <CustomerOrderLinkPanel key={order.id} order={order} lang={lang} />}
       <OrderDetailCoreSections
         contactActions={() => (
           <div className="task-contact-actions order-detail-contact-actions">
