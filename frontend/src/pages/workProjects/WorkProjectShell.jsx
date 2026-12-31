@@ -1,0 +1,101 @@
+import React, { useEffect, useState } from 'react';
+import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
+import { PROJECT_STATUS_LABELS } from './labels';
+import './workProjects.css';
+
+// Entries of the approved mockup (screen 1) whose plans have not shipped yet.
+const SOON = ['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'التوريد', 'الفحص والشهادات', 'الفرق', 'التقارير', 'الإعدادات'];
+const DAY_MS = 86_400_000;
+
+export const riyadhDate = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(now);
+
+// Dates are YYYY-MM-DD. total is the number of days from start to target; day counts the start
+// date as 1 and stays between 0 (not started) and total.
+export function projectDay(startDate, targetDate, today) {
+  if (!startDate || !targetDate) return null;
+  const since = (date) => Math.round((Date.parse(date) - Date.parse(startDate)) / DAY_MS);
+  const total = Math.max(since(targetDate), 1);
+  return { day: Math.min(Math.max(since(today) + 1, 0), total), total };
+}
+
+function ProjectHeader({ project }) {
+  const days = projectDay(project.startDate, project.targetDate, riyadhDate());
+  const facts = [
+    // No route returns customer names yet, so only the empty case can be worded.
+    project.customerAccountId ? '' : 'العميل: غير محدد',
+    `البداية ${project.startDate || '—'}`,
+    `الهدف ${project.targetDate || '—'}${days ? ` (${days.total} يوم)` : ''}`,
+    days ? `اليوم ${days.day} من ${days.total}` : '',
+  ].filter(Boolean);
+  return (
+    <header className="panel work-head">
+      <h1>{project.name}</h1>
+      <p className="work-muted">{facts.join(' · ')}</p>
+      {project.status === 'active' ? null : <span className="work-pill">{PROJECT_STATUS_LABELS[project.status] || project.status}</span>}
+    </header>
+  );
+}
+
+function Totals({ totals }) {
+  const items = [
+    ['المواقع', totals.sites],
+    ['الوحدات المخططة', totals.plannedUnits],
+    ['الوحدات المركبة', totals.installedUnits],
+  ];
+  return (
+    <div className="panel work-kpis">
+      {items.map(([label, value]) => (
+        <div className="work-kpi" key={label}><b>{value}</b><span>{label}</span></div>
+      ))}
+    </div>
+  );
+}
+
+// Replaced by WorkSitesPage and WorkSitePage.
+const SitesPlaceholder = () => <p className="panel work-muted">قريباً</p>;
+
+export default function WorkProjectShell() {
+  const { projectId } = useParams();
+  const { pathname } = useLocation();
+  const root = `${pathname.split('/work-projects/')[0]}/work-projects/${projectId}`;
+  const [state, setState] = useState({ id: null, data: null, error: '' });
+
+  useEffect(() => {
+    let active = true;
+    workProjectsApi.read(projectId)
+      .then((data) => { if (active) setState({ id: projectId, data, error: '' }); })
+      .catch((error) => { if (active) setState({ id: projectId, data: null, error: workProjectsErrorMessage(error) }); });
+    return () => { active = false; };
+  }, [projectId]);
+
+  const current = state.id === projectId ? state : { data: null, error: '' };
+  if (current.error) {
+    return <section className="page-shell work-projects" dir="rtl"><p className="work-error" role="alert">{current.error}</p></section>;
+  }
+  if (!current.data) {
+    return <section className="page-shell work-projects" dir="rtl"><p className="work-muted" role="status">جارٍ التحميل...</p></section>;
+  }
+
+  const { project, totals } = current.data;
+  return (
+    <section className="page-shell work-projects work-shell" dir="rtl">
+      <nav aria-label="أقسام المشروع" className="panel work-side">
+        <h2>{project.name}</h2>
+        <NavLink end to={root}>الرئيسية</NavLink>
+        <NavLink to={`${root}/sites`}>المواقع<small>{totals.sites}</small></NavLink>
+        {SOON.map((label) => <span className="work-side-soon" key={label}>{label}<small>قريباً</small></span>)}
+      </nav>
+      <main className="work-main">
+        <ProjectHeader project={project} />
+        <Routes>
+          <Route index element={<Totals totals={totals} />} />
+          <Route path="sites" element={<SitesPlaceholder />} />
+          <Route path="sites/:siteId" element={<SitesPlaceholder />} />
+        </Routes>
+      </main>
+    </section>
+  );
+}

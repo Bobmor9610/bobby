@@ -1,0 +1,77 @@
+import React from 'react';
+import { Route, Routes } from 'react-router-dom';
+import WorkProjectShell, { projectDay, riyadhDate } from './WorkProjectShell';
+import { workProjectsApi } from '../../services/workProjectsApi';
+import { click, renderAt } from './testUtils';
+
+// CRA's Jest cannot resolve react-router-dom v7's `react-router/dom` export.
+jest.mock('react-router-dom', () => {
+  const { TextDecoder, TextEncoder } = jest.requireActual('util');
+  Object.assign(global, { TextDecoder, TextEncoder });
+  return jest.requireActual('react-router');
+});
+jest.mock('../../services/workProjectsApi', () => ({
+  ...jest.requireActual('../../services/workProjectsApi'),
+  workProjectsApi: { read: jest.fn() },
+}));
+
+const DATA = {
+  project: { id: 7, name: 'مشروع مدارس القطيف', status: 'active', startDate: '2027-01-04', targetDate: '2027-01-24', customerAccountId: null },
+  areas: [],
+  equipmentTypes: [],
+  totals: { sites: 122, openSites: 120, plannedUnits: 820, installedUnits: 312 },
+};
+const open = (entry) => renderAt(entry, (
+  <Routes><Route path="/admin/work-projects/:projectId/*" element={<WorkProjectShell />} /></Routes>
+));
+
+beforeEach(() => {
+  jest.useFakeTimers('modern');
+  jest.setSystemTime(new Date('2027-01-12T09:00:00Z'));
+  workProjectsApi.read.mockReset().mockResolvedValue(DATA);
+});
+afterEach(() => { jest.useRealTimers(); document.body.innerHTML = ''; });
+
+it('shows the header, the totals and the mockup sidebar with only home and sites live', async () => {
+  const { container, unmount } = await open('/admin/work-projects/7');
+  expect(workProjectsApi.read).toHaveBeenCalledWith('7');
+  expect(container.querySelector('h1').textContent).toBe('مشروع مدارس القطيف');
+  expect(container.querySelector('.work-head').textContent)
+    .toContain('العميل: غير محدد · البداية 2027-01-04 · الهدف 2027-01-24 (20 يوم) · اليوم 9 من 20');
+  expect(Array.from(container.querySelectorAll('.work-kpi')).map((kpi) => kpi.textContent))
+    .toEqual(['122المواقع', '820الوحدات المخططة', '312الوحدات المركبة']);
+  const side = container.querySelector('.work-side');
+  expect(Array.from(side.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]))
+    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites']]);
+  expect(side.querySelector('a.active').textContent).toBe('الرئيسية');
+  expect(Array.from(side.querySelectorAll('.work-side-soon')).map((entry) => entry.firstChild.textContent))
+    .toEqual(['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'التوريد', 'الفحص والشهادات', 'الفرق', 'التقارير', 'الإعدادات']);
+  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(8);
+  await unmount();
+});
+
+it('routes to the site pages without reading the project again', async () => {
+  const { container, unmount } = await open('/admin/work-projects/7');
+  await click(container.querySelector('a[href="/admin/work-projects/7/sites"]'));
+  expect(container.querySelector('.work-side a.active').textContent).toBe('المواقع122');
+  expect(container.querySelector('main').textContent).toContain('قريباً');
+  expect(container.querySelector('.work-kpi')).toBeNull();
+  expect(workProjectsApi.read).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+it('shows the Arabic message for an unknown project', async () => {
+  workProjectsApi.read.mockRejectedValue({ response: { data: { code: 'WORK_NOT_FOUND' } } });
+  const { container, unmount } = await open('/admin/work-projects/99/sites/3');
+  expect(container.querySelector('[role="alert"]').textContent).toBe('العنصر المطلوب غير موجود.');
+  await unmount();
+});
+
+it('takes today from Riyadh and keeps the day number inside the project', () => {
+  expect(riyadhDate(new Date('2027-01-11T21:30:00Z'))).toBe('2027-01-12');
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-04')).toEqual({ day: 1, total: 20 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-01')).toEqual({ day: 0, total: 20 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-02-09')).toEqual({ day: 20, total: 20 });
+  expect(projectDay('2027-01-04', '2027-01-04', '2027-01-04')).toEqual({ day: 1, total: 1 });
+  expect(projectDay(null, '2027-01-24', '2027-01-04')).toBeNull();
+});

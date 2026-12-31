@@ -42,6 +42,9 @@ import OperationsDatePage from './pages/OperationsDatePage';
 import PerformancePeriodsPage from './pages/PerformancePeriodsPage';
 import ClosureMonitorPage from './pages/ClosureMonitorPage';
 import FieldGuidePage from './pages/FieldGuidePage';
+import WorkProjectsList from './pages/workProjects/WorkProjectsList';
+import WorkProjectCreate from './pages/workProjects/WorkProjectCreate';
+import WorkProjectShell from './pages/workProjects/WorkProjectShell';
 import TechnicianWorkspace from './pages/TechnicianWorkspace';
 import CustomerPortal from './pages/CustomerPortal';
 import OAuthConsent from './pages/OAuthConsent';
@@ -285,6 +288,9 @@ function AppChrome() {
             <Route path="/admin/performance" element={<ProtectedRoute allowedRoles={['admin']}><PerformancePeriodsPage /></ProtectedRoute>} />
             <Route path="/admin/closure-monitor" element={<ProtectedRoute allowedRoles={['admin']}><ClosureMonitorPage /></ProtectedRoute>} />
             <Route path="/admin/field-guide" element={<ProtectedRoute allowedRoles={['admin']}><FieldGuidePage /></ProtectedRoute>} />
+            <Route path="/admin/work-projects" element={<ProtectedRoute allowedRoles={['admin']}><WorkProjectsList /></ProtectedRoute>} />
+            <Route path="/admin/work-projects/new" element={<ProtectedRoute allowedRoles={['admin']}><WorkProjectCreate /></ProtectedRoute>} />
+            <Route path="/admin/work-projects/:projectId/*" element={<ProtectedRoute allowedRoles={['admin']}><WorkProjectShell /></ProtectedRoute>} />
             <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['admin']}><AdminAuditLogs /></ProtectedRoute>} />
@@ -309,6 +315,9 @@ function AppChrome() {
             <Route path="/operations-manager/performance" element={<ProtectedRoute allowedRoles={['operations_manager']}><PerformancePeriodsPage /></ProtectedRoute>} />
             <Route path="/operations-manager/closure-monitor" element={<ProtectedRoute allowedRoles={['operations_manager']}><ClosureMonitorPage /></ProtectedRoute>} />
             <Route path="/operations-manager/field-guide" element={<ProtectedRoute allowedRoles={['operations_manager']}><FieldGuidePage /></ProtectedRoute>} />
+            <Route path="/operations-manager/work-projects" element={<ProtectedRoute allowedRoles={['operations_manager']}><WorkProjectsList /></ProtectedRoute>} />
+            <Route path="/operations-manager/work-projects/new" element={<ProtectedRoute allowedRoles={['operations_manager']}><WorkProjectCreate /></ProtectedRoute>} />
+            <Route path="/operations-manager/work-projects/:projectId/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><WorkProjectShell /></ProtectedRoute>} />
             <Route path="/operations-manager/system-control" element={<ProtectedRoute allowedRoles={['operations_manager']}><SystemControlOverview /></ProtectedRoute>} />
             <Route path="/operations-manager/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
