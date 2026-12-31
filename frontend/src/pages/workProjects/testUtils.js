@@ -25,5 +25,19 @@ export const type = async (field, value) => {
 };
 
 export const click = async (element) => {
-  await act(async () => { element.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 })); });
+  await act(async () => { element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+};
+
+// Selects and file inputs report through the change event, not input.
+export const choose = async (field, value) => {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set;
+  await act(async () => {
+    setter.call(field, value);
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+};
+
+export const pickFile = async (input, file) => {
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
 };

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
 import { PROJECT_STATUS_LABELS } from './labels';
+import WorkSitesPage from './WorkSitesPage';
 import './workProjects.css';
 
 // Entries of the approved mockup (screen 1) whose plans have not shipped yet.
@@ -54,8 +55,8 @@ function Totals({ totals }) {
   );
 }
 
-// Replaced by WorkSitesPage and WorkSitePage.
-const SitesPlaceholder = () => <p className="panel work-muted">قريباً</p>;
+// Replaced by WorkSitePage.
+const SitePlaceholder = () => <p className="panel work-muted">قريباً</p>;
 
 export default function WorkProjectShell() {
   const { projectId } = useParams();
@@ -79,7 +80,7 @@ export default function WorkProjectShell() {
     return <section className="page-shell work-projects" dir="rtl"><p className="work-muted" role="status">جارٍ التحميل...</p></section>;
   }
 
-  const { project, totals } = current.data;
+  const { project, areas, equipmentTypes, totals } = current.data;
   return (
     <section className="page-shell work-projects work-shell" dir="rtl">
       <nav aria-label="أقسام المشروع" className="panel work-side">
@@ -92,8 +93,8 @@ export default function WorkProjectShell() {
         <ProjectHeader project={project} />
         <Routes>
           <Route index element={<Totals totals={totals} />} />
-          <Route path="sites" element={<SitesPlaceholder />} />
-          <Route path="sites/:siteId" element={<SitesPlaceholder />} />
+          <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
+          <Route path="sites/:siteId" element={<SitePlaceholder />} />
         </Routes>
       </main>
     </section>

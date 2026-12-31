@@ -12,7 +12,7 @@ jest.mock('react-router-dom', () => {
 });
 jest.mock('../../services/workProjectsApi', () => ({
   ...jest.requireActual('../../services/workProjectsApi'),
-  workProjectsApi: { read: jest.fn() },
+  workProjectsApi: { read: jest.fn(), listSites: jest.fn() },
 }));
 
 const DATA = {
@@ -29,6 +29,7 @@ beforeEach(() => {
   jest.useFakeTimers('modern');
   jest.setSystemTime(new Date('2027-01-12T09:00:00Z'));
   workProjectsApi.read.mockReset().mockResolvedValue(DATA);
+  workProjectsApi.listSites.mockReset().mockResolvedValue({ sites: [] });
 });
 afterEach(() => { jest.useRealTimers(); document.body.innerHTML = ''; });
 
@@ -54,7 +55,8 @@ it('routes to the site pages without reading the project again', async () => {
   const { container, unmount } = await open('/admin/work-projects/7');
   await click(container.querySelector('a[href="/admin/work-projects/7/sites"]'));
   expect(container.querySelector('.work-side a.active').textContent).toBe('المواقع122');
-  expect(container.querySelector('main').textContent).toContain('قريباً');
+  expect(container.querySelector('main h2').textContent).toBe('المواقع');
+  expect(workProjectsApi.listSites).toHaveBeenCalledWith(7);
   expect(container.querySelector('.work-kpi')).toBeNull();
   expect(workProjectsApi.read).toHaveBeenCalledTimes(1);
   await unmount();
