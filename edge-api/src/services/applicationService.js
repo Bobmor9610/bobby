@@ -197,6 +197,7 @@ import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSo
 import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
 import { createFieldGuideService } from "./fieldGuideService.js";
+import { createWorkProjectsService } from "./workProjectsService.js";
 import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
@@ -498,6 +499,7 @@ function createRouteHandlerDependencies() {
     awV2,
     siteIssues,
     fieldGuide,
+    workProjects,
     assistant,
     listTechnicianProjects,
     getTechnicianProjectTasks,
@@ -933,6 +935,7 @@ const {
 const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
 const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
 const fieldGuide = createFieldGuideService({ getDatabase, json, requireRoles });
+const workProjects = createWorkProjectsService({ getDatabase, json, requireRoles });
 const assistant = createAssistantService({ getDatabase, json, requireRoles });
 
 const {

@@ -4,6 +4,7 @@ import { FiGlobe, FiHelpCircle, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import useAwStatus from '../hooks/useAwStatus';
+import useWorkProjectsStatus from '../hooks/useWorkProjectsStatus';
 import { openWorkspaceGuide } from './WorkspaceGuide';
 import ThemeSwitch from './ThemeSwitch';
 import { getOperationalDate } from '../utils/internalOrders';
@@ -84,6 +85,7 @@ export default function WorkspaceSidebar() {
             installationTeams: 'فرق التركيب',
             closureMonitor: 'مراقبة الإغلاق',
             fieldGuide: 'دليل الفني',
+            workProjects: 'المشاريع الميدانية',
             closureCenter: 'مركز الإغلاق',
             excelSync: 'مزامنة الإكسل',
             activeDate: 'تاريخ التشغيل',
@@ -176,6 +178,7 @@ export default function WorkspaceSidebar() {
             installationTeams: 'Installation teams',
             closureMonitor: 'Closure monitor',
             fieldGuide: 'Field guide',
+            workProjects: 'Field projects',
             closureCenter: 'Closure center',
             excelSync: 'Excel sync',
             activeDate: 'Operational date',
@@ -218,10 +221,11 @@ export default function WorkspaceSidebar() {
   const financeEnabled = awStatus.awHttp && awStatus.awWrites && awStatus.financeHttp;
   const daftraEnabled = financeEnabled && awStatus.daftraSync;
   const installationEnabled = financeEnabled && awStatus.installationHttp;
+  const workProjectsEnabled = useWorkProjectsStatus({ enabled: ['admin', 'operations_manager'].includes(user?.role) });
 
   const sections = useMemo(
-    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled, daftraEnabled, installationEnabled }),
-    [labels, location.pathname, user, workspaceBasePath, financeEnabled, daftraEnabled, installationEnabled]
+    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname, financeEnabled, daftraEnabled, installationEnabled, workProjectsEnabled }),
+    [labels, location.pathname, user, workspaceBasePath, financeEnabled, daftraEnabled, installationEnabled, workProjectsEnabled]
   );
 
   useEffect(() => {

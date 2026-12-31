@@ -82,6 +82,8 @@ AW_V2_WRITES_ENABLED = "true"
 FINANCE_HTTP_ENABLED = "true"
 FINANCE_WRITES_ENABLED = "true"
 FIELD_GUIDE_HTTP_ENABLED = "true"
+# Installation work projects (design 2026-12-31). Off until the Staging check.
+WORK_PROJECTS_HTTP_ENABLED = "false"
 # AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). Off until reviewed; the
 # assistant_settings row in each database is the second, no-deploy switch.
 ASSISTANT_HTTP_ENABLED = "false"
@@ -206,6 +208,8 @@ crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
 FIELD_GUIDE_HTTP_ENABLED = "true"
+# Installation work projects (design 2026-12-31). Off until the Staging check.
+WORK_PROJECTS_HTTP_ENABLED = "false"
 # AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). On for Staging review only; the
 # assistant_settings row in each database is the second, no-deploy switch.
 ASSISTANT_HTTP_ENABLED = "true"

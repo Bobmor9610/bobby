@@ -369,3 +369,19 @@ describe('finance navigation', () => {
     expect(on).toEqual(expect.arrayContaining(['/accountant/requests', '/accountant/customers', '/accountant/bank', '/accountant/contractors', '/accountant/reports']));
   });
 });
+
+describe('field projects navigation', () => {
+  const found = (role, navigation) => flattenItems(
+    getWorkspaceNavSections(role, { workProjects: 'المشاريع الميدانية' }, `/${role.replace('_', '-')}`, {}, navigation),
+  ).filter((entry) => entry.label === 'المشاريع الميدانية').map((entry) => entry.to);
+
+  it('shows the item to admins and operations managers only when the section is enabled', () => {
+    expect(found('admin', { workProjectsEnabled: true })).toEqual(['/admin/work-projects']);
+    expect(found('operations_manager', { workProjectsEnabled: true })).toEqual(['/operations-manager/work-projects']);
+    expect(found('admin', { workProjectsEnabled: false })).toEqual([]);
+    expect(found('operations_manager', {})).toEqual([]);
+    ['customer_service', 'technician', 'accountant', 'excel_uploader', 'customer'].forEach((role) => {
+      expect(found(role, { workProjectsEnabled: true })).toEqual([]);
+    });
+  });
+});
