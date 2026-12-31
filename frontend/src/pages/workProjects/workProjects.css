@@ -47,6 +47,7 @@
 .work-fieldset legend { padding: 0 var(--space-1); font-weight: 700; }
 .work-contact-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: var(--space-2); align-items: end; }
 ul.work-error { padding-inline-start: var(--space-5); }
+.work-notice { margin: 0; padding: var(--space-3); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn-fg); }
 .work-dialog { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--warn-fg); border-radius: var(--radius); background: var(--warn-bg); }
 .work-import { display: grid; gap: var(--space-3); }
 .work-file { display: grid; gap: var(--space-1); font-weight: 600; }

@@ -88,6 +88,7 @@ export default function WorkSiteForm({ projectId, areas, equipmentTypes, detail 
   const [version, setVersion] = useState(detail?.site?.version ?? null);
   const [problems, setProblems] = useState([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
@@ -139,32 +140,51 @@ export default function WorkSiteForm({ projectId, areas, equipmentTypes, detail 
     setSaving(false);
   };
 
-  // Quantities first, then the fields, each with the version the previous step returned.
+  const reload = async (siteId) => {
+    setNotice('تم حفظ الكمية، لكن الموقع عُدّل من شخص آخر قبل ذلك. راجع البيانات.');
+    try {
+      const fresh = await workProjectsApi.readSite(siteId);
+      const next = toForm(fresh, equipmentTypes);
+      setForm(next);
+      setSaved(next);
+      setVersion(fresh.site.version);
+    } catch (failure) {
+      fail(failure);
+    }
+  };
+
+  // The fields first, so the server checks expectedVersion before anything is written; then the
+  // quantities. set_work_site_line takes no version, so a step that jumps more than one version means
+  // someone else saved in between: the user is told and the form reloads the site.
   const saveEdit = async (lineReason) => {
     const siteId = detail.site.id;
     const lines = changedLines();
     const changes = siteChanges(form, saved);
     let progress = { saved, version };
+    let overtaken = false;
     setSaving(true);
+    setNotice('');
     try {
-      for (const code of lines) {
-        const plannedQty = quantity(form.lines[code]);
-        const clientRequestId = requestId(`line:${code}`, { siteId, code, plannedQty, lineReason });
-        const result = await workProjectsApi.setLine(siteId, code, plannedQty, lineReason, { clientRequestId });
-        progress = { saved: { ...progress.saved, lines: { ...progress.saved.lines, [code]: form.lines[code] } }, version: result.siteVersion };
-      }
       if (Object.keys(changes).length) {
         const clientRequestId = requestId('update', { siteId, expectedVersion: progress.version, changes });
         const result = await workProjectsApi.updateSite(siteId, progress.version, changes, { clientRequestId });
         progress = { saved: { ...form, lines: progress.saved.lines }, version: result.site.version };
       }
+      for (const code of lines) {
+        const plannedQty = quantity(form.lines[code]);
+        const clientRequestId = requestId(`line:${code}`, { siteId, code, plannedQty, lineReason });
+        const result = await workProjectsApi.setLine(siteId, code, plannedQty, lineReason, { clientRequestId });
+        if (result.siteVersion !== progress.version + 1) overtaken = true;
+        progress = { saved: { ...progress.saved, lines: { ...progress.saved.lines, [code]: form.lines[code] } }, version: result.siteVersion };
+      }
       setReason('');
-      onSaved();
+      if (!overtaken) onSaved();
     } catch (failure) {
       fail(failure);
     }
     setSaved(progress.saved);
     setVersion(progress.version);
+    if (overtaken) await reload(siteId);
     setSaving(false);
   };
 
@@ -292,6 +312,7 @@ export default function WorkSiteForm({ projectId, areas, equipmentTypes, detail 
 
       {problems.length ? <ul className="work-error" role="alert">{problems.map((message) => <li key={message}>{message}</li>)}</ul> : null}
       {error ? <p className="work-error" role="alert">{error}</p> : null}
+      {notice ? <p className="work-notice" role="status">{notice}</p> : null}
 
       {asking ? (
         <div aria-label="سبب تغيير الكمية" className="work-dialog" role="dialog">
