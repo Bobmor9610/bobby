@@ -7,6 +7,7 @@ import repository from '../repositories/additionalWorksRepository';
 import { awMessage, awMoney, awStatus } from '../utils/additionalWorks';
 import AdditionalWorkReview from '../components/additionalWorks/AdditionalWorkReview';
 import AdditionalWorkCatalog from '../components/additionalWorks/AdditionalWorkCatalog';
+import AccountantDashboard from '../components/awFinance/AccountantDashboard';
 import '../components/additionalWorks/AdditionalWorks.css';
 
 export const ADDITIONAL_WORK_QUEUE_TABS = Object.freeze([
@@ -79,7 +80,12 @@ export default function AccountantWorkspace({ view = 'overview', readOnly = fals
   const { lang } = useLang(); const { user } = useAuth(); const role = user?.role || 'accountant'; const ar = lang === 'ar';
   const basePath = role === 'admin' ? '/admin/accounting' : '/accountant';
   return <section className="page-shell accountant-workspace" dir={ar ? 'rtl' : 'ltr'}>
-    <header className="panel"><h1>{ar ? 'المحاسبة' : 'Accounting'}</h1><p className="muted">{ar ? 'مراجعة طلبات الأعمال الإضافية واعتماد السعر النهائي.' : 'Review additional works and approve final prices.'}</p></header>
-    {view === 'additional-works' ? <AccountingQueue lang={lang} role={role} readOnly={readOnly} /> : <article className="panel"><h2><FiFileText aria-hidden="true" /> {ar ? 'الأعمال الإضافية' : 'Additional works'}</h2><p>{ar ? 'راجع البنود والأسعار والصور ثم اعتمد الطلب أو أعده للتصحيح. لا يمكنك اعتماد عمل اقترحته بنفسك.' : 'Review items, prices and photos before approval or returning for correction. You cannot approve a proposal you authored.'}</p><Link className="btn-primary" to={`${basePath}/additional-works`}>{ar ? 'فتح طابور الأعمال الإضافية' : 'Open additional works queue'}</Link></article>}
+    <header className="panel"><h1>{ar ? 'المحاسبة' : 'Accounting'}</h1><p className="muted">{view === 'additional-works' || readOnly || role !== 'accountant'
+      ? (ar ? 'مراجعة طلبات الأعمال الإضافية واعتماد السعر النهائي.' : 'Review additional works and approve final prices.')
+      : (ar ? 'لوحة التحكم' : 'Dashboard')}</p></header>
+    {view === 'additional-works' ? <AccountingQueue lang={lang} role={role} readOnly={readOnly} />
+      // The accountant's home page is the dashboard; the admin's read-only /admin/accounting keeps the plain card.
+      : !readOnly && role === 'accountant' ? <AccountantDashboard lang={lang} basePath={basePath} />
+      : <article className="panel"><h2><FiFileText aria-hidden="true" /> {ar ? 'الأعمال الإضافية' : 'Additional works'}</h2><p>{ar ? 'راجع البنود والأسعار والصور ثم اعتمد الطلب أو أعده للتصحيح. لا يمكنك اعتماد عمل اقترحته بنفسك.' : 'Review items, prices and photos before approval or returning for correction. You cannot approve a proposal you authored.'}</p><Link className="btn-primary" to={`${basePath}/additional-works`}>{ar ? 'فتح طابور الأعمال الإضافية' : 'Open additional works queue'}</Link></article>}
   </section>;
 }
