@@ -208,8 +208,8 @@ crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
 FIELD_GUIDE_HTTP_ENABLED = "true"
-# Installation work projects (design 2026-12-31). Off until the Staging check.
-WORK_PROJECTS_HTTP_ENABLED = "false"
+# Installation work projects (design 2026-12-31). On in Staging only (owner approval 2027-01-01); Production stays off.
+WORK_PROJECTS_HTTP_ENABLED = "true"
 # AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). On for Staging review only; the
 # assistant_settings row in each database is the second, no-deploy switch.
 ASSISTANT_HTTP_ENABLED = "true"
