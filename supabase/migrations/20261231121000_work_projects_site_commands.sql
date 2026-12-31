@@ -589,7 +589,8 @@ begin
     jsonb_build_object('equipmentTypeCode', p_equipment_type_code, 'plannedQty', p_planned_qty), btrim(p_reason));
 
   result := jsonb_build_object('line', (select l from jsonb_array_elements(public.work_site_lines_json(p_site_id)) l
-    where l->>'code' = p_equipment_type_code));
+    where l->>'code' = p_equipment_type_code),
+    'siteVersion', (select s.version from public.work_sites s where s.id = p_site_id));
   insert into public.work_command_receipts (request_id, actor_user_id, command, body_hash, result)
   values (p_request_id, p_actor_user_id, 'set_work_site_line', hash, result);
   return result;

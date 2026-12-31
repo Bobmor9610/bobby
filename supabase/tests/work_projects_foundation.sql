@@ -475,7 +475,9 @@ begin
   select to_jsonb(e) into ev from public.work_site_events e where e.site_id = s2 and e.action = 'qty_changed' order by e.id desc limit 1;
   assert ev->>'reason' = 'added' and ev->'before' = 'null'::jsonb and (ev->'after'->>'plannedQty')::int = 3, ev::text;
   perform public.set_work_site_line(990102, s2, 'window', 0, 'removed', 'wp-line-0005');
-  perform public.set_work_site_line(990102, s2, 'split', 10, 'back', 'wp-line-0006');
+  res := public.set_work_site_line(990102, s2, 'split', 10, 'back', 'wp-line-0006');
+  res := public.update_work_site(990102, s2, (res->>'siteVersion')::int, '{"notes": "after quantity"}', 'wp-line-0008');
+  assert res->'site'->>'notes' = 'after quantity', res::text;
 
   -- cancel without installs, then restore
   begin perform public.cancel_work_site(990102, s3, ' ', 'wp-cancel-0000'); assert false, 'empty reason';
