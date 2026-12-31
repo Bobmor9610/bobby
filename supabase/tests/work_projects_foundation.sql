@@ -392,3 +392,255 @@ begin
   end loop;
   assert n = 3, format('expected 3 write functions, found %s', n);
 end $$;
+
+-- Edit, quantity, cancel/close/restore, project cancel/complete and reads.
+set local role service_role;
+do $$
+declare
+  res jsonb; again jsonb; one jsonb; ev jsonb; bad jsonb; q text;
+  p bigint; a bigint; foreign_area bigint; split bigint; win bigint;
+  s1 bigint; s2 bigint; s3 bigint; s4 bigint; n int;
+begin
+  res := public.create_work_project(990102, 'Edit Project', null, date '2026-12-01', date '2026-12-31', array['North'], 'wp-edit-create');
+  p := (res->'project'->>'id')::bigint;
+  a := (res->'project'->'areas'->0->>'id')::bigint;
+  select id into split from public.work_equipment_types where project_id = p and code = 'split';
+  select id into win from public.work_equipment_types where project_id = p and code = 'window';
+  select id into foreign_area from public.work_areas where name = 'Foreign';
+
+  one := jsonb_build_object('areaId', a, 'siteType', 'school', 'name', 'Site', 'latitude', 26.5, 'longitude', 49.9,
+    'locationPrecision', 'exact', 'contacts', jsonb_build_array(jsonb_build_object('roleLabel', 'guard', 'phoneE164', '+966501234567')),
+    'lines', jsonb_build_array(jsonb_build_object('equipmentTypeCode', 'split', 'plannedQty', 10)));
+  res := public.add_work_sites(990102, p, jsonb_build_array(one, one, one, one), 'manual', 'wp-edit-sites');
+  s1 := (res->'created'->0->>'id')::bigint; s2 := (res->'created'->1->>'id')::bigint;
+  s3 := (res->'created'->2->>'id')::bigint; s4 := (res->'created'->3->>'id')::bigint;
+
+  -- edit: only changed keys are recorded
+  res := public.update_work_site(990102, s1, 1, '{"name": " مدرسة الأمَل ", "latitude": 26.50}', 'wp-upd-0001');
+  assert res->'site'->>'name' = 'مدرسة الأمَل' and (res->'site'->>'version')::int = 2, res::text;
+  assert (select normalized_name from public.work_sites where id = s1) = 'مدرسه الامل', 'normalized on rename';
+  select to_jsonb(e) into ev from public.work_site_events e where e.site_id = s1 and e.action = 'site_edited';
+  assert ev->'before' = '{"name": "Site"}' and ev->'after' = '{"name": "مدرسة الأمَل"}', ev::text;
+  assert public.update_work_site(990102, s1, 1, '{"name": " مدرسة الأمَل ", "latitude": 26.50}', 'wp-upd-0001') = res, 'edit replay';
+  begin perform public.update_work_site(990102, s1, 1, '{"name": "Stale"}', 'wp-upd-0002'); assert false, 'stale version';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  begin perform public.update_work_site(990102, s1, 2, '{"name": "Other"}', 'wp-upd-0001'); assert false, 'changed body';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  begin perform public.update_work_site(990102, s1, 2, '{"siteCode": "90002"}', 'wp-upd-0003'); assert false, 'code taken';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_CODE_TAKEN', sqlerrm; end;
+  foreach bad in array array[
+    '{}'::jsonb, '[]'::jsonb, null, '{"lifecycle": "closed"}', '{"name": "  "}', '{"name": null}', '{"siteCode": " "}',
+    '{"siteType": "villa"}', '{"locationPrecision": null}', '{"latitude": null}', '{"latitude": 5000}', '{"areaId": "x"}',
+    jsonb_build_object('areaId', foreign_area), '{"contacts": null}', '{"contacts": [1]}',
+    '{"contacts": [{"roleLabel": "g", "phoneE164": "0501234567"}]}'
+  ] loop
+    begin perform public.update_work_site(990102, s1, 2, bad, 'wp-upd-0004'); assert false, coalesce(bad::text, 'null');
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', coalesce(bad::text, 'null') || ': ' || sqlerrm; end;
+  end loop;
+  begin perform public.update_work_site(990102, 999999999, 1, '{"notes": "x"}', 'wp-upd-0005'); assert false, 'no site';
+  exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', sqlerrm; end;
+  res := public.update_work_site(990102, s1, 2,
+    '{"siteCode": " A-1 ", "latitude": null, "longitude": null, "contacts": [{"roleLabel": "مدير", "name": "n"}, {"roleLabel": "guard"}]}',
+    'wp-upd-0006');
+  assert res->'site'->>'siteCode' = 'A-1' and res->'site'->'latitude' = 'null'::jsonb, res::text;
+  assert (select count(*) from public.work_site_contacts where site_id = s1) = 2, 'contacts replaced';
+  select to_jsonb(e) into ev from public.work_site_events e where e.site_id = s1 and e.action = 'site_edited' order by e.id desc limit 1;
+  assert (select array_agg(k order by k) from jsonb_object_keys(ev->'after') k) = array['contacts', 'latitude', 'longitude', 'siteCode'], ev::text;
+  assert ev->'before'->'contacts'->0->>'phoneE164' = '+966501234567', ev::text;
+
+  -- quantity
+  insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
+  values (p, s2, split, current_date, 6, 990103, 'wp-edit-inst-2');
+  assert (select e->>'status' from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') e
+    where (e->>'id')::bigint = s2) = 'in_progress', 'in progress';
+  res := public.set_work_site_line(990102, s2, 'split', 6, 'reduce', 'wp-line-0001');
+  assert res->'line' = '{"code": "split", "plannedQty": 6, "cancelledQty": 0, "installedQty": 6}', res::text;
+  assert public.set_work_site_line(990102, s2, 'split', 6, 'reduce', 'wp-line-0001') = res, 'line replay';
+  assert (select version from public.work_sites where id = s2) = 2, 'line bumps version';
+  begin perform public.set_work_site_line(990102, s2, 'split', 5, 'reduce', 'wp-line-0002'); assert false, 'below installed';
+  exception when raise_exception then assert sqlerrm = 'WORK_QTY_BELOW_INSTALLED', sqlerrm; end;
+  foreach q in array array[
+    format($q$select public.set_work_site_line(990102, %s, 'split', 8, '   ', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 'split', 8, null, 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 'split', 8, repeat('x', 501), 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 'split', -1, 'r', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 'split', null, 'r', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 'duct', 1, 'r', 'wp-line-0003')$q$, s2)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  res := public.set_work_site_line(990102, s2, 'window', 3, ' added ', 'wp-line-0004');
+  assert res->'line' = '{"code": "window", "plannedQty": 3, "cancelledQty": 0, "installedQty": 0}', res::text;
+  select to_jsonb(e) into ev from public.work_site_events e where e.site_id = s2 and e.action = 'qty_changed' order by e.id desc limit 1;
+  assert ev->>'reason' = 'added' and ev->'before' = 'null'::jsonb and (ev->'after'->>'plannedQty')::int = 3, ev::text;
+  perform public.set_work_site_line(990102, s2, 'window', 0, 'removed', 'wp-line-0005');
+  perform public.set_work_site_line(990102, s2, 'split', 10, 'back', 'wp-line-0006');
+
+  -- cancel without installs, then restore
+  begin perform public.cancel_work_site(990102, s3, ' ', 'wp-cancel-0000'); assert false, 'empty reason';
+  exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
+  res := public.cancel_work_site(990102, s3, 'no school', 'wp-cancel-0001');
+  assert res->>'outcome' = 'cancelled' and res->'site'->>'lifecycle' = 'cancelled' and (res->'site'->>'version')::int = 2, res::text;
+  assert (select lifecycle_by = 990102 and lifecycle_reason = 'no school' and lifecycle_at is not null
+    from public.work_sites where id = s3), 'lifecycle columns';
+  assert public.cancel_work_site(990102, s3, 'no school', 'wp-cancel-0001') = res, 'cancel replay';
+  begin perform public.cancel_work_site(990102, s3, 'again', 'wp-cancel-0002'); assert false, 'cancel twice';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+  begin perform public.set_work_site_line(990102, s3, 'split', 1, 'r', 'wp-line-0007'); assert false, 'qty on cancelled';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+  begin perform public.update_work_site(990102, s3, 2, '{"name": "x", "notes": "y"}', 'wp-upd-0007'); assert false, 'rename cancelled';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+  res := public.update_work_site(990102, s3, 2,
+    '{"notes": "n", "address": "a", "workWindow": "w", "latitude": 26, "longitude": 50, "locationPrecision": "approximate", "contacts": []}',
+    'wp-upd-0008');
+  assert (res->'site'->>'version')::int = 3, res::text;
+  res := public.restore_work_site(990102, s3, 'back on', 'wp-restore-0001');
+  assert res->'site'->>'lifecycle' = 'open' and (res->'site'->>'version')::int = 4, res::text;
+  assert public.restore_work_site(990102, s3, 'back on', 'wp-restore-0001') = res, 'restore replay';
+  begin perform public.restore_work_site(990102, s3, 'r', 'wp-restore-0002'); assert false, 'restore open';
+  exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
+
+  -- cancelling a site with 6 of 10 installed closes it
+  insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
+  values (p, s4, split, current_date, 6, 990103, 'wp-edit-inst-4');
+  res := public.cancel_work_site(990102, s4, 'stop', 'wp-cancel-0003');
+  assert res->>'outcome' = 'closed' and res->'site'->>'lifecycle' = 'closed', res::text;
+  assert (select cancelled_qty from public.work_site_lines where site_id = s4) = 4, 'cancelled_qty';
+  assert (select count(*) from public.work_install_records where site_id = s4 and voided_at is null) = 1, 'installs kept';
+  begin perform public.restore_work_site(990102, s4, 'r', 'wp-restore-0003'); assert false, 'restore closed';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+
+  -- reads
+  res := public.read_work_sites(990102, p);
+  assert jsonb_array_length(res->'sites') = 4, res::text;
+  assert (select jsonb_object_agg(e->>'id', e->>'status') from jsonb_array_elements(res->'sites') e)
+    = jsonb_build_object(s1::text, 'new', s2::text, 'in_progress', s3::text, 'new', s4::text, 'closed'), res::text;
+  assert res->'sites'->3->'lines' = '[{"code": "split", "plannedQty": 10, "cancelledQty": 4, "installedQty": 6}]', res::text;
+  res := public.read_work_project(990101, p);
+  assert res->'totals' = '{"sites": 4, "openSites": 3, "plannedUnits": 36, "installedUnits": 12}', (res->'totals')::text;
+  assert res->'project'->>'name' = 'Edit Project' and jsonb_array_length(res->'areas') = 1
+    and jsonb_array_length(res->'equipmentTypes') = 2, res::text;
+  res := public.read_work_projects(990102);
+  assert (select e - 'id' from jsonb_array_elements(res->'projects') e where (e->>'id')::bigint = p)
+    = '{"name": "Edit Project", "status": "active", "startDate": "2026-12-01", "targetDate": "2026-12-31", "siteCount": 4, "plannedUnits": 36, "installedUnits": 12}',
+    res::text;
+  res := public.read_work_site(990102, s4);
+  assert res->'site'->>'status' = 'closed' and jsonb_array_length(res->'contacts') = 1 and jsonb_array_length(res->'lines') = 1, res::text;
+  assert res->'events'->0->>'action' = 'site_closed' and res->'events'->0->>'reason' = 'stop'
+    and res->'events'->1->>'action' = 'site_added' and res->'events'->0->>'actorName' = 'Synthetic Ops', (res->'events')::text;
+  insert into public.work_site_events (project_id, site_id, actor_user_id, action)
+  select p, s1, 990102, 'filler' from generate_series(1, 205);
+  res := public.read_work_site(990102, s1);
+  assert jsonb_array_length(res->'events') = 200 and res->'events'->0->>'action' = 'filler', 'event limit';
+
+  foreach q in array array[
+    'select public.read_work_projects(990103)', format('select public.read_work_project(990103, %s)', p),
+    format('select public.read_work_sites(990103, %s)', p), format('select public.read_work_site(990103, %s)', s1),
+    format($q$select public.update_work_site(990103, %s, 3, '{"notes": "x"}', 'wp-tech-0001')$q$, s1),
+    format($q$select public.set_work_site_line(990103, %s, 'split', 1, 'r', 'wp-tech-0002')$q$, s1),
+    format($q$select public.cancel_work_site(990103, %s, 'r', 'wp-tech-0003')$q$, s1),
+    format($q$select public.restore_work_site(990103, %s, 'r', 'wp-tech-0004')$q$, s1),
+    format($q$select public.cancel_work_project(990103, %s, 'r', 'wp-tech-0005')$q$, p),
+    format($q$select public.complete_work_project(990103, %s, 'wp-tech-0006')$q$, p)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  foreach q in array array[
+    'select public.read_work_project(990102, 999999999)', 'select public.read_work_sites(990102, 999999999)',
+    'select public.read_work_site(990102, 999999999)',
+    $q$select public.cancel_work_project(990102, 999999999, 'r', 'wp-none-0001')$q$,
+    $q$select public.complete_work_project(990102, 999999999, 'wp-none-0002')$q$
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', q || ': ' || sqlerrm; end;
+  end loop;
+
+  -- complete: refused while open sites are not installed
+  begin perform public.complete_work_project(990102, p, 'wp-done-0001'); assert false, 'complete too early';
+  exception when raise_exception then
+    declare d text;
+    begin
+      get stacked diagnostics d = pg_exception_detail;
+      assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE' and d = 'مواقع غير مكتملة: 3', sqlerrm || ' / ' || coalesce(d, '');
+    end;
+  end;
+  insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
+  values (p, s1, split, current_date, 10, 990103, 'wp-edit-inst-1'),
+    (p, s2, split, current_date, 4, 990103, 'wp-edit-inst-2b'),
+    (p, s3, split, current_date, 10, 990103, 'wp-edit-inst-3');
+  assert (select count(*) from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') e where e->>'status' = 'installed') = 3,
+    'installed status';
+  res := public.complete_work_project(990102, p, 'wp-done-0001');
+  assert res->'project'->>'status' = 'completed' and (res->'project'->>'version')::int = 2, res::text;
+  assert public.complete_work_project(990102, p, 'wp-done-0001') = res, 'complete replay';
+  assert (select count(*) from public.work_site_events where project_id = p and action = 'project_completed' and site_id is null) = 1, 'completed event';
+  foreach q in array array[
+    format($q$select public.complete_work_project(990102, %s, 'wp-done-0002')$q$, p),
+    format($q$select public.cancel_work_project(990102, %s, 'r', 'wp-done-0003')$q$, p),
+    format($q$select public.set_work_site_line(990102, %s, 'split', 20, 'r', 'wp-done-0004')$q$, s1),
+    format($q$select public.cancel_work_site(990102, %s, 'r', 'wp-done-0005')$q$, s1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', q || ': ' || sqlerrm; end;
+  end loop;
+
+  -- cancel a project: untouched, partly installed, finished and already cancelled sites
+  res := public.create_work_project(990102, 'Cancel Project', null, null, null, array['North'], 'wp-cxl-create');
+  p := (res->'project'->>'id')::bigint;
+  one := one || jsonb_build_object('areaId', res->'project'->'areas'->0->'id');
+  select id into split from public.work_equipment_types where project_id = p and code = 'split';
+  res := public.add_work_sites(990102, p, jsonb_build_array(one, one, one), 'manual', 'wp-cxl-sites');
+  s1 := (res->'created'->0->>'id')::bigint; s2 := (res->'created'->1->>'id')::bigint; s3 := (res->'created'->2->>'id')::bigint;
+  insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
+  values (p, s2, split, current_date, 6, 990103, 'wp-cxl-inst-2');
+  perform public.cancel_work_site(990102, s3, 'early', 'wp-cxl-site-3');
+  begin perform public.cancel_work_project(990102, p, '', 'wp-cxl-0000'); assert false, 'empty reason';
+  exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
+  res := public.cancel_work_project(990102, p, 'contract ended', 'wp-cxl-0001');
+  assert (res->>'cancelledSites')::int = 1 and (res->>'closedSites')::int = 1 and res->'project'->>'status' = 'cancelled', res::text;
+  assert public.cancel_work_project(990102, p, 'contract ended', 'wp-cxl-0001') = res, 'project cancel replay';
+  assert (select cancelled_by = 990102 and cancel_reason = 'contract ended' and cancelled_at is not null
+    from public.work_projects where id = p), 'project cancel columns';
+  assert (select array_agg(lifecycle order by id) from public.work_sites where project_id = p) = array['cancelled', 'closed', 'cancelled'], 'site lifecycles';
+  assert (select lifecycle_reason from public.work_sites where id = s3) = 'early', 'earlier cancel kept';
+  assert (select count(*) from public.work_site_events where project_id = p and action = 'project_cancelled'
+    and site_id is null and reason = 'contract ended') = 1, 'project event';
+  foreach q in array array[
+    format($q$select public.cancel_work_project(990102, %s, 'r', 'wp-cxl-0002')$q$, p),
+    format($q$select public.complete_work_project(990102, %s, 'wp-cxl-0003')$q$, p),
+    format($q$select public.restore_work_site(990102, %s, 'r', 'wp-cxl-0004')$q$, s1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', q || ': ' || sqlerrm; end;
+  end loop;
+end $$;
+reset role;
+-- These RPCs run for service_role only; the helpers for nobody.
+do $$
+declare f regprocedure; n int := 0;
+begin
+  for f in
+    select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+    where ns.nspname = 'public' and p.proname in ('update_work_site', 'set_work_site_line', 'cancel_work_site',
+      'restore_work_site', 'cancel_work_project', 'complete_work_project', 'read_work_projects', 'read_work_project',
+      'read_work_sites', 'read_work_site')
+  loop
+    n := n + 1;
+    assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = f), format('unsafe: %s', f);
+    assert has_function_privilege('service_role', f, 'execute'), format('service_role cannot run %s', f);
+    assert not has_function_privilege('anon', f, 'execute'), format('anon runs %s', f);
+    assert not has_function_privilege('authenticated', f, 'execute'), format('authenticated runs %s', f);
+  end loop;
+  assert n = 10, format('expected 10 functions, found %s', n);
+  n := 0;
+  for f in
+    select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+    where ns.nspname = 'public' and p.proname in ('work_site_status', 'work_site_lines_json', 'work_site_contacts_json', 'work_cancel_site')
+  loop
+    n := n + 1;
+    assert not has_function_privilege('service_role', f, 'execute'), format('service_role runs helper %s', f);
+  end loop;
+  assert n = 4, format('expected 4 helpers, found %s', n);
+end $$;
