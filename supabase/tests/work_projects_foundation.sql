@@ -207,3 +207,188 @@ begin
   end loop;
   assert n >= 5, format('expected work functions, found %s', n);
 end $$;
+
+-- Write RPCs (20261231121000_work_projects_site_commands.sql).
+set local role service_role;
+do $$
+declare
+  res jsonb; again jsonb; sites jsonb; one jsonb; bad jsonb; p bigint; a bigint; other_area bigint; n int; q text;
+begin
+  res := public.create_work_project(990102, ' RPC Project ', null, date '2026-12-01', date '2026-12-31',
+    array['North', 'South'], 'wp-create-0001');
+  p := (res->'project'->>'id')::bigint;
+  assert res->'project'->>'name' = 'RPC Project' and res->'project'->>'status' = 'active', res::text;
+  assert jsonb_array_length(res->'project'->'equipmentTypes') = 2, res::text;
+  assert (select jsonb_object_agg(e->>'code', e->'defaultDailyCapacity') from jsonb_array_elements(res->'project'->'equipmentTypes') e)
+    = '{"split": 4, "window": 7}'::jsonb, res::text;
+  assert (select array_agg(e->>'labelAr' order by e->>'code') from jsonb_array_elements(res->'project'->'equipmentTypes') e)
+    = array['سبليت', 'شباك'], res::text;
+  assert jsonb_array_length(res->'project'->'areas') = 2, res::text;
+  a := (res->'project'->'areas'->0->>'id')::bigint;
+  again := public.create_work_project(990102, ' RPC Project ', null, date '2026-12-01', date '2026-12-31',
+    array['North', 'South'], 'wp-create-0001');
+  assert again = res, 'create replay returns the stored result';
+  assert (select count(*) from public.work_projects where name = 'RPC Project') = 1, 'create replay created again';
+
+  foreach q in array array[
+    $q$select public.create_work_project(990102, 'RPC Project', null, null, null, array['North'], 'wp-create-0001')$q$,
+    -- same id and body by another manager
+    $q$select public.create_work_project(990101, ' RPC Project ', null, date '2026-12-01', date '2026-12-31', array['North', 'South'], 'wp-create-0001')$q$
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', q || ': ' || sqlerrm; end;
+  end loop;
+  foreach q in array array[
+    $q$select public.create_work_project(990103, 'x', null, null, null, array['North'], 'wp-create-0002')$q$,
+    $q$select public.create_work_project(990104, 'x', null, null, null, array['North'], 'wp-create-0002')$q$,
+    $q$select public.create_work_project(null, 'x', null, null, null, array['North'], 'wp-create-0002')$q$,
+    format($q$select public.add_work_areas(990103, %s, array['East'], 'wp-areas-0000')$q$, p),
+    format($q$select public.add_work_sites(990103, %s, '[]', 'manual', 'wp-sites-0000')$q$, p)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  foreach q in array array[
+    $q$select public.create_work_project(990102, 'x', null, null, null, array['North'], null)$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, array['North'], 'short')$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, array['North'], 'has space 1')$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, array['North'], repeat('a', 101))$q$,
+    $q$select public.create_work_project(990102, '  ', null, null, null, array['North'], 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, null, null, null, null, array['North'], 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, '{}', 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, null, 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, array['North', ' North '], 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, 'x', null, null, null, array['North', null], 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, 'x', 999999999, null, null, array['North'], 'wp-create-0003')$q$,
+    $q$select public.create_work_project(990102, 'x', null, date '2026-12-02', date '2026-12-01', array['North'], 'wp-create-0003')$q$,
+    format($q$select public.add_work_areas(990102, %s, array['North'], 'wp-areas-0000')$q$, p),
+    format($q$select public.add_work_areas(990102, %s, '{}', 'wp-areas-0000')$q$, p)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+
+  res := public.add_work_areas(990102, p, array[' East '], 'wp-areas-0001');
+  assert jsonb_array_length(res->'areas') = 3 and res->'areas'->2->>'name' = 'East', res::text;
+  assert public.add_work_areas(990102, p, array[' East '], 'wp-areas-0001') = res, 'areas replay';
+  begin perform public.add_work_areas(990102, 999999999, array['East'], 'wp-areas-0002'); assert false, 'areas on no project';
+  exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', sqlerrm; end;
+
+  one := jsonb_build_object('areaId', a, 'siteType', 'school', 'siteCode', null, 'name', ' مدرسة  الأمَل ١٢ ',
+    'address', '', 'latitude', 26.55, 'longitude', 49.99, 'locationPrecision', 'exact', 'workWindow', '14:00–20:00',
+    'notes', null,
+    'contacts', jsonb_build_array(jsonb_build_object('roleLabel', 'حارس', 'name', 'x', 'phoneE164', '+966501234567', 'phoneDisplay', '0501234567')),
+    'lines', jsonb_build_array(jsonb_build_object('equipmentTypeCode', 'split', 'plannedQty', 5),
+                               jsonb_build_object('equipmentTypeCode', 'window', 'plannedQty', 0)));
+  res := public.create_work_project(990102, 'Codes Project', null, null, null, array['North'], 'wp-create-0010');
+  res := public.add_work_sites(990102, (res->'project'->>'id')::bigint, jsonb_build_array(
+    one || jsonb_build_object('areaId', res->'project'->'areas'->0->'id'),
+    one || jsonb_build_object('areaId', res->'project'->'areas'->0->'id', 'siteCode', '12345')), 'manual', 'wp-sites-0010');
+  assert res->'created'->0->>'siteCode' = '90001' and res->'created'->1->>'siteCode' = '12345', res::text;
+  -- the codeless site comes first: it must not take a code given later in the same call
+  sites := jsonb_build_array(one, one || '{"siteCode": " 90001 ", "name": "Given"}');
+  res := public.add_work_sites(990102, p, sites, 'manual', 'wp-sites-0001');
+  assert (res->>'count')::int = 2, res::text;
+  assert res->'created'->0->>'siteCode' = '90002' and res->'created'->1->>'siteCode' = '90001', res::text;
+  again := public.add_work_sites(990102, p, sites, 'manual', 'wp-sites-0001');
+  assert again = res, 'sites replay returns the stored result';
+  assert (select count(*) from public.work_sites where project_id = p) = 2, 'sites replay created again';
+  assert (select count(*) from public.work_site_events where project_id = p and action = 'site_added') = 2, 'one event per site';
+  assert (select normalized_name from public.work_sites where project_id = p and site_code = '90002') = 'مدرسه الامل 12',
+    (select normalized_name from public.work_sites where project_id = p and site_code = '90002');
+  assert (select name = 'مدرسة  الأمَل ١٢' and address is null and source = 'manual' and created_by = 990102
+    from public.work_sites where project_id = p and site_code = '90002'), 'stored site';
+  assert (select count(*) from public.work_site_contacts c join public.work_sites s on s.id = c.site_id where s.project_id = p) = 2, 'contacts';
+  assert (select count(*) from public.work_site_lines l join public.work_sites s on s.id = l.site_id where s.project_id = p) = 4, 'lines';
+  assert (select after->>'siteCode' = '90002' and (after->>'contactCount')::int = 1 and before is null and actor_user_id = 990102
+    from public.work_site_events e where e.site_id = (res->'created'->0->>'id')::bigint), 'event after';
+
+  -- the next system code continues after the last one
+  res := public.add_work_sites(990102, p, jsonb_build_array(one), 'excel', 'wp-sites-0002');
+  assert res->'created'->0->>'siteCode' = '90003', res::text;
+  -- and skips a code already given by hand
+  perform public.add_work_sites(990102, p, jsonb_build_array(one || '{"siteCode": "90004"}'), 'manual', 'wp-sites-0003');
+  res := public.add_work_sites(990102, p, jsonb_build_array(one), 'local_export', 'wp-sites-0004');
+  assert res->'created'->0->>'siteCode' = '90005', res::text;
+  assert (select next_site_code from public.work_projects where id = p) = 90006, 'next_site_code';
+  select count(*) into n from public.work_sites where project_id = p;
+
+  begin perform public.add_work_sites(990102, p, sites || jsonb_build_array(one), 'manual', 'wp-sites-0001'); assert false, 'changed body';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  begin perform public.add_work_sites(990101, p, sites, 'manual', 'wp-sites-0001'); assert false, 'other actor';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  begin perform public.add_work_areas(990102, p, array['West'], 'wp-sites-0001'); assert false, 'other command';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+
+  -- duplicate given code: against the project, and twice in one call (all-or-nothing)
+  foreach bad in array array[
+    jsonb_build_array(one, one || '{"siteCode": "90001"}'),
+    jsonb_build_array(one || '{"siteCode": "A-1"}', one || '{"siteCode": " A-1"}')
+  ] loop
+    begin perform public.add_work_sites(990102, p, bad, 'manual', 'wp-sites-0005'); assert false, 'duplicate code';
+    exception when raise_exception then assert sqlerrm = 'WORK_SITE_CODE_TAKEN', sqlerrm; end;
+  end loop;
+
+  insert into public.work_projects (name, created_by) values ('Area donor', 990102) returning id into other_area;
+  insert into public.work_areas (project_id, name) values (other_area, 'Foreign') returning id into other_area;
+  foreach bad in array array[
+    one || '{"lines": [{"equipmentTypeCode": "split", "plannedQty": 0}]}',
+    one || '{"lines": []}', one - 'lines', one || '{"lines": {}}',
+    one || '{"lines": [{"equipmentTypeCode": "duct", "plannedQty": 1}]}',
+    one || '{"lines": [{"equipmentTypeCode": "split", "plannedQty": -1}, {"equipmentTypeCode": "window", "plannedQty": 1}]}',
+    one || '{"lines": [{"equipmentTypeCode": "split", "plannedQty": 1.5}]}',
+    one || '{"lines": [{"equipmentTypeCode": "split"}]}',
+    one || '{"lines": [{"equipmentTypeCode": "split", "plannedQty": 1}, {"equipmentTypeCode": "split", "plannedQty": 1}]}',
+    one || jsonb_build_object('areaId', other_area), one - 'areaId', one || '{"areaId": "x"}',
+    one || '{"siteType": "villa"}', one || '{"name": "  "}', one - 'name',
+    one - 'latitude', one || '{"latitude": 5000}', one || '{"locationPrecision": "close"}',
+    one || '{"contacts": {}}', one || '{"contacts": [{"roleLabel": "g", "phoneE164": "0501234567"}]}',
+    one || jsonb_build_object('siteCode', repeat('9', 41))
+  ] loop
+    -- a good site first: nothing of it may survive the bad one
+    begin perform public.add_work_sites(990102, p, jsonb_build_array(one, bad), 'manual', 'wp-sites-0006'); assert false, bad::text;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', bad::text || ': ' || sqlerrm; end;
+  end loop;
+  foreach bad in array array['[]'::jsonb, '{}'::jsonb, '[1]'::jsonb, null,
+    (select jsonb_agg(one) from generate_series(1, 501))
+  ] loop
+    begin perform public.add_work_sites(990102, p, bad, 'manual', 'wp-sites-0007'); assert false, 'bad array';
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
+  end loop;
+  begin perform public.add_work_sites(990102, p, jsonb_build_array(one), 'migrated', 'wp-sites-0007'); assert false, 'bad source';
+  exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
+  assert (select count(*) from public.work_sites where project_id = p) = n, 'a failed call left sites';
+  assert (select next_site_code from public.work_projects where id = p) = 90006, 'a failed call consumed codes';
+  assert not exists (select 1 from public.work_command_receipts where request_id in ('wp-sites-0005', 'wp-sites-0006', 'wp-sites-0007')),
+    'a failed call left a receipt';
+
+  res := public.add_work_sites(990102, p, (select jsonb_agg(one) from generate_series(1, 500)), 'excel', 'wp-sites-0500');
+  assert (res->>'count')::int = 500, res->>'count';
+
+  begin perform public.add_work_sites(990102, 999999999, jsonb_build_array(one), 'manual', 'wp-sites-0008'); assert false, 'no project';
+  exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', sqlerrm; end;
+  update public.work_projects set status = 'cancelled' where id = p;
+  begin perform public.add_work_sites(990102, p, jsonb_build_array(one), 'manual', 'wp-sites-0009'); assert false, 'cancelled project';
+  exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', sqlerrm; end;
+  begin perform public.add_work_areas(990102, p, array['West'], 'wp-areas-0003'); assert false, 'areas on cancelled project';
+  exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', sqlerrm; end;
+  -- a retry of an earlier success still answers after the project is cancelled
+  assert (public.add_work_sites(990102, p, sites, 'manual', 'wp-sites-0001')->>'count')::int = 2, 'replay after cancel';
+end $$;
+reset role;
+-- The RPCs run for service_role only.
+do $$
+declare f regprocedure; n int := 0;
+begin
+  for f in
+    select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+    where ns.nspname = 'public' and p.proname in ('create_work_project', 'add_work_areas', 'add_work_sites')
+  loop
+    n := n + 1;
+    assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = f), format('unsafe: %s', f);
+    assert has_function_privilege('service_role', f, 'execute'), format('service_role cannot run %s', f);
+    assert not has_function_privilege('anon', f, 'execute'), format('anon runs %s', f);
+    assert not has_function_privilege('authenticated', f, 'execute'), format('authenticated runs %s', f);
+  end loop;
+  assert n = 3, format('expected 3 write functions, found %s', n);
+end $$;
