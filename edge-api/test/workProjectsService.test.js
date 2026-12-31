@@ -47,7 +47,7 @@ const CALLS = [
   ["workSitesAdd", PROJECT, { sites: [SITE], source: "manual", clientRequestId: RID }, "addWorkSites", 201],
   ["workSiteRead", SITE_ID, null, "readWorkSite", 200],
   ["workSiteUpdate", SITE_ID, { expectedVersion: 2, changes: { name: "اسم" }, clientRequestId: RID }, "updateWorkSite", 200],
-  ["workSiteLineSet", SITE_ID, { equipmentTypeCode: "split", plannedQty: 3, reason: "سبب", clientRequestId: RID }, "setWorkSiteLine", 200],
+  ["workSiteLineSet", SITE_ID, { expectedVersion: 4, equipmentTypeCode: "split", plannedQty: 3, reason: "سبب", clientRequestId: RID }, "setWorkSiteLine", 200],
   ["workSiteCancel", SITE_ID, { reason: "سبب", clientRequestId: RID }, "cancelWorkSite", 200],
   ["workSiteRestore", SITE_ID, { reason: "سبب", clientRequestId: RID }, "restoreWorkSite", 200],
 ];
@@ -173,6 +173,14 @@ describe("work projects service", () => {
     assert.deepEqual(calls[0][1], { actorUserId: 41, siteId: 9, expectedVersion: 2, changes: { name: "اسم" }, requestId: RID });
   });
 
+  it("work projects quantity change sends the expected version", async () => {
+    const { service, calls } = harness();
+    await run(service, byName("workSiteLineSet"));
+    assert.deepEqual(calls[0][1], {
+      actorUserId: 41, siteId: 9, expectedVersion: 4, equipmentTypeCode: "split", plannedQty: 3, reason: "سبب", requestId: RID,
+    });
+  });
+
   it("work projects create answers 201 again when the store replays a result", async () => {
     const { service } = harness({ store: { createWorkProject: () => ({ project: { id: 5 } }) } });
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -229,8 +237,8 @@ describe("work projects adapter", () => {
         ["p_actor_user_id", "p_project_id", "p_sites", "p_source", "p_request_id"]],
       ["updateWorkSite", { ...write, siteId: 9, expectedVersion: 1, changes: {} }, "update_work_site",
         ["p_actor_user_id", "p_site_id", "p_expected_version", "p_changes", "p_request_id"]],
-      ["setWorkSiteLine", { ...write, siteId: 9, equipmentTypeCode: "split", plannedQty: 1, reason: "r" }, "set_work_site_line",
-        ["p_actor_user_id", "p_site_id", "p_equipment_type_code", "p_planned_qty", "p_reason", "p_request_id"]],
+      ["setWorkSiteLine", { ...write, siteId: 9, expectedVersion: 2, equipmentTypeCode: "split", plannedQty: 1, reason: "r" }, "set_work_site_line",
+        ["p_actor_user_id", "p_site_id", "p_expected_version", "p_equipment_type_code", "p_planned_qty", "p_reason", "p_request_id"]],
       ["cancelWorkSite", { ...write, siteId: 9, reason: "r" }, "cancel_work_site", ["p_actor_user_id", "p_site_id", "p_reason", "p_request_id"]],
       ["restoreWorkSite", { ...write, siteId: 9, reason: "r" }, "restore_work_site", ["p_actor_user_id", "p_site_id", "p_reason", "p_request_id"]],
       ["cancelWorkProject", { ...write, projectId: 7, reason: "r" }, "cancel_work_project", ["p_actor_user_id", "p_project_id", "p_reason", "p_request_id"]],

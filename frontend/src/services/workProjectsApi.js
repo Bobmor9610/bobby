@@ -80,8 +80,9 @@ export function createWorkProjectsApi(client = apiClient) {
     readSite: (siteId) => read(sitePath(siteId)),
     updateSite: (siteId, expectedVersion, changes, options) =>
       write('patch', sitePath(siteId), { expectedVersion, changes: withTypedPhones(changes) }, options),
-    setLine: (siteId, equipmentTypeCode, plannedQty, reason, options) =>
-      write('post', `${sitePath(siteId)}/lines`, { equipmentTypeCode, plannedQty, reason }, options),
+    // expectedVersion is the site version the client saw last; the result's siteVersion is the next one.
+    setLine: (siteId, expectedVersion, equipmentTypeCode, plannedQty, reason, options) =>
+      write('post', `${sitePath(siteId)}/lines`, { expectedVersion, equipmentTypeCode, plannedQty, reason }, options),
     cancelSite: (siteId, reason, options) => write('post', `${sitePath(siteId)}/cancel`, { reason }, options),
     restoreSite: (siteId, reason, options) => write('post', `${sitePath(siteId)}/restore`, { reason }, options),
   };
@@ -91,7 +92,7 @@ export const workProjectsApi = createWorkProjectsApi();
 
 const SITE_TYPES = ['school', 'building', 'other'];
 const PRECISIONS = ['exact', 'approximate', 'unknown'];
-const PHONE_E164 = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)\d{8,15}$/;
+const PHONE_E164 = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)[1-9]\d{7,14}$/;
 
 // Arabic-Indic and Persian digits to 0-9, without the direction marks of copied Arabic text.
 const plainDigits = (value) => value
@@ -107,7 +108,7 @@ const isBlank = (value) => value === undefined || value === null || (typeof valu
 const isPhone = (text) => {
   const digits = plainDigits(text).replace(/[\s-]/g, '').replace(/^00/, '+');
   if (!digits) return true;
-  if (/^0?(5\d{8})$|^0(1\d{8})$|^\+?966(5\d{8}|1\d{8})$/.test(digits)) return true;
+  if (/^0?(5\d{8}|1\d{8})$|^\+?966(5\d{8}|1\d{8})$/.test(digits)) return true;
   return PHONE_E164.test(digits);
 };
 

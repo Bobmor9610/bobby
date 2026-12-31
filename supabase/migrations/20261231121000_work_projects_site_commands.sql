@@ -182,7 +182,7 @@ begin
     return result;
   end if;
 
-  select status into project_status from public.work_projects where id = p_project_id for update;
+  select status into project_status from public.work_projects where id = p_project_id for no key update;
   if not found then
     raise exception 'WORK_NOT_FOUND';
   end if;
@@ -238,7 +238,7 @@ begin
   end if;
 
   -- The project lock serializes additions, so codes cannot be taken between check and insert.
-  select * into project from public.work_projects where id = p_project_id for update;
+  select * into project from public.work_projects where id = p_project_id for no key update;
   if not found then
     raise exception 'WORK_NOT_FOUND';
   end if;
@@ -400,6 +400,7 @@ declare
   after_values jsonb;
   contacts jsonb := p_changes->'contacts';
   code text := btrim(p_changes->>'siteCode');
+  project_status text;
 begin
   if not public.work_actor_is_manager(p_actor_user_id) then
     raise exception 'WORK_ACTOR_INVALID';
@@ -420,7 +421,7 @@ begin
     raise exception 'WORK_INPUT_INVALID';
   end if;
 
-  perform 1 from public.work_projects p
+  select p.status into project_status from public.work_projects p
   where p.id = (select s.project_id from public.work_sites s where s.id = p_site_id) for share;
   select * into site from public.work_sites where id = p_site_id for no key update;
   if not found then
@@ -428,6 +429,12 @@ begin
   end if;
   if site.version <> p_expected_version then
     raise exception 'WORK_REQUEST_CONFLICT';
+  end if;
+  -- A completed or cancelled project keeps what its sites are; contacts, location, notes and the
+  -- work window can still be corrected (design §7.3).
+  if project_status <> 'active' and exists (select 1 from jsonb_object_keys(p_changes) k
+    where k in ('areaId', 'siteType', 'siteCode', 'name')) then
+    raise exception 'WORK_PROJECT_NOT_ACTIVE';
   end if;
   if site.lifecycle <> 'open' and exists (select 1 from jsonb_object_keys(p_changes) k
     where k in ('areaId', 'siteType', 'siteCode', 'name')) then
@@ -531,9 +538,11 @@ begin
 end;
 $$;
 
+-- p_expected_version is the site version the client saw: a quantity is never saved over a change
+-- (an edit, another quantity, a cancel) that the client has not seen.
 create function public.set_work_site_line(
-  p_actor_user_id bigint, p_site_id bigint, p_equipment_type_code text, p_planned_qty integer, p_reason text,
-  p_request_id text
+  p_actor_user_id bigint, p_site_id bigint, p_expected_version integer, p_equipment_type_code text,
+  p_planned_qty integer, p_reason text, p_request_id text
 )
 returns jsonb
 language plpgsql
@@ -550,18 +559,21 @@ begin
   if not public.work_actor_is_manager(p_actor_user_id) then
     raise exception 'WORK_ACTOR_INVALID';
   end if;
-  hash := md5('set_work_site_line|' || jsonb_build_object('siteId', p_site_id,
+  hash := md5('set_work_site_line|' || jsonb_build_object('siteId', p_site_id, 'expectedVersion', p_expected_version,
     'equipmentTypeCode', p_equipment_type_code, 'plannedQty', p_planned_qty, 'reason', p_reason)::text);
   result := public.work_receipt(p_request_id, p_actor_user_id, 'set_work_site_line', hash);
   if result is not null then
     return result;
   end if;
 
-  if length(btrim(coalesce(p_reason, ''))) not between 1 and 500
+  if p_expected_version is null or length(btrim(coalesce(p_reason, ''))) not between 1 and 500
     or coalesce(p_planned_qty, -1) not between 0 and 999999 then
     raise exception 'WORK_INPUT_INVALID';
   end if;
   site := public.work_lock_site(p_site_id);
+  if site.version <> p_expected_version then
+    raise exception 'WORK_REQUEST_CONFLICT';
+  end if;
   if site.lifecycle <> 'open' then
     raise exception 'WORK_SITE_NOT_OPEN';
   end if;

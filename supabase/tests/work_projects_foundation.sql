@@ -47,10 +47,10 @@ begin
   select s, 'guard', phone from unnest(array['+966501234567', '+966138490836', '+4915112345678']) phone;
   declare bad text;
   begin
-    foreach bad in array array['+96651234', '+966512345678901', '+9661234567', '+96613849083', '+9661384908361'] loop
+    foreach bad in array array['+96651234', '+966512345678901', '+9661234567', '+96613849083', '+9661384908361', '+0123456789', '+01234567890'] loop
       begin
         insert into public.work_site_contacts (site_id, role_label, phone_e164) values (s, 'guard', bad);
-        assert false, 'malformed Saudi number accepted: ' || bad;
+        assert false, 'malformed number accepted: ' || bad;
       exception when check_violation then null; end;
     end loop;
   end;
@@ -453,29 +453,38 @@ begin
   values (p, s2, split, current_date, 6, 990103, 'wp-edit-inst-2');
   assert (select e->>'status' from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') e
     where (e->>'id')::bigint = s2) = 'in_progress', 'in progress';
-  res := public.set_work_site_line(990102, s2, 'split', 6, 'reduce', 'wp-line-0001');
+  res := public.set_work_site_line(990102, s2, 1, 'split', 6, 'reduce', 'wp-line-0001');
   assert res->'line' = '{"code": "split", "plannedQty": 6, "cancelledQty": 0, "installedQty": 6}', res::text;
-  assert public.set_work_site_line(990102, s2, 'split', 6, 'reduce', 'wp-line-0001') = res, 'line replay';
+  assert public.set_work_site_line(990102, s2, 1, 'split', 6, 'reduce', 'wp-line-0001') = res, 'line replay';
+  assert (res->>'siteVersion')::int = 2, res::text;
   assert (select version from public.work_sites where id = s2) = 2, 'line bumps version';
-  begin perform public.set_work_site_line(990102, s2, 'split', 5, 'reduce', 'wp-line-0002'); assert false, 'below installed';
+  begin perform public.set_work_site_line(990102, s2, 2, 'split', 5, 'reduce', 'wp-line-0002'); assert false, 'below installed';
   exception when raise_exception then assert sqlerrm = 'WORK_QTY_BELOW_INSTALLED', sqlerrm; end;
+  -- a stale version is refused, so a quantity save cannot overwrite an edit it has not seen
+  begin perform public.set_work_site_line(990102, s2, 1, 'split', 8, 'stale', 'wp-line-0009'); assert false, 'stale line version';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  begin perform public.set_work_site_line(990102, s2, 2, 'split', 7, 'reduce', 'wp-line-0001'); assert false, 'line id reused';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  assert (select planned_qty from public.work_site_lines where site_id = s2 and equipment_type_id = split) = 6, 'stale line kept nothing';
   foreach q in array array[
-    format($q$select public.set_work_site_line(990102, %s, 'split', 8, '   ', 'wp-line-0003')$q$, s2),
-    format($q$select public.set_work_site_line(990102, %s, 'split', 8, null, 'wp-line-0003')$q$, s2),
-    format($q$select public.set_work_site_line(990102, %s, 'split', 8, repeat('x', 501), 'wp-line-0003')$q$, s2),
-    format($q$select public.set_work_site_line(990102, %s, 'split', -1, 'r', 'wp-line-0003')$q$, s2),
-    format($q$select public.set_work_site_line(990102, %s, 'split', null, 'r', 'wp-line-0003')$q$, s2),
-    format($q$select public.set_work_site_line(990102, %s, 'duct', 1, 'r', 'wp-line-0003')$q$, s2)
+    format($q$select public.set_work_site_line(990102, %s, 2, 'split', 8, '   ', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 2, 'split', 8, null, 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 2, 'split', 8, repeat('x', 501), 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 2, 'split', -1, 'r', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 2, 'split', null, 'r', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, 2, 'duct', 1, 'r', 'wp-line-0003')$q$, s2),
+    format($q$select public.set_work_site_line(990102, %s, null, 'split', 8, 'r', 'wp-line-0003')$q$, s2)
   ] loop
     begin execute q; assert false, q;
     exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
   end loop;
-  res := public.set_work_site_line(990102, s2, 'window', 3, ' added ', 'wp-line-0004');
+  res := public.set_work_site_line(990102, s2, 2, 'window', 3, ' added ', 'wp-line-0004');
   assert res->'line' = '{"code": "window", "plannedQty": 3, "cancelledQty": 0, "installedQty": 0}', res::text;
   select to_jsonb(e) into ev from public.work_site_events e where e.site_id = s2 and e.action = 'qty_changed' order by e.id desc limit 1;
   assert ev->>'reason' = 'added' and ev->'before' = 'null'::jsonb and (ev->'after'->>'plannedQty')::int = 3, ev::text;
-  perform public.set_work_site_line(990102, s2, 'window', 0, 'removed', 'wp-line-0005');
-  res := public.set_work_site_line(990102, s2, 'split', 10, 'back', 'wp-line-0006');
+  res := public.set_work_site_line(990102, s2, (res->>'siteVersion')::int, 'window', 0, 'removed', 'wp-line-0005');
+  res := public.set_work_site_line(990102, s2, (res->>'siteVersion')::int, 'split', 10, 'back', 'wp-line-0006');
+  assert (res->>'siteVersion')::int = 5, res::text;
   res := public.update_work_site(990102, s2, (res->>'siteVersion')::int, '{"notes": "after quantity"}', 'wp-line-0008');
   assert res->'site'->>'notes' = 'after quantity', res::text;
 
@@ -489,7 +498,7 @@ begin
   assert public.cancel_work_site(990102, s3, 'no school', 'wp-cancel-0001') = res, 'cancel replay';
   begin perform public.cancel_work_site(990102, s3, 'again', 'wp-cancel-0002'); assert false, 'cancel twice';
   exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
-  begin perform public.set_work_site_line(990102, s3, 'split', 1, 'r', 'wp-line-0007'); assert false, 'qty on cancelled';
+  begin perform public.set_work_site_line(990102, s3, 2, 'split', 1, 'r', 'wp-line-0007'); assert false, 'qty on cancelled';
   exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
   begin perform public.update_work_site(990102, s3, 2, '{"name": "x", "notes": "y"}', 'wp-upd-0007'); assert false, 'rename cancelled';
   exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
@@ -511,6 +520,8 @@ begin
   assert (select cancelled_qty from public.work_site_lines where site_id = s4) = 4, 'cancelled_qty';
   assert (select count(*) from public.work_install_records where site_id = s4 and voided_at is null) = 1, 'installs kept';
   begin perform public.restore_work_site(990102, s4, 'r', 'wp-restore-0003'); assert false, 'restore closed';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+  begin perform public.set_work_site_line(990102, s4, 2, 'split', 10, 'r', 'wp-line-0010'); assert false, 'qty on closed';
   exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
 
   -- reads
@@ -540,7 +551,7 @@ begin
     'select public.read_work_projects(990103)', format('select public.read_work_project(990103, %s)', p),
     format('select public.read_work_sites(990103, %s)', p), format('select public.read_work_site(990103, %s)', s1),
     format($q$select public.update_work_site(990103, %s, 3, '{"notes": "x"}', 'wp-tech-0001')$q$, s1),
-    format($q$select public.set_work_site_line(990103, %s, 'split', 1, 'r', 'wp-tech-0002')$q$, s1),
+    format($q$select public.set_work_site_line(990103, %s, 3, 'split', 1, 'r', 'wp-tech-0002')$q$, s1),
     format($q$select public.cancel_work_site(990103, %s, 'r', 'wp-tech-0003')$q$, s1),
     format($q$select public.restore_work_site(990103, %s, 'r', 'wp-tech-0004')$q$, s1),
     format($q$select public.cancel_work_project(990103, %s, 'r', 'wp-tech-0005')$q$, p),
@@ -581,12 +592,22 @@ begin
   foreach q in array array[
     format($q$select public.complete_work_project(990102, %s, 'wp-done-0002')$q$, p),
     format($q$select public.cancel_work_project(990102, %s, 'r', 'wp-done-0003')$q$, p),
-    format($q$select public.set_work_site_line(990102, %s, 'split', 20, 'r', 'wp-done-0004')$q$, s1),
+    format($q$select public.set_work_site_line(990102, %s, 3, 'split', 20, 'r', 'wp-done-0004')$q$, s1),
     format($q$select public.cancel_work_site(990102, %s, 'r', 'wp-done-0005')$q$, s1)
   ] loop
     begin execute q; assert false, q;
     exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', q || ': ' || sqlerrm; end;
   end loop;
+  -- a project that is not active: area, type, code and name are frozen, the rest stays editable (spec §7.3)
+  foreach bad in array array[jsonb_build_object('areaId', a), '{"siteType": "building"}', '{"siteCode": "Z-9"}',
+    '{"name": "renamed", "notes": "n"}'] loop
+    begin perform public.update_work_site(990102, s1, 3, bad, 'wp-done-0006'); assert false, bad::text;
+    exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', bad::text || ': ' || sqlerrm; end;
+  end loop;
+  res := public.update_work_site(990102, s1, 3,
+    '{"notes": "after completion", "workWindow": "w", "address": "a", "latitude": 26.6, "longitude": 50.1, "contacts": []}',
+    'wp-done-0007');
+  assert (res->'site'->>'version')::int = 4 and res->'site'->>'notes' = 'after completion', res::text;
 
   -- cancel a project: untouched, partly installed, finished and already cancelled sites
   res := public.create_work_project(990102, 'Cancel Project', null, null, null, array['North'], 'wp-cxl-create');
@@ -612,11 +633,14 @@ begin
   foreach q in array array[
     format($q$select public.cancel_work_project(990102, %s, 'r', 'wp-cxl-0002')$q$, p),
     format($q$select public.complete_work_project(990102, %s, 'wp-cxl-0003')$q$, p),
-    format($q$select public.restore_work_site(990102, %s, 'r', 'wp-cxl-0004')$q$, s1)
+    format($q$select public.restore_work_site(990102, %s, 'r', 'wp-cxl-0004')$q$, s1),
+    format($q$select public.update_work_site(990102, %s, 2, '{"name": "x"}', 'wp-cxl-0005')$q$, s1)
   ] loop
     begin execute q; assert false, q;
     exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', q || ': ' || sqlerrm; end;
   end loop;
+  res := public.update_work_site(990102, s1, 2, '{"notes": "after cancel"}', 'wp-cxl-0006');
+  assert res->'site'->>'notes' = 'after cancel', res::text;
 end $$;
 reset role;
 -- These RPCs run for service_role only; the helpers for nobody.

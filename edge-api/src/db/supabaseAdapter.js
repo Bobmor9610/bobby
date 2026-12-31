@@ -2480,9 +2480,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         (await request("rpc/update_work_site", { method: "POST", body: {
           p_actor_user_id: actorUserId, p_site_id: siteId, p_expected_version: expectedVersion, p_changes: changes, p_request_id: requestId,
         } })).body,
-      setWorkSiteLine: async ({ actorUserId, siteId, equipmentTypeCode, plannedQty, reason, requestId }) =>
+      setWorkSiteLine: async ({ actorUserId, siteId, expectedVersion, equipmentTypeCode, plannedQty, reason, requestId }) =>
         (await request("rpc/set_work_site_line", { method: "POST", body: {
-          p_actor_user_id: actorUserId, p_site_id: siteId, p_equipment_type_code: equipmentTypeCode, p_planned_qty: plannedQty, p_reason: reason, p_request_id: requestId,
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_expected_version: expectedVersion, p_equipment_type_code: equipmentTypeCode, p_planned_qty: plannedQty, p_reason: reason, p_request_id: requestId,
         } })).body,
       cancelWorkSite: async ({ actorUserId, siteId, reason, requestId }) =>
         (await request("rpc/cancel_work_site", { method: "POST", body: {

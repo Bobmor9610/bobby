@@ -111,7 +111,7 @@ it('asks for a reason before changing a quantity and saves the next edit with th
   expect(view.dialog().textContent).toContain('سبب التغيير مطلوب');
   await type(view.dialog().querySelector('textarea'), 'طلب المدرسة');
   await click(Array.from(view.dialog().querySelectorAll('button')).find((b) => b.textContent === 'تأكيد'));
-  expect(workProjectsApi.setLine).toHaveBeenCalledWith(51, 'split', 10, 'طلب المدرسة', { clientRequestId: expect.stringMatching(REQUEST_ID) });
+  expect(workProjectsApi.setLine).toHaveBeenCalledWith(51, 4, 'split', 10, 'طلب المدرسة', { clientRequestId: expect.stringMatching(REQUEST_ID) });
   expect(workProjectsApi.updateSite).not.toHaveBeenCalled();
   expect(view.onSaved).toHaveBeenCalledTimes(1);
 
@@ -202,33 +202,59 @@ it('retries only the quantity after the fields were saved, with the same request
   expect(workProjectsApi.updateSite).toHaveBeenCalledTimes(1);
   const calls = workProjectsApi.setLine.mock.calls;
   expect(calls).toHaveLength(2);
-  expect(calls[1].slice(0, 4)).toEqual([51, 'split', 10, 'طلب المدرسة']);
-  expect(calls[1][4].clientRequestId).toBe(calls[0][4].clientRequestId);
+  expect(calls[0].slice(0, 5)).toEqual([51, 5, 'split', 10, 'طلب المدرسة']);
+  expect(calls[1].slice(0, 5)).toEqual([51, 5, 'split', 10, 'طلب المدرسة']);
+  expect(calls[1][5].clientRequestId).toBe(calls[0][5].clientRequestId);
   expect(view.onSaved).toHaveBeenCalledTimes(1);
-  expect(view.container.querySelector('.work-notice')).toBeNull();
   await view.unmount();
 });
 
-it('tells the user and reloads the site when a quantity save skips a version', async () => {
-  workProjectsApi.setLine.mockResolvedValue({ line: { code: 'split', plannedQty: 10 }, siteVersion: 7 });
-  workProjectsApi.readSite.mockResolvedValue({
-    site: { ...DETAIL.site, name: 'اسم عدّله غيري', version: 7 },
-    contacts: DETAIL.contacts,
-    lines: [{ code: 'split', plannedQty: 10, cancelledQty: 0, installedQty: 4 }],
-  });
-  workProjectsApi.updateSite.mockResolvedValue({ site: { ...DETAIL.site, version: 8 } });
+it('chains the site version from the fields to each quantity', async () => {
+  workProjectsApi.updateSite.mockResolvedValue({ site: { ...DETAIL.site, name: 'ثانوية القطيف', version: 5 } });
+  workProjectsApi.setLine.mockResolvedValueOnce({ line: { code: 'split', plannedQty: 10 }, siteVersion: 6 })
+    .mockResolvedValueOnce({ line: { code: 'window', plannedQty: 2 }, siteVersion: 7 });
+  const view = await open(DETAIL);
+  await type(view.field('name'), 'ثانوية القطيف');
+  await type(view.field('qty-split'), '10');
+  await type(view.field('qty-window'), '2');
+  await view.submit();
+  await confirm(view, 'طلب المدرسة');
+  expect(workProjectsApi.updateSite).toHaveBeenCalledWith(51, 4, { name: 'ثانوية القطيف' }, { clientRequestId: expect.stringMatching(REQUEST_ID) });
+  expect(workProjectsApi.setLine.mock.calls.map((call) => call.slice(0, 3))).toEqual([[51, 5, 'split'], [51, 6, 'window']]);
+  expect(view.onSaved).toHaveBeenCalledTimes(1);
+
+  await type(view.field('workWindow'), 'بعد الدوام');
+  await view.submit();
+  expect(workProjectsApi.updateSite).toHaveBeenLastCalledWith(51, 7, { workWindow: 'بعد الدوام' }, { clientRequestId: expect.stringMatching(REQUEST_ID) });
+  await view.unmount();
+});
+
+it('shows the conflict message when a quantity meets a change it has not seen', async () => {
+  workProjectsApi.setLine.mockRejectedValue(failure('WORK_REQUEST_CONFLICT'));
   const view = await open(DETAIL);
   await type(view.field('qty-split'), '10');
   await view.submit();
   await confirm(view, 'طلب المدرسة');
-  expect(view.container.querySelector('.work-notice').textContent)
-    .toBe('تم حفظ الكمية، لكن الموقع عُدّل من شخص آخر قبل ذلك. راجع البيانات.');
-  expect(workProjectsApi.readSite).toHaveBeenCalledWith(51);
-  expect(view.field('name').value).toBe('اسم عدّله غيري');
+  expect(workProjectsApi.setLine).toHaveBeenCalledWith(51, 4, 'split', 10, 'طلب المدرسة', { clientRequestId: expect.stringMatching(REQUEST_ID) });
+  expect(view.alert()).toBe('عدّل شخص آخر هذا الموقع، حدّث الصفحة');
+  expect(view.field('qty-split').value).toBe('10');
   expect(view.onSaved).not.toHaveBeenCalled();
+  await view.unmount();
+});
 
-  await type(view.field('workWindow'), 'بعد الدوام');
+it('gives a quantity a new request id once the version it expects has moved', async () => {
+  workProjectsApi.setLine.mockRejectedValueOnce(failure('WORK_UNAVAILABLE'))
+    .mockResolvedValue({ line: { code: 'split', plannedQty: 10 }, siteVersion: 6 });
+  workProjectsApi.updateSite.mockResolvedValue({ site: { ...DETAIL.site, name: 'ثانوية القطيف', version: 5 } });
+  const view = await open(DETAIL);
+  await type(view.field('qty-split'), '10');
   await view.submit();
-  expect(workProjectsApi.updateSite).toHaveBeenCalledWith(51, 7, { workWindow: 'بعد الدوام' }, { clientRequestId: expect.stringMatching(REQUEST_ID) });
+  await confirm(view, 'طلب المدرسة');
+  await type(view.field('name'), 'ثانوية القطيف');
+  await view.submit();
+  await confirm(view);
+  const calls = workProjectsApi.setLine.mock.calls;
+  expect(calls.map((call) => call.slice(0, 5))).toEqual([[51, 4, 'split', 10, 'طلب المدرسة'], [51, 5, 'split', 10, 'طلب المدرسة']]);
+  expect(calls[1][5].clientRequestId).not.toBe(calls[0][5].clientRequestId);
   await view.unmount();
 });

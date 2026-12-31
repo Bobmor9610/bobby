@@ -57,7 +57,7 @@ const writes = [
   ['addAreas', [7, ['أ']], 'post', '/work-projects/7/areas', { names: ['أ'] }],
   ['addSites', [7, [site], 'excel'], 'post', '/work-projects/7/sites', { sites: [site], source: 'excel' }],
   ['updateSite', [9, 2, { name: 'م' }], 'patch', '/work-sites/9', { expectedVersion: 2, changes: { name: 'م' } }],
-  ['setLine', [9, 'split', 5, 'سبب'], 'post', '/work-sites/9/lines', { equipmentTypeCode: 'split', plannedQty: 5, reason: 'سبب' }],
+  ['setLine', [9, 4, 'split', 5, 'سبب'], 'post', '/work-sites/9/lines', { expectedVersion: 4, equipmentTypeCode: 'split', plannedQty: 5, reason: 'سبب' }],
   ['cancelSite', [9, 'سبب'], 'post', '/work-sites/9/cancel', { reason: 'سبب' }],
   ['restoreSite', [9, 'سبب'], 'post', '/work-sites/9/restore', { reason: 'سبب' }],
 ];
@@ -171,13 +171,13 @@ describe('site draft validation', () => {
     problems.forEach((problem) => expect(problem.message).toMatch(/[\u0600-\u06FF]/));
   });
 
-  it.each(['05 0123 4567', '501234567', '966501234567', '00966501234567', '013 123 4567', '+201001234567'])(
+  it.each(['05 0123 4567', '501234567', '966501234567', '00966501234567', '013 123 4567', '131234567', '١٣٨٤٩٠٨٣٦', '+201001234567'])(
     'accepts the phone %s', (phoneDisplay) => {
       expect(fields(draft({ contacts: [{ roleLabel: 'أ', phoneDisplay }] }))).toEqual([]);
     },
   );
 
-  it.each(['+96650123', '0601234567', 'abc', '1234567'])('refuses the phone %s', (phoneDisplay) => {
+  it.each(['+96650123', '0601234567', 'abc', '1234567', '+0123456789'])('refuses the phone %s', (phoneDisplay) => {
     expect(fields(draft({ contacts: [{ roleLabel: 'أ', phoneDisplay }] }))).toEqual(['contacts.0.phoneDisplay']);
   });
 

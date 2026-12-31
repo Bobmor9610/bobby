@@ -45,7 +45,9 @@ const CHANGE_KEYS = Object.freeze(SITE_KEYS.filter((key) => key !== "lines"));
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,100}$/;
 const EQUIPMENT_CODE = /^[a-z][a-z0-9_]{1,31}$/;
 // The same check as work_site_contacts.phone_e164.
-const PHONE_E164 = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)\d{8,15}$/;
+const PHONE_E164 = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)[1-9]\d{7,14}$/;
+// Site versions are Postgres integers.
+const MAX_VERSION = 2_147_483_647;
 
 const invalid = (detail) => { throw new WorkProjectsError("WORK_INPUT_INVALID", 400, detail); };
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -91,6 +93,11 @@ function positiveInteger(value, field) {
   return value;
 }
 
+function version(value, field) {
+  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_VERSION) invalid(`${field} must be a site version`);
+  return value;
+}
+
 function quantity(value, field) {
   let number = value;
   if (typeof value === "string") {
@@ -129,8 +136,8 @@ function siteCode(value, field) {
   return code || null;
 }
 
-// Saudi mobiles and landlines in local or international form, or another country's number with
-// its + (or 00) prefix. `display` keeps the text as typed; null when there is no number.
+// Saudi mobiles and landlines in local or international form (also a landline without its 0,
+// as Excel stores a number), or another country's number with its + (or 00) prefix. `display` keeps the text as typed; null when there is no number.
 export function normalizePhone(text) {
   if (isBlank(text)) return null;
   if (typeof text !== "string") invalid("phone must be text");
@@ -140,7 +147,7 @@ export function normalizePhone(text) {
   if (!digits) return null;
   let e164 = digits;
   if (/^0(5\d{8}|1\d{8})$/.test(digits)) e164 = `+966${digits.slice(1)}`;
-  else if (/^5\d{8}$/.test(digits)) e164 = `+966${digits}`;
+  else if (/^(5|1)\d{8}$/.test(digits)) e164 = `+966${digits}`;
   else if (/^966(5\d{8}|1\d{8})$/.test(digits)) e164 = `+${digits}`;
   if (!PHONE_E164.test(e164)) invalid("phone is not a valid number");
   return { e164, display };
@@ -259,7 +266,7 @@ export function normalizeCreateProject(body) {
 
 export function normalizeSiteChanges(body) {
   onlyKeys(body, ["expectedVersion", "changes", "clientRequestId"], "unknown fields");
-  const expectedVersion = positiveInteger(body.expectedVersion, "expectedVersion");
+  const expectedVersion = version(body.expectedVersion, "expectedVersion");
   const raw = body.changes;
   onlyKeys(raw, CHANGE_KEYS, "changes has unknown fields");
   if (Object.keys(raw).length === 0) invalid("changes is empty");
@@ -284,11 +291,13 @@ export function normalizeReasonBody(body) {
 }
 
 export function normalizeLineBody(body) {
-  onlyKeys(body, ["equipmentTypeCode", "plannedQty", "reason", "clientRequestId"], "unknown fields");
+  onlyKeys(body, ["expectedVersion", "equipmentTypeCode", "plannedQty", "reason", "clientRequestId"], "unknown fields");
+  const expectedVersion = version(body.expectedVersion, "expectedVersion");
   if (typeof body.equipmentTypeCode !== "string" || !EQUIPMENT_CODE.test(body.equipmentTypeCode)) {
     invalid("equipmentTypeCode is not allowed");
   }
   return {
+    expectedVersion,
     equipmentTypeCode: body.equipmentTypeCode,
     plannedQty: quantity(body.plannedQty, "plannedQty"),
     reason: requiredText(body.reason, WORK_LIMITS.reason, "reason", { multiline: true }),

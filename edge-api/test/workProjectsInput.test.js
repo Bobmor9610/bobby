@@ -15,7 +15,7 @@ import {
   requestIdFrom,
 } from "../src/services/workProjectsInput.js";
 
-const DB_PHONE = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)\d{8,15}$/;
+const DB_PHONE = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)[1-9]\d{7,14}$/;
 const codes = { equipmentCodes: ["split", "window"] };
 const site = (extra = {}) => ({
   areaId: 3,
@@ -42,6 +42,9 @@ test("work projects input: phones normalize to the database format", () => {
     "00966501234567": "+966501234567",
     "۰۵۰-۱۲۳ ۴۵۶۷": "+966501234567",
     "013 849 0836": "+966138490836",
+    // Excel drops the leading 0 of a landline stored as a number.
+    "138490836": "+966138490836",
+    "١٣٨٤٩٠٨٣٦": "+966138490836",
     "+966 13 849 0836": "+966138490836",
     "\u200F050 123 4567\u200E": "+966501234567",
     "+20 100 123 4567": "+201001234567",
@@ -52,7 +55,7 @@ test("work projects input: phones normalize to the database format", () => {
     assert.match(e164, DB_PHONE);
   }
   for (const empty of [undefined, null, "", "   "]) assert.equal(normalizePhone(empty), null);
-  for (const bad of ["abc", "123", "0401234567", "05012345678", "+96640123456", "050123456a", "20100123456", 501234567]) {
+  for (const bad of ["abc", "123", "0401234567", "05012345678", "+96640123456", "050123456a", "20100123456", "+0123456789", "00012345678", 501234567]) {
     invalid(() => normalizePhone(bad));
   }
 });
@@ -167,9 +170,10 @@ test("work projects input: site changes keep only the keys sent", () => {
   ]) {
     invalid(() => normalizeSiteChanges({ expectedVersion: 1, changes }));
   }
-  for (const expectedVersion of [undefined, 0, "1", 1.5]) {
+  for (const expectedVersion of [undefined, 0, "1", 1.5, 2147483648]) {
     invalid(() => normalizeSiteChanges({ expectedVersion, changes: { name: "x" } }));
   }
+  assert.equal(normalizeSiteChanges({ expectedVersion: 2147483647, changes: { name: "x" } }).expectedVersion, 2147483647);
   invalid(() => normalizeSiteChanges({ expectedVersion: 1, changes: { name: "x" }, other: 1 }));
 });
 
@@ -179,12 +183,17 @@ test("work projects input: reason, line and request id", () => {
     invalid(() => normalizeReasonBody(body));
   }
   assert.deepEqual(
-    normalizeLineBody({ equipmentTypeCode: "split", plannedQty: "٠", reason: "تعديل", clientRequestId: "request-1234" }),
-    { equipmentTypeCode: "split", plannedQty: 0, reason: "تعديل" },
+    normalizeLineBody({ expectedVersion: 3, equipmentTypeCode: "split", plannedQty: "٠", reason: "تعديل", clientRequestId: "request-1234" }),
+    { expectedVersion: 3, equipmentTypeCode: "split", plannedQty: 0, reason: "تعديل" },
   );
-  invalid(() => normalizeLineBody({ equipmentTypeCode: "Split", plannedQty: 1, reason: "r" }));
-  invalid(() => normalizeLineBody({ equipmentTypeCode: "split", plannedQty: "", reason: "r" }));
-  invalid(() => normalizeLineBody({ equipmentTypeCode: "split", plannedQty: 1, reason: "" }));
+  invalid(() => normalizeLineBody({ expectedVersion: 1, equipmentTypeCode: "Split", plannedQty: 1, reason: "r" }));
+  invalid(() => normalizeLineBody({ expectedVersion: 1, equipmentTypeCode: "split", plannedQty: "", reason: "r" }));
+  invalid(() => normalizeLineBody({ expectedVersion: 1, equipmentTypeCode: "split", plannedQty: 1, reason: "" }));
+  // The version the client saw is required, so a quantity cannot overwrite an unseen change.
+  for (const expectedVersion of [undefined, null, 0, -1, "2", 1.5, 2147483648]) {
+    invalid(() => normalizeLineBody({ expectedVersion, equipmentTypeCode: "split", plannedQty: 1, reason: "r" }), /expectedVersion/);
+  }
+  assert.equal(normalizeLineBody({ expectedVersion: 2147483647, equipmentTypeCode: "split", plannedQty: 1, reason: "r" }).expectedVersion, 2147483647);
 
   const request = new Request("https://example.test/");
   assert.equal(requestIdFrom(request, { clientRequestId: "abc_DEF-1" }), "abc_DEF-1");
