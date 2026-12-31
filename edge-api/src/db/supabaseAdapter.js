@@ -228,6 +228,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       const message = body?.message || body?.hint || text || `Supabase REST request failed with ${response.status}`;
       lastError = new Error(`Supabase ${table} read failed: ${message}`);
       lastError.code = String(body?.code || "");
+      lastError.details = String(body?.details || "");
       lastError.status = response.status;
       if (!shouldRetrySupabaseKey(message, response.status)) {
         throw lastError;
@@ -2459,6 +2460,61 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       readAcknowledgements: async ({ actorUserId, actorRole, version }) =>
         (await request("rpc/read_field_guide_acknowledgements", { method: "POST", body: {
           p_actor_user_id: actorUserId, p_actor_role: actorRole, p_version: version,
+        } })).body,
+    },
+    // Work projects: service-role RPCs only (20261231121000_work_projects_site_commands.sql).
+    workProjects: {
+      createWorkProject: async ({ actorUserId, name, customerAccountId, startDate, targetDate, areas, requestId }) =>
+        (await request("rpc/create_work_project", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_name: name, p_customer_account_id: customerAccountId, p_start_date: startDate, p_target_date: targetDate, p_areas: areas, p_request_id: requestId,
+        } })).body,
+      addWorkAreas: async ({ actorUserId, projectId, names, requestId }) =>
+        (await request("rpc/add_work_areas", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_names: names, p_request_id: requestId,
+        } })).body,
+      addWorkSites: async ({ actorUserId, projectId, sites, source, requestId }) =>
+        (await request("rpc/add_work_sites", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_sites: sites, p_source: source, p_request_id: requestId,
+        } })).body,
+      updateWorkSite: async ({ actorUserId, siteId, expectedVersion, changes, requestId }) =>
+        (await request("rpc/update_work_site", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_expected_version: expectedVersion, p_changes: changes, p_request_id: requestId,
+        } })).body,
+      setWorkSiteLine: async ({ actorUserId, siteId, equipmentTypeCode, plannedQty, reason, requestId }) =>
+        (await request("rpc/set_work_site_line", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_equipment_type_code: equipmentTypeCode, p_planned_qty: plannedQty, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      cancelWorkSite: async ({ actorUserId, siteId, reason, requestId }) =>
+        (await request("rpc/cancel_work_site", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      restoreWorkSite: async ({ actorUserId, siteId, reason, requestId }) =>
+        (await request("rpc/restore_work_site", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      cancelWorkProject: async ({ actorUserId, projectId, reason, requestId }) =>
+        (await request("rpc/cancel_work_project", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      completeWorkProject: async ({ actorUserId, projectId, requestId }) =>
+        (await request("rpc/complete_work_project", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_request_id: requestId,
+        } })).body,
+      readWorkProjects: async ({ actorUserId }) =>
+        (await request("rpc/read_work_projects", { method: "POST", body: {
+          p_actor_user_id: actorUserId,
+        } })).body,
+      readWorkProject: async ({ actorUserId, projectId }) =>
+        (await request("rpc/read_work_project", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId,
+        } })).body,
+      readWorkSites: async ({ actorUserId, projectId }) =>
+        (await request("rpc/read_work_sites", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId,
+        } })).body,
+      readWorkSite: async ({ actorUserId, siteId }) =>
+        (await request("rpc/read_work_site", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId,
         } })).body,
     },
     // AI tutor: settings and daily limits only (20261129100000_assistant_tutor.sql). No question or answer is stored.

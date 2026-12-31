@@ -1,0 +1,186 @@
+// Work projects (design 2026-12-31): the HTTP side of the work_* database functions.
+//
+// Admins and operations managers only. The functions in 20261231121000_work_projects_site_commands.sql
+// hold every rule (invariants, history, idempotency) and re-check the actor; this service checks the
+// flag, the role and the shape of the request, then calls them.
+//
+// Routes return 503 WORK_DISABLED unless WORK_PROJECTS_HTTP_ENABLED=true, except the status route,
+// which answers { enabled } so the web app can hide the section.
+
+import {
+  normalizeAddSitesBody,
+  normalizeAreaNames,
+  normalizeCreateProject,
+  normalizeLineBody,
+  normalizeReasonBody,
+  normalizeSiteChanges,
+  requestIdFrom,
+  WORK_LIMITS,
+  WorkProjectsError,
+} from "./workProjectsInput.js";
+
+export const WORK_PROJECT_ROLES = Object.freeze(["admin", "operations_manager"]);
+
+const STATUS_BY_CODE = Object.freeze({
+  WORK_ACTOR_INVALID: 403,
+  WORK_NOT_FOUND: 404,
+  WORK_INPUT_INVALID: 400,
+  WORK_SITE_CODE_TAKEN: 409,
+  WORK_QTY_BELOW_INSTALLED: 409,
+  WORK_SITE_NOT_OPEN: 409,
+  WORK_PROJECT_NOT_ACTIVE: 409,
+  WORK_REQUEST_CONFLICT: 409,
+});
+
+const workerRequestId = (request) => String(request.headers.get("x-request-id") || "").slice(0, 200);
+
+async function readBoundedJson(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+    throw new WorkProjectsError("WORK_CONTENT_TYPE_REQUIRED", 415);
+  }
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > WORK_LIMITS.jsonBytes) {
+    throw new WorkProjectsError("WORK_PAYLOAD_TOO_LARGE", 413);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new WorkProjectsError("WORK_INPUT_INVALID", 400, "the body is not JSON");
+  }
+}
+
+// A write body with its request id. The normalizers refuse unknown keys.
+async function readCommand(request) {
+  const body = await readBoundedJson(request);
+  return { body, requestId: requestIdFrom(request, body) };
+}
+
+function onlyKeys(body, allowed) {
+  if (Object.keys(body).some((key) => !allowed.includes(key))) {
+    throw new WorkProjectsError("WORK_INPUT_INVALID", 400, "unknown fields");
+  }
+}
+
+// Route ids allow 18 digits; a number JavaScript would round names no row.
+function pathId(value) {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new WorkProjectsError("WORK_NOT_FOUND", 404);
+  return id;
+}
+
+export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
+  async function authorize(request, env) {
+    const actor = await requireRoles(request, env, [...WORK_PROJECT_ROLES]);
+    // requireRoles lets admin through some routes; keep the role list exact.
+    if (!actor || !WORK_PROJECT_ROLES.includes(actor.role)) throw new WorkProjectsError("WORK_ACTOR_INVALID", 403);
+    const actorUserId = Number(actor.sub || actor.id);
+    if (!Number.isSafeInteger(actorUserId) || actorUserId <= 0) throw new WorkProjectsError("WORK_ACTOR_INVALID", 403);
+    return actorUserId;
+  }
+
+  async function access(request, env) {
+    if (env?.WORK_PROJECTS_HTTP_ENABLED !== "true") throw new WorkProjectsError("WORK_DISABLED", 503);
+    const actorUserId = await authorize(request, env);
+    const store = getDatabase(env)?.workProjects;
+    if (!store) throw new WorkProjectsError("WORK_UNAVAILABLE", 503);
+    return { actorUserId, store };
+  }
+
+  function failure(error, request, env) {
+    if (error instanceof WorkProjectsError) {
+      return json({ code: error.code, message: error.detail || error.code }, error.status, request, env);
+    }
+    const code = String(error?.message || "").match(/\bWORK_[A-Z_]+\b/)?.[0];
+    if (code && STATUS_BY_CODE[code]) {
+      return json({ code, message: error.details || code }, STATUS_BY_CODE[code], request, env);
+    }
+    console.error("Work projects request failed", { requestId: workerRequestId(request), error: String(error?.message || error).slice(0, 300) });
+    return json({ code: "WORK_UNAVAILABLE", message: "WORK_UNAVAILABLE" }, 503, request, env);
+  }
+
+  const handle = (fn) => async (request, params, env) => {
+    try {
+      return await fn(request, params || {}, env);
+    } catch (error) {
+      return failure(error, request, env);
+    }
+  };
+
+  // run(access, request, params) returns the store result, which is the response body.
+  const route = (status, run) => handle(async (request, params, env) => {
+    const a = await access(request, env);
+    return json(await run(a, request, params), status, request, env);
+  });
+
+  // Cancel a project, cancel a site and restore a site all take { reason, clientRequestId }.
+  const reasonCommand = (method, idKey) => route(200, async (a, request, params) => {
+    const id = pathId(params[idKey]);
+    const { body, requestId } = await readCommand(request);
+    return a.store[method]({ actorUserId: a.actorUserId, [idKey]: id, ...normalizeReasonBody(body), requestId });
+  });
+
+  return {
+    workProjectsStatus: handle(async (request, _params, env) => {
+      await authorize(request, env);
+      return json({ enabled: env?.WORK_PROJECTS_HTTP_ENABLED === "true" }, 200, request, env);
+    }),
+
+    workProjectsList: route(200, (a) => a.store.readWorkProjects({ actorUserId: a.actorUserId })),
+
+    workProjectCreate: route(201, async (a, request) => {
+      const { body, requestId } = await readCommand(request);
+      return a.store.createWorkProject({ actorUserId: a.actorUserId, ...normalizeCreateProject(body), requestId });
+    }),
+
+    workProjectRead: route(200, (a, _request, params) =>
+      a.store.readWorkProject({ actorUserId: a.actorUserId, projectId: pathId(params.projectId) })),
+
+    workProjectCancel: reasonCommand("cancelWorkProject", "projectId"),
+
+    workProjectComplete: route(200, async (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      const { body, requestId } = await readCommand(request);
+      onlyKeys(body, ["clientRequestId"]);
+      return a.store.completeWorkProject({ actorUserId: a.actorUserId, projectId, requestId });
+    }),
+
+    workProjectAreasAdd: route(201, async (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      const { body, requestId } = await readCommand(request);
+      onlyKeys(body, ["names", "clientRequestId"]);
+      return a.store.addWorkAreas({ actorUserId: a.actorUserId, projectId, names: normalizeAreaNames(body.names), requestId });
+    }),
+
+    workSitesList: route(200, (a, _request, params) =>
+      a.store.readWorkSites({ actorUserId: a.actorUserId, projectId: pathId(params.projectId) })),
+
+    workSitesAdd: route(201, async (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      const { body, requestId } = await readCommand(request);
+      // Lines are checked against the equipment types of this project.
+      const project = await a.store.readWorkProject({ actorUserId: a.actorUserId, projectId });
+      const equipmentCodes = (project?.equipmentTypes || []).map((type) => type.code);
+      return a.store.addWorkSites({
+        actorUserId: a.actorUserId, projectId, ...normalizeAddSitesBody(body, { equipmentCodes }), requestId,
+      });
+    }),
+
+    workSiteRead: route(200, (a, _request, params) =>
+      a.store.readWorkSite({ actorUserId: a.actorUserId, siteId: pathId(params.siteId) })),
+
+    workSiteUpdate: route(200, async (a, request, params) => {
+      const siteId = pathId(params.siteId);
+      const { body, requestId } = await readCommand(request);
+      return a.store.updateWorkSite({ actorUserId: a.actorUserId, siteId, ...normalizeSiteChanges(body), requestId });
+    }),
+
+    workSiteLineSet: route(200, async (a, request, params) => {
+      const siteId = pathId(params.siteId);
+      const { body, requestId } = await readCommand(request);
+      return a.store.setWorkSiteLine({ actorUserId: a.actorUserId, siteId, ...normalizeLineBody(body), requestId });
+    }),
+
+    workSiteCancel: reasonCommand("cancelWorkSite", "siteId"),
+    workSiteRestore: reasonCommand("restoreWorkSite", "siteId"),
+  };
+}
