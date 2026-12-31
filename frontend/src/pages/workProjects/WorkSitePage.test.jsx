@@ -67,6 +67,15 @@ beforeEach(() => {
 });
 afterEach(() => { document.body.innerHTML = ''; });
 
+it('calls the code a ministry number only for a school', async () => {
+  workProjectsApi.readSite.mockResolvedValue({ ...DETAIL, site: { ...SITE, siteType: 'building', siteCode: 'B-7' } });
+  const view = await open();
+  const head = view.container.querySelector('.work-site-head').textContent;
+  expect(head).toContain('مبنى · رمز الموقع B-7 · مدينة القطيف');
+  expect(head).not.toContain('الرقم الوزاري');
+  await view.unmount();
+});
+
 it('shows the header, the equipment table, contacts with tel links, the map and the history', async () => {
   workProjectsApi.readSite.mockResolvedValue(DETAIL);
   const view = await open();

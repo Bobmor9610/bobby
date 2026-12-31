@@ -157,7 +157,7 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
           <span className={`work-pill ${STATUS_TONES[site.status] || ''}`}>{SITE_STATUS_LABELS[site.status] || site.status}</span>
         </h2>
         <p className="work-muted">
-          {[SITE_TYPE_LABELS[site.siteType] || site.siteType, `الرقم الوزاري ${site.siteCode}`, areaName].join(' · ')}
+          {[SITE_TYPE_LABELS[site.siteType] || site.siteType, `${site.siteType === 'school' ? 'الرقم الوزاري' : 'رمز الموقع'} ${site.siteCode}`, areaName].join(' · ')}
         </p>
         {active ? (
           <div className="work-actions">
