@@ -38,7 +38,7 @@ it('shows the header, the totals and the mockup sidebar with only home and sites
   expect(workProjectsApi.read).toHaveBeenCalledWith('7');
   expect(container.querySelector('h1').textContent).toBe('مشروع مدارس القطيف');
   expect(container.querySelector('.work-head').textContent)
-    .toContain('العميل: غير محدد · البداية 2027-01-04 · الهدف 2027-01-24 (20 يوم) · اليوم 9 من 20');
+    .toContain('العميل: غير محدد · البداية 2027-01-04 · الهدف 2027-01-24 (21 يوم) · اليوم 9 من 21');
   expect(Array.from(container.querySelectorAll('.work-kpi')).map((kpi) => kpi.textContent))
     .toEqual(['122المواقع', '820الوحدات المخططة', '312الوحدات المركبة']);
   const side = container.querySelector('.work-side');
@@ -84,9 +84,11 @@ it('shows the Arabic message for an unknown project', async () => {
 
 it('takes today from Riyadh and keeps the day number inside the project', () => {
   expect(riyadhDate(new Date('2027-01-11T21:30:00Z'))).toBe('2027-01-12');
-  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-04')).toEqual({ day: 1, total: 20 });
-  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-01')).toEqual({ day: 0, total: 20 });
-  expect(projectDay('2027-01-04', '2027-01-24', '2027-02-09')).toEqual({ day: 20, total: 20 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-04')).toEqual({ day: 1, total: 21 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-23')).toEqual({ day: 20, total: 21 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-24')).toEqual({ day: 21, total: 21 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-01-01')).toEqual({ day: 0, total: 21 });
+  expect(projectDay('2027-01-04', '2027-01-24', '2027-02-09')).toEqual({ day: 21, total: 21 });
   expect(projectDay('2027-01-04', '2027-01-04', '2027-01-04')).toEqual({ day: 1, total: 1 });
   expect(projectDay(null, '2027-01-24', '2027-01-04')).toBeNull();
 });

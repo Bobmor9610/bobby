@@ -14,12 +14,13 @@ export const riyadhDate = (now = new Date()) => new Intl.DateTimeFormat('en-CA',
   timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(now);
 
-// Dates are YYYY-MM-DD. total is the number of days from start to target; day counts the start
-// date as 1 and stays between 0 (not started) and total.
+// Dates are YYYY-MM-DD. Both the start and the target date are working days, so total counts
+// both (4 to 24 January is 21 days). day counts the start date as 1 and stays between 0 (not
+// started) and total.
 export function projectDay(startDate, targetDate, today) {
   if (!startDate || !targetDate) return null;
   const since = (date) => Math.round((Date.parse(date) - Date.parse(startDate)) / DAY_MS);
-  const total = Math.max(since(targetDate), 1);
+  const total = Math.max(since(targetDate) + 1, 1);
   return { day: Math.min(Math.max(since(today) + 1, 0), total), total };
 }
 
