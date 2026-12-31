@@ -32,7 +32,7 @@
 - A quantity change needs a reason (1–500 chars). Cancel, close and restore need a reason (1–500 chars).
 - Duplicate warning distance: 150 m. Saudi bounds for coordinates: latitude 16–33, longitude 34–56 (outside → warning, stored).
 - Max sites per add/commit call: 500. Max workbook: reuse `MAX_PROJECT_SITE_WORKBOOK_BYTES` (5 MiB), max 5000 rows, single sheet.
-- Phone numbers stored as E.164 (`+9665XXXXXXXX` for mobiles, `+9661XXXXXXX` landlines) plus the display text as typed.
+- Phone numbers stored as E.164 (`+9665XXXXXXXX` for mobiles, `+9661XXXXXXXX` landlines, i.e. 1 + 8 digits; DB check `^\+966(5\d{8}|1\d{8})$|^\+(?!966)\d{8,15}$`) plus the display text as typed.
 - UI: Arabic RTL, labels as in the mockups. Times in Asia/Riyadh.
 - Reply to the owner in Arabic; commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
