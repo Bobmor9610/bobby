@@ -88,8 +88,46 @@ describe("work site import preview", () => {
     assert.equal(outside.site.latitude, 45);
     assert.deepEqual(unknown.errors, ["المنطقة غير موجودة في المشروع"]);
     assert.equal(empty.errors.length, 1);
-    assert.equal(phone.errors.length, 1);
-    assert.deepEqual(result.totals, { rows: 4, valid: 1, withErrors: 3, duplicates: 0, units: { split: 1, window: 2 } });
+    // A bad number does not cost the row: the contact is kept without it.
+    assert.deepEqual(phone.errors, []);
+    assert.deepEqual(phone.warnings, ["الرقم غير صالح ولم يُحفظ"]);
+    assert.deepEqual(phone.site.contacts, [{ roleLabel: "جهة الاتصال", name: null, phoneE164: null, phoneDisplay: null }]);
+    assert.deepEqual(result.totals, { rows: 4, valid: 2, withErrors: 2, duplicates: 0, units: { split: 2, window: 2 } });
+  });
+
+  it("work site import keeps the name of a contact whose number is not valid", () => {
+    const [row] = preview([local({ contact_name: "أحمد", contact_phone: "+0123456789" })]).rows;
+    assert.deepEqual(row.errors, []);
+    assert.deepEqual(row.warnings, ["الرقم غير صالح ولم يُحفظ"]);
+    assert.deepEqual(row.site.contacts, [{ roleLabel: "جهة الاتصال", name: "أحمد", phoneE164: null, phoneDisplay: null }]);
+  });
+
+  it("work site import reads a landline that Excel stored without its 0", () => {
+    const [row] = preview([local({ contact_phone: 138490836 })]).rows;
+    assert.deepEqual(row.warnings, []);
+    assert.equal(row.site.contacts[0].phoneE164, "+966138490836");
+  });
+
+  it("work site import matches header spellings the way names are matched", () => {
+    const headers = [" إسم المدرسه ", "اسم   المنطقة", "عدد مكيفات سبليت", "مكيفات الشباك", "رقم التواصل ( الحارس )"];
+    const [row] = preview([["مدرسة النور", "القطيف", "٣", 2, "0501234567"]], { headers }).rows;
+    assert.deepEqual(row.errors, []);
+    assert.equal(row.site.name, "مدرسة النور");
+    assert.deepEqual(row.site.lines, [{ equipmentTypeCode: "split", plannedQty: 3 }, { equipmentTypeCode: "window", plannedQty: 2 }]);
+    assert.equal(row.site.contacts[0].phoneE164, "+966501234567");
+    for (const name of ["مكيفات سبليت", "عدد مكيفات الشباك", "مكيفات سبلت"]) {
+      assert.equal(preview([["م", "القطيف", 1]], { headers: ["اسم المدرسة", "المنطقة", name] }).rows[0].site.lines[0].plannedQty, 1, name);
+    }
+    // The local export keeps its format when a header differs only in case or spacing.
+    const local = LOCAL.map((header, index) => (index === 0 ? " School_Code " : header));
+    assert.equal(preview([], { headers: local }).format, "local_export");
+  });
+
+  it("work site import lists the columns it reads and the ones it ignores", () => {
+    const headers = ["اسم المدرسة", "", "المنطقة", "كود المدينة", "عدد مكيفات سبلت", "عمود آخر", null];
+    const result = preview([["م", "", "القطيف", "C1", 1, "x"]], { headers });
+    assert.deepEqual(result.columns, { used: ["اسم المدرسة", "المنطقة", "عدد مكيفات سبلت"], ignored: ["كود المدينة", "عمود آخر"] });
+    assert.deepEqual(preview([local()]).columns, { used: LOCAL, ignored: [] });
   });
 
   it("work site import reads Arabic headers, site types and role contacts", () => {

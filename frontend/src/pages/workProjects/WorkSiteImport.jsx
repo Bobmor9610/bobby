@@ -14,6 +14,10 @@ const DUPLICATE_NOTES = Object.freeze({
 
 const importable = (row) => Boolean(row.site) && !row.errors.length;
 
+// Rows that bring their own code go first: a system code (from 90001) given to an earlier chunk
+// could otherwise take a code that a row of a later chunk brings.
+const codesFirst = (rows) => [...rows.filter((row) => row.site.siteCode), ...rows.filter((row) => !row.site.siteCode)];
+
 // Each chunk keeps its id, so sending it again after a failure cannot add its sites twice.
 const planChunks = (rows) => {
   const chunks = [];
@@ -86,7 +90,8 @@ export default function WorkSiteImport({ projectId, areas, equipmentTypes, onDon
     setBusy(false);
   };
 
-  const commit = () => send(planChunks(preview.rows.filter((row) => importable(row) && ticked.has(row.rowNumber))));
+  const commit = () => send(planChunks(codesFirst(preview.rows.filter((row) => importable(row) && ticked.has(row.rowNumber)))));
+  const ignored = preview?.columns?.ignored || [];
 
   const added = chunks ? chunks.reduce((sum, chunk) => sum + (chunk.state === 'done' ? chunk.count : 0), 0) : 0;
   const finished = chunks?.every((chunk) => chunk.state === 'done');
@@ -108,6 +113,9 @@ export default function WorkSiteImport({ projectId, areas, equipmentTypes, onDon
           <p className="work-muted">
             {`الصفوف ${preview.totals.rows} · الصالحة ${preview.totals.valid} · فيها أخطاء ${preview.totals.withErrors} · مكررة محتملة ${preview.totals.duplicates}`}
           </p>
+          {ignored.length ? (
+            <p className="work-import-ignored work-issue-warning">{`أعمدة لم تُقرأ ولن تُحفظ بياناتها: ${ignored.join('، ')}`}</p>
+          ) : null}
           <div className="work-table">
             <table>
               <thead>

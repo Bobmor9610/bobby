@@ -3,7 +3,7 @@
 // Pure, nothing is saved. A row without errors carries `site`, which workSitesAdd accepts as is.
 
 import { PROJECT_SITE_HEADER_ALIASES } from "./projectSiteImportParser.js";
-import { normalizeSiteInput, WorkProjectsError } from "./workProjectsInput.js";
+import { normalizePhone, normalizeSiteInput, WorkProjectsError } from "./workProjectsInput.js";
 
 const DUPLICATE_METERS = 150;
 const SAUDI = Object.freeze({ latitude: [16, 33], longitude: [34, 56] });
@@ -20,6 +20,7 @@ const CONTACT_COLUMNS = Object.freeze([
   ["الحارس", "guardName", "guardPhone"],
 ]);
 const UNKNOWN_AREA = "المنطقة غير موجودة في المشروع";
+const BAD_PHONE = "الرقم غير صالح ولم يُحفظ";
 // Keyed by the first word of the WORK_INPUT_INVALID detail; phone refusals start with "phone".
 const FIELD_ERRORS = Object.freeze({
   name: "اسم الموقع مطلوب ولا يزيد على 200 حرف",
@@ -56,23 +57,58 @@ const cellText = (value) => {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
   return String(value ?? "").trim();
 };
-const headerKey = (value) => cellText(value).toLowerCase();
+// Headers match the way names do, so «إسم المدرسه», «اسم  المدرسة» and «School_Code» are found.
+const headerKey = (value) => workNormalizeName(cellText(value));
+
+// The headers each field is read from: the older project import's aliases plus other spellings.
+const ALIASES = Object.freeze({
+  ...PROJECT_SITE_HEADER_ALIASES,
+  splitUnits: [...PROJECT_SITE_HEADER_ALIASES.splitUnits, "مكيفات سبليت", "عدد مكيفات سبليت", "مكيفات السبليت",
+    "عدد مكيفات السبليت"],
+  windowUnits: [...PROJECT_SITE_HEADER_ALIASES.windowUnits, "مكيفات الشباك", "عدد مكيفات الشباك"],
+  siteType: SITE_TYPE_HEADERS,
+});
+const READ_FIELDS = Object.freeze(["schoolCode", "schoolName", "areaName", "siteType", "address", "latitude", "longitude",
+  "notes", "splitUnits", "windowUnits", ...CONTACT_COLUMNS.flatMap(([, name, phone]) => [name, phone])]);
+const ALIAS_KEYS = Object.freeze(Object.fromEntries(READ_FIELDS.map((field) => [field, new Set(ALIASES[field].map(headerKey))])));
+const READ_KEYS = new Set(READ_FIELDS.flatMap((field) => [...ALIAS_KEYS[field]]));
+const LOCAL_EXPORT_KEYS = Object.freeze(LOCAL_EXPORT_HEADERS.map(headerKey));
 
 function detectFormat(headers) {
   const present = headers.map(headerKey).filter(Boolean);
-  return present.length === LOCAL_EXPORT_HEADERS.length && LOCAL_EXPORT_HEADERS.every((header) => present.includes(header))
+  return present.length === LOCAL_EXPORT_KEYS.length && LOCAL_EXPORT_KEYS.every((header) => present.includes(header))
     ? "local_export" : "excel";
 }
 
-// The first filled cell among the columns that carry one of the aliases.
+// The headers as written in the sheet: the ones the import reads, and the ones whose data it drops.
+function columnsOf(headers) {
+  const columns = { used: [], ignored: [] };
+  for (const header of headers) {
+    const text = cellText(header);
+    if (text) columns[READ_KEYS.has(headerKey(header)) ? "used" : "ignored"].push(text);
+  }
+  return columns;
+}
+
+// The first filled cell among the columns that carry one of the field's aliases.
 function cellReader(headers) {
   const keys = headers.map(headerKey);
-  return (row, aliases) => {
-    const wanted = aliases.map(headerKey);
-    const index = keys.findIndex((key, i) => wanted.includes(key) && cellText(row[i]) !== "");
+  return (row, field) => {
+    const wanted = ALIAS_KEYS[field];
+    const index = keys.findIndex((key, i) => wanted.has(key) && cellText(row[i]) !== "");
     return index < 0 ? "" : cellText(row[index]);
   };
 }
+
+const validPhone = (text) => {
+  try {
+    normalizePhone(text);
+    return true;
+  } catch (error) {
+    if (error instanceof WorkProjectsError) return false;
+    throw error;
+  }
+};
 
 function areaFinder(areas) {
   return (text) => {
@@ -85,12 +121,18 @@ function areaFinder(areas) {
   };
 }
 
-function rawSite(row, read, areaId) {
-  const get = (field) => read(row, PROJECT_SITE_HEADER_ALIASES[field]);
-  const type = read(row, SITE_TYPE_HEADERS);
+// A number that is not valid costs the row only a warning: the contact is kept without it.
+function rawSite(row, read, areaId, warnings) {
+  const get = (field) => read(row, field);
+  const type = get("siteType");
   const contacts = CONTACT_COLUMNS
     .map(([roleLabel, name, phone]) => ({ roleLabel, name: get(name), phoneDisplay: get(phone) }))
-    .filter((contact) => contact.name || contact.phoneDisplay);
+    .filter((contact) => contact.name || contact.phoneDisplay)
+    .map((contact) => {
+      if (!contact.phoneDisplay || validPhone(contact.phoneDisplay)) return contact;
+      if (!warnings.includes(BAD_PHONE)) warnings.push(BAD_PHONE);
+      return { ...contact, phoneDisplay: "" };
+    });
   const lines = [["split", get("splitUnits")], ["window", get("windowUnits")]]
     // An empty or zero cell means no line, so a type the project lacks is refused only with a quantity.
     .filter(([, qty]) => qty !== "" && !/^[0٠۰]+$/.test(qty))
@@ -154,12 +196,12 @@ export function previewWorkSiteImport({ headers = [], rows = [], areas = [], equ
     // The first mark wins: an existing code, then the file, then an existing name, then distance.
     const mark = (kind, siteId, otherRow = null) => { duplicateOf ??= { kind, siteId, rowNumber: otherRow }; };
 
-    const { area, error: areaError } = findArea(read(row, PROJECT_SITE_HEADER_ALIASES.areaName));
+    const { area, error: areaError } = findArea(read(row, "areaName"));
     if (areaError) errors.push(areaError);
     let site = null;
     try {
       // A stand-in area id lets the other fields of the row be checked too.
-      site = normalizeSiteInput(rawSite(row, read, area?.id ?? 1), { equipmentCodes });
+      site = normalizeSiteInput(rawSite(row, read, area?.id ?? 1, warnings), { equipmentCodes });
     } catch (error) {
       if (!(error instanceof WorkProjectsError)) throw error;
       errors.push(FIELD_ERRORS[error.detail.match(/^[A-Za-z]+/)?.[0]] ?? "بيانات الصف غير صالحة");
@@ -221,5 +263,6 @@ export function previewWorkSiteImport({ headers = [], rows = [], areas = [], equ
       units,
     },
     format: detectFormat(headers),
+    columns: columnsOf(headers),
   };
 }

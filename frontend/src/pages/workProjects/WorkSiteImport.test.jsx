@@ -122,3 +122,31 @@ it('stops at a failed chunk and retries only the rest with the same id for that 
   expect(summary()).toContain('أضيف 1200 موقعاً');
   await view.unmount();
 });
+
+it('names the columns the import ignored above the table, and nothing when it read them all', async () => {
+  workProjectsApi.previewImport.mockResolvedValueOnce({
+    ...preview([row(2)]), columns: { used: ['اسم المدرسة', 'المنطقة'], ignored: ['كود المدينة', 'عمود آخر'] },
+  });
+  const view = await open();
+  await view.upload();
+  const note = view.container.querySelector('.work-import-ignored');
+  expect(note.textContent).toBe('أعمدة لم تُقرأ ولن تُحفظ بياناتها: كود المدينة، عمود آخر');
+  // eslint-disable-next-line no-bitwise
+  expect(note.compareDocumentPosition(view.container.querySelector('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  workProjectsApi.previewImport.mockResolvedValueOnce({ ...preview([row(2)]), columns: { used: ['اسم المدرسة'], ignored: [] } });
+  await view.upload();
+  expect(view.container.querySelector('.work-import-ignored')).toBeNull();
+  await view.unmount();
+});
+
+it('sends the rows that bring a site code before the rows that take a system code', async () => {
+  const coded = (rowNumber, siteCode) => row(rowNumber, { site: { ...site(`مدرسة ${rowNumber}`), siteCode } });
+  workProjectsApi.previewImport.mockResolvedValue(preview([row(2), coded(3, '90001'), row(4), coded(5, 'B-7')]));
+  workProjectsApi.addSites.mockResolvedValue({ created: [], count: 4 });
+  const view = await open();
+  await view.upload();
+  await view.commit();
+  expect(workProjectsApi.addSites.mock.calls[0][1].map((sent) => sent.name)).toEqual(['مدرسة 3', 'مدرسة 5', 'مدرسة 2', 'مدرسة 4']);
+  await view.unmount();
+});
