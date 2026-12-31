@@ -85,7 +85,8 @@ create table public.work_site_contacts (
   site_id bigint not null references public.work_sites(id) on delete restrict,
   role_label text not null check (length(btrim(role_label)) between 1 and 60),
   name text check (length(name) <= 120),
-  phone_e164 text check (phone_e164 ~ '^\+9665\d{8}$|^\+9661\d{7}$|^\+\d{8,15}$'),
+  -- A +966 number must be a Saudi mobile (5 + 8 digits) or landline (1 + 7 or 8 digits).
+  phone_e164 text check (phone_e164 ~ '^\+966(5\d{8}|1\d{7,8})$|^\+(?!966)\d{8,15}$'),
   phone_display text check (length(phone_display) <= 40),
   sort_order integer not null default 0
 );

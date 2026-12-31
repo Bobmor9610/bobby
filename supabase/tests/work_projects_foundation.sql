@@ -43,7 +43,17 @@ begin
     insert into public.work_site_contacts (site_id, role_label, phone_e164) values (s, 'guard', '0501234567');
     assert false, 'local phone format accepted';
   exception when check_violation then null; end;
-  insert into public.work_site_contacts (site_id, role_label, phone_e164) values (s, 'guard', '+966501234567');
+  insert into public.work_site_contacts (site_id, role_label, phone_e164)
+  select s, 'guard', phone from unnest(array['+966501234567', '+966138490836', '+96613849083', '+4915112345678']) phone;
+  declare bad text;
+  begin
+    foreach bad in array array['+96651234', '+966512345678901'] loop
+      begin
+        insert into public.work_site_contacts (site_id, role_label, phone_e164) values (s, 'guard', bad);
+        assert false, 'malformed Saudi number accepted: ' || bad;
+      exception when check_violation then null; end;
+    end loop;
+  end;
 
   -- installed 6 of 10
   insert into public.work_install_records (project_id, site_id, equipment_type_id, work_date, qty, recorded_by_user_id, client_request_id)
