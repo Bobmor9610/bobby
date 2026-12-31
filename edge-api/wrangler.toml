@@ -276,10 +276,10 @@ X_FRAME_OPTIONS = "DENY"
 X_CONTENT_TYPE_OPTIONS = "nosniff"
 X_XSS_PROTECTION = "1; mode=block"
 REFERRER_POLICY = "strict-origin-when-cross-origin"
-# Zamil sync stale alert (src/services/zamilSyncStaleAlert.js): off until the destination address is verified in
-# Cloudflare Email Routing and the owner turns it on.
+# Zamil sync stale alert (src/services/zamilSyncStaleAlert.js): sends from the Email Sending subdomain
+# alerts.trkeebpro.app (enabled 2026-12-31); off until the Staging trial passes and the owner turns it on.
 SYNC_STALE_ALERT_ENABLED = "false"
-OPS_ALERT_EMAIL_FROM = "alerts@trkeebpro.app"
+OPS_ALERT_EMAIL_FROM = "noreply@alerts.trkeebpro.app"
 OPS_ALERT_EMAIL_TO = "bobkumeel@gmail.com"
 
 [[env.staging.send_email]]
