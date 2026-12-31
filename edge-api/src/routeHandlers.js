@@ -462,6 +462,7 @@ export function createRouteHandlers(deps = {}) {
     workProjectAreasAdd: ({ request, params, env }) => workProjects.workProjectAreasAdd(request, params, env),
     workSitesList: ({ request, params, env }) => workProjects.workSitesList(request, params, env),
     workSitesAdd: ({ request, params, env }) => workProjects.workSitesAdd(request, params, env),
+    workSiteImportPreview: ({ request, params, env }) => workProjects.workSiteImportPreview(request, params, env),
     workSiteRead: ({ request, params, env }) => workProjects.workSiteRead(request, params, env),
     workSiteUpdate: ({ request, params, env }) => workProjects.workSiteUpdate(request, params, env),
     workSiteLineSet: ({ request, params, env }) => workProjects.workSiteLineSet(request, params, env),

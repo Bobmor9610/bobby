@@ -257,6 +257,7 @@ const routeDefinitions = [
   { id: "workProjectAreasAdd", method: "POST", pattern: /^\/api\/work-projects\/([1-9]\d{0,17})\/areas$/, paramNames: ["projectId"] },
   { id: "workSitesList", method: "GET", pattern: /^\/api\/work-projects\/([1-9]\d{0,17})\/sites$/, paramNames: ["projectId"] },
   { id: "workSitesAdd", method: "POST", pattern: /^\/api\/work-projects\/([1-9]\d{0,17})\/sites$/, paramNames: ["projectId"] },
+  { id: "workSiteImportPreview", method: "POST", pattern: /^\/api\/work-projects\/([1-9]\d{0,17})\/site-imports\/preview$/, paramNames: ["projectId"] },
   { id: "workSiteRead", method: "GET", pattern: /^\/api\/work-sites\/([1-9]\d{0,17})$/, paramNames: ["siteId"] },
   { id: "workSiteUpdate", method: "PATCH", pattern: /^\/api\/work-sites\/([1-9]\d{0,17})$/, paramNames: ["siteId"] },
   { id: "workSiteLineSet", method: "POST", pattern: /^\/api\/work-sites\/([1-9]\d{0,17})\/lines$/, paramNames: ["siteId"] },

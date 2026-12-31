@@ -642,7 +642,8 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
   };
 }
 
-export async function parseProjectSiteWorkbook({ arrayBuffer, areas, projectCities, existingSites }) {
+// The header row and data rows of a workbook within the size, single-sheet and row limits.
+export function readSingleSheetRows(arrayBuffer) {
   assertProjectSiteWorkbookSize(arrayBuffer);
   let sheets;
   try {
@@ -655,6 +656,11 @@ export async function parseProjectSiteWorkbook({ arrayBuffer, areas, projectCiti
   const headers = sheets[0].data[0] || [];
   const rows = sheets[0].data.slice(1);
   if (rows.filter(hasValues).length > 5000) throw codedError("row_limit_exceeded", 413);
+  return { headers, rows };
+}
+
+export async function parseProjectSiteWorkbook({ arrayBuffer, areas, projectCities, existingSites }) {
+  const { headers, rows } = readSingleSheetRows(arrayBuffer);
   return normalizeProjectSiteRows({ headers, rows, areas, projectCities, existingSites });
 }
 

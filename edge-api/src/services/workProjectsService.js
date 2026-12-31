@@ -7,6 +7,7 @@
 // Routes return 503 WORK_DISABLED unless WORK_PROJECTS_HTTP_ENABLED=true, except the status route,
 // which answers { enabled } so the web app can hide the section.
 
+import { MAX_PROJECT_SITE_WORKBOOK_BYTES, readSingleSheetRows } from "./projectSiteImportParser.js";
 import {
   normalizeAddSitesBody,
   normalizeAreaNames,
@@ -18,6 +19,7 @@ import {
   WORK_LIMITS,
   WorkProjectsError,
 } from "./workProjectsInput.js";
+import { previewWorkSiteImport, workNormalizeName } from "./workSiteImport.js";
 
 export const WORK_PROJECT_ROLES = Object.freeze(["admin", "operations_manager"]);
 
@@ -58,6 +60,34 @@ async function readCommand(request) {
 function onlyKeys(body, allowed) {
   if (Object.keys(body).some((key) => !allowed.includes(key))) {
     throw new WorkProjectsError("WORK_INPUT_INVALID", 400, "unknown fields");
+  }
+}
+
+// The rows of the one workbook in a multipart `file` field.
+async function readWorkbookUpload(request) {
+  if (!/^multipart\/form-data/i.test(request.headers.get("content-type") || "")) {
+    throw new WorkProjectsError("WORK_CONTENT_TYPE_REQUIRED", 415);
+  }
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    throw new WorkProjectsError("WORK_INPUT_INVALID", 400, "the form cannot be read");
+  }
+  const entries = [...form.entries()];
+  const [name, file] = entries[0] || [];
+  if (entries.length !== 1 || name !== "file" || typeof file?.arrayBuffer !== "function") {
+    throw new WorkProjectsError("WORK_INPUT_INVALID", 400, "send one file field named file");
+  }
+  if (file.size > MAX_PROJECT_SITE_WORKBOOK_BYTES) throw new WorkProjectsError("WORK_PAYLOAD_TOO_LARGE", 413, "file_size_exceeded");
+  const bytes = await file.arrayBuffer();
+  try {
+    return readSingleSheetRows(bytes);
+  } catch (error) {
+    // The parser's refusals carry an HTTP status; anything else is a server fault.
+    if (error.status === 400) throw new WorkProjectsError("WORK_INPUT_INVALID", 400, error.message);
+    if (error.status === 413) throw new WorkProjectsError("WORK_PAYLOAD_TOO_LARGE", 413, error.message);
+    throw error;
   }
 }
 
@@ -162,6 +192,21 @@ export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
       const equipmentCodes = (project?.equipmentTypes || []).map((type) => type.code);
       return a.store.addWorkSites({
         actorUserId: a.actorUserId, projectId, ...normalizeAddSitesBody(body, { equipmentCodes }), requestId,
+      });
+    }),
+
+    // Reads only: the client commits the rows it chooses through workSitesAdd.
+    workSiteImportPreview: route(200, async (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      const sheet = await readWorkbookUpload(request);
+      const scope = { actorUserId: a.actorUserId, projectId };
+      const project = await a.store.readWorkProject(scope);
+      const { sites = [] } = await a.store.readWorkSites(scope);
+      return previewWorkSiteImport({
+        ...sheet,
+        areas: project?.areas || [],
+        equipmentCodes: (project?.equipmentTypes || []).map((type) => type.code),
+        existingSites: sites.map((site) => ({ ...site, normalizedName: workNormalizeName(site.name) })),
       });
     }),
 

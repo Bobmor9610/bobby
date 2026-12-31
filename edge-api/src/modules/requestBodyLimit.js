@@ -21,6 +21,7 @@ export const ROUTE_REQUEST_BODY_LIMITS = Object.freeze({
   projectConfigurationValidate: 6 * MiB,
   excelPreviewUpload: 26 * MiB, // 25 MiB workbook
   projectSiteImportPreview: 6 * MiB, // 5 MiB workbook + form overhead
+  workSiteImportPreview: 6 * MiB, // same ceiling
   projectExecutionAction: 80 * MiB, // existing execution request ceiling
   projectExecutionTransition: 80 * MiB,
   projectExecutionEvidenceAdd: 80 * MiB,
