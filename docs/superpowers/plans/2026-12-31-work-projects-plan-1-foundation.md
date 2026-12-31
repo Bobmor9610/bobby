@@ -130,7 +130,7 @@
 **Interfaces:**
 - Produces:
   - `update_work_site(p_actor_user_id, p_site_id, p_expected_version int, p_changes jsonb, p_request_id) → {site}` — allowed keys: areaId, siteType, siteCode, name, address, latitude, longitude, locationPrecision, workWindow, notes, contacts (replaces the whole list). Stale version → `WORK_REQUEST_CONFLICT`. Event `site_edited` with only changed keys in before/after.
-  - `set_work_site_line(p_actor_user_id, p_site_id, p_equipment_type_code, p_planned_qty, p_reason, p_request_id) → {line}` — creates the line if missing; event `qty_changed`.
+  - `set_work_site_line(p_actor_user_id, p_site_id, p_equipment_type_code, p_planned_qty, p_reason, p_request_id) → {line, siteVersion}` — creates the line if missing; event `qty_changed`.
   - `cancel_work_site(p_actor_user_id, p_site_id, p_reason, p_request_id) → {site, outcome: 'cancelled'|'closed'}` — no installs → lifecycle cancelled; installs → `cancelled_qty = planned − installed` per line, lifecycle closed. (Plan 3 adds plan-item withdrawal and notifications here.)
   - `restore_work_site(...) → {site}` — only from `cancelled`; `closed` → `WORK_SITE_NOT_OPEN`.
   - `cancel_work_project(p_actor_user_id, p_project_id, p_reason, p_request_id) → {project, cancelledSites, closedSites}`.
