@@ -433,6 +433,7 @@ async function shouldSkipWorkerImportJobForVps(env, jobId) {
 
 function createRouteHandlerDependencies() {
   return {
+    requireRoles,
     json,
     getDesktopAppStatus,
     getDesktopAdminPage,
