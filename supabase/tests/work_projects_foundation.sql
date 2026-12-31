@@ -44,10 +44,10 @@ begin
     assert false, 'local phone format accepted';
   exception when check_violation then null; end;
   insert into public.work_site_contacts (site_id, role_label, phone_e164)
-  select s, 'guard', phone from unnest(array['+966501234567', '+966138490836', '+96613849083', '+4915112345678']) phone;
+  select s, 'guard', phone from unnest(array['+966501234567', '+966138490836', '+4915112345678']) phone;
   declare bad text;
   begin
-    foreach bad in array array['+96651234', '+966512345678901'] loop
+    foreach bad in array array['+96651234', '+966512345678901', '+9661234567', '+96613849083', '+9661384908361'] loop
       begin
         insert into public.work_site_contacts (site_id, role_label, phone_e164) values (s, 'guard', bad);
         assert false, 'malformed Saudi number accepted: ' || bad;
