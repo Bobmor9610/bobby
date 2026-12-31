@@ -973,3 +973,48 @@ Local check: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/daftra_c
 
   Each episode notifies the accountants once.
 - Local checks: `supabase/tests/daftra_operations_guardrails.sql`. `customer_identity.sql` now calls the new claim.
+
+### Work projects, foundation (plan 1, local candidate, 2026-12-31)
+
+`20261231120000_work_projects_foundation.sql` (tables, invariant triggers, RLS, grants) and `20261231121000_work_projects_site_commands.sql` (commands and reads); design: `docs/superpowers/specs/2026-12-31-installation-projects-module-design.md`. A new module for AC installation projects, separate from the older `projects`/`project_sites` tables. Not applied to Staging or Production. The Worker routes are in API.md, "Work projects, foundation (plan 1, 2026-12-31)".
+
+Tables (all `bigint` identity keys; children carry `project_id` and composite foreign keys on `(id, project_id)` so a site, line or install record cannot mix projects; every foreign key is `on delete restrict`):
+
+- `work_projects`: `name` (1-200), optional `customer_account_id`, `status` (`active`, `completed`, `cancelled`), `start_date`/`target_date` (`date`, target not before start), `timezone` (default `Asia/Riyadh`), `next_site_code` (default 90001), `version`, creator, and who cancelled, when and why.
+- `work_areas`: per project, `name` (1-120) unique per project, `sort_order`.
+- `work_equipment_types`: per project, `code` (`^[a-z][a-z0-9_]{1,31}$`, unique per project), `label_ar`, `default_daily_capacity` (> 0). `create_work_project` seeds `split` («سبليت», 4) and `window` («شباك», 7).
+- `work_sites`: area (same project), `site_type` (`school`, `building`, `other`), `site_code` (1-40, unique per project), `name` (1-200) and `normalized_name` (`work_normalize_name`, for duplicate checks), `address`, `latitude`/`longitude` (`numeric(9,6)`, both or neither), `location_precision` (`exact`, `approximate`, `unknown`), `work_window` (≤ 120), `notes` (≤ 2000), `lifecycle` (`open`, `cancelled`, `closed`) with `lifecycle_at`, `lifecycle_by`, `lifecycle_reason`, `source` (`manual`, `excel`, `local_export`), `version`, creator.
+- `work_site_contacts`: per site, `role_label` (1-60), `name` (≤ 120), `phone_e164` (check `^\+966(5\d{8}|1\d{8})$|^\+(?!966)\d{8,15}$`), `phone_display` (as typed, ≤ 40), `sort_order`.
+- `work_site_lines`: one per (site, equipment type), `planned_qty` ≥ 0, `cancelled_qty` between 0 and `planned_qty`.
+- `work_site_readiness`: storage only for plan 2: (site, `condition_key`), `state` (`not_checked`, `ok`, `missing`, `n_a`), who, when, note.
+- `work_install_records`: (site, equipment type, `work_date`, `qty` > 0, recorder, unique `client_request_id`), voided at most once (`voided_at`, `voided_by`, `void_reason`). No route writes them in plan 1; they exist so the cancel, close and quantity rules hold from the start.
+- `work_site_events`: the history. `project_id`, optional `site_id` (null for project events), actor, `action`, `before`/`after` (`jsonb`), `reason`, `created_at`. Actions: `site_added`, `site_edited` (only the changed keys), `qty_changed`, `site_cancelled`, `site_closed`, `site_restored`, `project_cancelled`, `project_completed`.
+- `work_command_receipts`: idempotency receipts. `request_id` (8-100 characters, primary key), actor, `command`, `body_hash` (md5 of the command name and its arguments), `result` (`jsonb`).
+
+Invariants (triggers):
+
+- `work_site_lines_guard`: `planned_qty - cancelled_qty` never falls below the installed quantity (`work_line_installed_qty`, the sum of non-voided records); else `WORK_QTY_BELOW_INSTALLED`. Equal is allowed.
+- `work_site_lines_project_guard`, `work_sites_project_fixed`, `work_equipment_types_project_fixed`: a line's site and type are in one project, and sites and types never change project (`WORK_INPUT_INVALID`).
+- `work_install_records_guard`: no install on a site that is not `open` (`WORK_SITE_NOT_OPEN`) or above the remaining quantity (`WORK_QTY_BELOW_INSTALLED`); it locks the site, then the line.
+- `work_install_records_void_guard`: the only update is a single void with who and a 1-500 character reason.
+- `work_events_immutable` on `work_site_events` and `work_command_receipts`: update and delete are refused.
+
+Access: RLS is enabled on all ten tables, with no policies. `PUBLIC`, `anon`, `authenticated` and `service_role` are first revoked, then `service_role` gets `select, insert` on every table, `update` on projects, areas, equipment types, sites, contacts and readiness, `update (planned_qty, cancelled_qty)` on lines and `update (voided_at, voided_by, void_reason)` on install records. No role is granted `delete` or `truncate`. The functions are `security definer` (they run as the owner; `update_work_site` replaces a site's contacts that way), so the Worker uses the RPCs, not the tables.
+
+Functions (all `security definer`, `set search_path = ''`). Each command and read first calls `work_actor_is_manager(actor)`: an active user whose role, or one of whose `user_workspace_roles`, is `admin` or `operations_manager`, else `WORK_ACTOR_INVALID`. Errors are raised with the code as the message. Only these are executable, by `service_role` only:
+
+- Commands: `create_work_project(actor, name, customer_account_id, start_date, target_date, areas text[], request_id)`, `add_work_areas(actor, project, names text[], request_id)`, `add_work_sites(actor, project, sites jsonb, source, request_id)` (1-500 sites, all or nothing; a blank code takes the next free system code from `next_site_code`, skipping codes used in the project or in the same call; constraint and cast failures become `WORK_INPUT_INVALID`), `update_work_site(actor, site, expected_version, changes jsonb, request_id)` (`WORK_REQUEST_CONFLICT` on a stale version), `set_work_site_line(actor, site, equipment_type_code, planned_qty, reason, request_id)` (inserts the line if missing), `cancel_work_site(actor, site, reason, request_id)`, `restore_work_site(actor, site, reason, request_id)`, `cancel_work_project(actor, project, reason, request_id)`, `complete_work_project(actor, project, request_id)`.
+- Reads: `read_work_projects(actor)`, `read_work_project(actor, project)`, `read_work_sites(actor, project)`, `read_work_site(actor, site)` (the last 200 events, newest first, with the actor's name).
+- Helpers, not executable by any API role: `work_receipt`, `work_normalize_name`, `work_area_names`, `work_project_json`, `work_site_json`, `work_site_status`, `work_site_lines_json`, `work_site_contacts_json`, `work_lock_site`, `work_cancel_site`, `work_project_totals`. The trigger and check functions of the first migration (`work_actor_is_manager`, `work_line_installed_qty`, the guards) are revoked from `PUBLIC`, `anon` and `authenticated` and granted to `service_role`.
+
+Rules the commands hold:
+
+- Idempotency: `work_receipt` takes a transaction advisory lock on the request id, so a double tap waits for the first call. A receipt with the same actor, command and body hash returns its stored `result`; any difference is `WORK_REQUEST_CONFLICT`. The receipt is written in the same transaction as the change, so a failed command leaves none.
+- Versioning: `work_projects.version` and `work_sites.version` go up by one on every change. `update_work_site` compares `expected_version`; `set_work_site_line`, cancel and restore take none and return the new site version (`siteVersion` for a line) so the client can see a concurrent change.
+- Locking: commands on a site lock the project `for share`, then the site `for no key update`, then its lines (`work_lock_site`), and refuse a project that is not `active` (`WORK_PROJECT_NOT_ACTIVE`). Project commands lock the project `for no key update` (or `for update` when adding areas or sites).
+- Site status (`work_site_status`): the lifecycle when not `open`; else `installed` when every line with a quantity is fully installed, `in_progress` with any install, otherwise `new`.
+- Cancel (`work_cancel_site`, used by both cancel commands): with no installs the site becomes `cancelled`; with installs it becomes `closed` and each line's `cancelled_qty` is set to planned minus installed, so the installed records stay. `cancel_work_site` returns `outcome`. Only a `cancelled` site can be restored (a `closed` one is `WORK_SITE_NOT_OPEN`).
+- Complete: refused (`WORK_PROJECT_NOT_ACTIVE`, detail `مواقع غير مكتملة: N`) while any site is not `installed`, `cancelled` or `closed`.
+- Totals (`work_project_totals`): all sites, open sites, planned units (planned minus cancelled, cancelled sites left out) and installed units (non-voided records).
+
+Local checks (local Docker database only): `sh supabase/tests/run_work_projects_checks.sh` runs `supabase/tests/work_projects_foundation.sql` in a rolled-back transaction.

@@ -12,7 +12,7 @@ jest.mock('react-router-dom', () => {
 });
 jest.mock('../../services/workProjectsApi', () => ({
   ...jest.requireActual('../../services/workProjectsApi'),
-  workProjectsApi: { read: jest.fn(), listSites: jest.fn() },
+  workProjectsApi: { read: jest.fn(), listSites: jest.fn(), readSite: jest.fn() },
 }));
 
 const DATA = {
@@ -59,6 +59,19 @@ it('routes to the site pages without reading the project again', async () => {
   expect(workProjectsApi.listSites).toHaveBeenCalledWith(7);
   expect(container.querySelector('.work-kpi')).toBeNull();
   expect(workProjectsApi.read).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+it('opens the site page on its route with a link back to the sites list', async () => {
+  workProjectsApi.readSite.mockReset().mockResolvedValue({
+    site: { id: 3, areaId: 1, siteType: 'school', siteCode: '90001', name: 'مدرسة الجش', latitude: null, longitude: null,
+      locationPrecision: 'unknown', lifecycle: 'open', status: 'new', version: 1 },
+    contacts: [], lines: [], events: [],
+  });
+  const { container, unmount } = await open('/admin/work-projects/7/sites/3');
+  expect(workProjectsApi.readSite).toHaveBeenCalledWith('3');
+  expect(container.querySelector('main h2').textContent).toContain('مدرسة الجش');
+  expect(container.querySelector('.work-site-head a').getAttribute('href')).toBe('/admin/work-projects/7/sites');
   await unmount();
 });
 

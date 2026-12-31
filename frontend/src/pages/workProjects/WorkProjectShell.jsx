@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
 import { PROJECT_STATUS_LABELS } from './labels';
+import WorkSitePage from './WorkSitePage';
 import WorkSitesPage from './WorkSitesPage';
 import './workProjects.css';
 
@@ -55,9 +56,6 @@ function Totals({ totals }) {
   );
 }
 
-// Replaced by WorkSitePage.
-const SitePlaceholder = () => <p className="panel work-muted">قريباً</p>;
-
 export default function WorkProjectShell() {
   const { projectId } = useParams();
   const { pathname } = useLocation();
@@ -94,7 +92,7 @@ export default function WorkProjectShell() {
         <Routes>
           <Route index element={<Totals totals={totals} />} />
           <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
-          <Route path="sites/:siteId" element={<SitePlaceholder />} />
+          <Route path="sites/:siteId" element={<WorkSitePage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
         </Routes>
       </main>
     </section>
