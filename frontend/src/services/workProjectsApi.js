@@ -1,0 +1,190 @@
+import apiClient from './api';
+
+// Work projects (design 2026-12-31). The server re-validates everything here: the draft rules mirror
+// edge-api/src/services/workProjectsInput.js and the codes come from workProjectsService.js.
+
+export const SITE_STATUS_LABELS = Object.freeze({
+  new: 'جديد',
+  in_progress: 'قيد التنفيذ',
+  installed: 'مركّب',
+  cancelled: 'ملغى',
+  closed: 'مغلق',
+});
+
+const ERROR_MESSAGES = Object.freeze({
+  WORK_DISABLED: 'قسم المشاريع غير مفعّل في هذه البيئة.',
+  WORK_ACTOR_INVALID: 'لا تملك صلاحية هذا الإجراء.',
+  WORK_NOT_FOUND: 'العنصر المطلوب غير موجود.',
+  WORK_INPUT_INVALID: 'البيانات غير صالحة. راجع الحقول ثم أعد المحاولة.',
+  WORK_PAYLOAD_TOO_LARGE: 'الملف أو البيانات أكبر من الحد المسموح.',
+  WORK_CONTENT_TYPE_REQUIRED: 'صيغة الطلب غير مدعومة.',
+  WORK_SITE_CODE_TAKEN: 'رمز الموقع مستخدم في هذا المشروع.',
+  WORK_QTY_BELOW_INSTALLED: 'لا يمكن أن تقل الكمية عن المركّب فعلاً',
+  WORK_SITE_NOT_OPEN: 'الموقع ملغى أو مغلق، ولا يقبل هذا التعديل.',
+  WORK_PROJECT_NOT_ACTIVE: 'لا يمكن تنفيذ الإجراء على هذا المشروع في حالته الحالية',
+  WORK_REQUEST_CONFLICT: 'عدّل شخص آخر هذا الموقع، حدّث الصفحة',
+  WORK_UNAVAILABLE: 'الخدمة غير متاحة حاليًا. حاول بعد قليل.',
+});
+
+// The server message is a code or English developer text, except for Arabic database details
+// (for example the number of unfinished sites), which are shown after the text.
+export const workProjectsErrorMessage = (error) => {
+  const data = error?.response?.data || {};
+  const known = ERROR_MESSAGES[data.code];
+  const detail = /[\u0600-\u06FF]/.test(data.message || '') ? data.message : '';
+  if (known) return detail ? `${known}: ${detail}` : known;
+  return detail || 'تعذر تنفيذ الطلب.';
+};
+
+// Sent as clientRequestId: the server runs a command once per id (8 to 100 of [A-Za-z0-9_-]).
+// To retry the same command, pass the same id in the method's `{ clientRequestId }` option.
+export const newRequestId = () => window.crypto?.randomUUID?.()
+  || `work-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+// The UI sends the typed number only (phoneDisplay); the server normalizes it. phoneE164 is kept
+// for a stored contact that has no typed text, so saving it does not erase the number.
+const withTypedPhones = (site) => (Array.isArray(site?.contacts)
+  ? {
+    ...site,
+    contacts: site.contacts.map(({ phoneE164, ...contact }) => (
+      typeof contact.phoneDisplay === 'string' || phoneE164 === undefined ? contact : { ...contact, phoneE164 }
+    )),
+  }
+  : site);
+
+export function createWorkProjectsApi(client = apiClient) {
+  const projectPath = (projectId) => `/work-projects/${encodeURIComponent(projectId)}`;
+  const sitePath = (siteId) => `/work-sites/${encodeURIComponent(siteId)}`;
+  const read = async (path) => (await client.get(path)).data;
+  const write = async (verb, path, body, { clientRequestId } = {}) =>
+    (await client[verb](path, { ...body, clientRequestId: clientRequestId || newRequestId() })).data;
+
+  return {
+    status: () => read('/work-projects/status'),
+    list: () => read('/work-projects'),
+    create: (body, options) => write('post', '/work-projects', body, options),
+    read: (projectId) => read(projectPath(projectId)),
+    cancel: (projectId, reason, options) => write('post', `${projectPath(projectId)}/cancel`, { reason }, options),
+    complete: (projectId, options) => write('post', `${projectPath(projectId)}/complete`, {}, options),
+    addAreas: (projectId, names, options) => write('post', `${projectPath(projectId)}/areas`, { names }, options),
+    listSites: (projectId) => read(`${projectPath(projectId)}/sites`),
+    addSites: (projectId, sites, source, options) =>
+      write('post', `${projectPath(projectId)}/sites`, { sites: sites.map(withTypedPhones), source }, options),
+    previewImport: async (projectId, file) => {
+      const body = new FormData();
+      body.append('file', file);
+      // Without this the client's JSON default would replace the multipart boundary.
+      return (await client.post(`${projectPath(projectId)}/site-imports/preview`, body,
+        { headers: { 'Content-Type': undefined } })).data;
+    },
+    readSite: (siteId) => read(sitePath(siteId)),
+    updateSite: (siteId, expectedVersion, changes, options) =>
+      write('patch', sitePath(siteId), { expectedVersion, changes: withTypedPhones(changes) }, options),
+    setLine: (siteId, equipmentTypeCode, plannedQty, reason, options) =>
+      write('post', `${sitePath(siteId)}/lines`, { equipmentTypeCode, plannedQty, reason }, options),
+    cancelSite: (siteId, reason, options) => write('post', `${sitePath(siteId)}/cancel`, { reason }, options),
+    restoreSite: (siteId, reason, options) => write('post', `${sitePath(siteId)}/restore`, { reason }, options),
+  };
+}
+
+export const workProjectsApi = createWorkProjectsApi();
+
+const SITE_TYPES = ['school', 'building', 'other'];
+const PRECISIONS = ['exact', 'approximate', 'unknown'];
+const PHONE_E164 = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)\d{8,15}$/;
+
+// Arabic-Indic and Persian digits to 0-9, without the direction marks of copied Arabic text.
+const plainDigits = (value) => value
+  .replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+  .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 0xF))
+  .trim();
+
+// eslint-disable-next-line no-control-regex
+const clean = (value) => value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+
+const isBlank = (value) => value === undefined || value === null || (typeof value === 'string' && !value.trim());
+
+const isPhone = (text) => {
+  const digits = plainDigits(text).replace(/[\s-]/g, '').replace(/^00/, '+');
+  if (!digits) return true;
+  if (/^0?(5\d{8})$|^0(1\d{8})$|^\+?966(5\d{8}|1\d{8})$/.test(digits)) return true;
+  return PHONE_E164.test(digits);
+};
+
+const isCoordinate = (value, limit) => {
+  let number = value;
+  if (typeof value === 'string') {
+    const text = plainDigits(value).replace('\u066B', '.');
+    number = /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+  }
+  return Number.isFinite(number) && Math.abs(number) <= limit;
+};
+
+const quantityOf = (value) => {
+  let number = value;
+  if (typeof value === 'string') {
+    const text = plainDigits(value);
+    number = /^\d+$/.test(text) ? Number(text) : NaN;
+  }
+  return Number.isInteger(number) && number >= 0 && number <= 999999 ? number : null;
+};
+
+// Returns [{ field, message }]; empty when the server will accept the shape of the draft.
+// areaId must already be a number (convert the value of a <select> before this).
+export function validateSiteDraft(draft, equipmentCodes) {
+  const problems = [];
+  const add = (field, message) => problems.push({ field, message });
+  const text = (field, value, label, max, required = false) => {
+    if (value !== undefined && value !== null && typeof value !== 'string') add(field, `${label} غير صالح.`);
+    else if (required && !clean(value || '')) add(field, `${label} مطلوب.`);
+    else if ([...clean(value || '')].length > max) add(field, `${label}: الحد الأقصى ${max} حرف.`);
+  };
+
+  if (!Number.isSafeInteger(draft?.areaId) || draft.areaId <= 0) add('areaId', 'اختر المنطقة.');
+  if (!SITE_TYPES.includes(draft?.siteType)) add('siteType', 'اختر نوع الموقع.');
+  const siteCode = typeof draft?.siteCode === 'string' ? plainDigits(draft.siteCode) : draft?.siteCode;
+  text('siteCode', siteCode, 'رمز الموقع', 40);
+  text('name', draft?.name, 'اسم الموقع', 200, true);
+  text('address', draft?.address, 'العنوان', 500);
+
+  const { latitude, longitude } = draft || {};
+  if (!isBlank(latitude) && !isCoordinate(latitude, 90)) add('latitude', 'خط العرض غير صالح.');
+  if (!isBlank(longitude) && !isCoordinate(longitude, 180)) add('longitude', 'خط الطول غير صالح.');
+  if (isBlank(latitude) !== isBlank(longitude)) {
+    add(isBlank(latitude) ? 'latitude' : 'longitude', 'أدخل خط العرض وخط الطول معًا.');
+  }
+
+  if (!PRECISIONS.includes(draft?.locationPrecision ?? 'unknown')) add('locationPrecision', 'اختر دقة الموقع.');
+  text('workWindow', draft?.workWindow, 'وقت العمل', 120);
+  text('notes', draft?.notes, 'الملاحظات', 2000);
+
+  const contacts = draft?.contacts ?? [];
+  if (!Array.isArray(contacts) || contacts.length > 20) add('contacts', 'الحد الأقصى 20 جهة اتصال.');
+  else {
+    contacts.forEach((contact, index) => {
+      const at = `contacts.${index}`;
+      text(`${at}.roleLabel`, contact?.roleLabel, 'صفة جهة الاتصال', 60, true);
+      text(`${at}.name`, contact?.name, 'اسم جهة الاتصال', 120);
+      // As on the server, the typed number wins over the stored one.
+      const phone = isBlank(contact?.phoneDisplay) ? contact?.phoneE164 : contact.phoneDisplay;
+      if (!isBlank(phone) && (typeof phone !== 'string' || [...clean(phone)].length > 40 || !isPhone(phone))) {
+        add(`${at}.phoneDisplay`, 'رقم الجوال أو الهاتف غير صحيح.');
+      }
+    });
+  }
+
+  const lines = Array.isArray(draft?.lines) ? draft.lines : [];
+  const seen = new Set();
+  let hasQuantity = false;
+  lines.forEach((line, index) => {
+    const code = line?.equipmentTypeCode;
+    if (!equipmentCodes.includes(code) || seen.has(code)) add(`lines.${index}.equipmentTypeCode`, 'نوع المكيف غير صالح أو مكرر.');
+    seen.add(code);
+    const quantity = quantityOf(line?.plannedQty);
+    if (quantity === null) add(`lines.${index}.plannedQty`, 'الكمية رقم صحيح من 0 إلى 999999.');
+    else if (quantity > 0) hasQuantity = true;
+  });
+  if (!hasQuantity) add('lines', 'أدخل كمية أكبر من صفر لنوع واحد على الأقل.');
+
+  return problems;
+}
