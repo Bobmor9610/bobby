@@ -4,6 +4,7 @@ import {
   amount,
   createAdditionalWorksService,
   listFilters,
+  normalizeCatalogBody,
   normalizeDecisionBody,
   normalizeLines,
   submitFingerprint,
@@ -443,5 +444,47 @@ describe("cut-over to v2", () => {
         assert.deepEqual([gated.status, gated.body.code], [503, "ADDITIONAL_WORKS_WRITES_DISABLED"], handler);
       }
     }
+  });
+});
+
+describe("catalog installation items", () => {
+  const base = { code: "install_split", labelAr: "تركيب سبليت", labelEn: "Split installation", unitAr: "وحدة", unitEn: "unit",
+    referenceUnitPrice: 150, maxQuantity: 20, requiresPhoto: false, sortOrder: 1, quantityKind: "integer", status: "active", reason: "" };
+  const normalize = (item) => normalizeCatalogBody({ expectedCatalogVersion: 1, items: [item] }).items[0];
+
+  it("passes kind and acType of an installation item to the save RPC", async () => {
+    const t = setup({ actor: ACTORS.accountant });
+    const res = await t.service.saveCatalog(jsonRequest("/api/accounting/additional-works/catalog",
+      { expectedCatalogVersion: 1, items: [{ ...base, kind: "installation", acType: " split " }] }, { method: "PUT", key: null }), {}, ENABLED);
+    assert.equal(res.status, 200);
+    const [, args] = t.calls.find(([name]) => name === "saveCatalog");
+    assert.equal(args.items[0].kind, "installation");
+    assert.equal(args.items[0].acType, "split");
+  });
+
+  it("defaults a new item to extra and leaves the stored kind of an update without kind to the database", () => {
+    assert.equal(normalize(base).kind, "extra");
+    assert.equal("acType" in normalize(base), false);
+    const update = normalize({ ...base, id: 5 });
+    assert.equal("kind" in update, false);
+    assert.equal("acType" in update, false);
+    assert.equal(normalize({ ...base, id: 5, kind: "extra", acType: null }).kind, "extra");
+  });
+
+  it("refuses an unknown kind, an installation item without an AC type, and an AC type on an extra", () => {
+    for (const bad of [
+      { kind: "repair" }, { kind: null }, { kind: "installation" }, { kind: "installation", acType: "  " },
+      { kind: "installation", acType: "x".repeat(61) }, { kind: "installation", acType: 3 },
+      { kind: "extra", acType: "split" }, { acType: "split" },
+    ]) {
+      assert.throws(() => normalize({ ...base, ...bad }), /CATALOG_ITEM_INVALID/, JSON.stringify(bad));
+    }
+  });
+
+  it("returns kind and acType from the read", async () => {
+    const items = [{ id: 1, kind: "installation", acType: "split" }];
+    const t = setup({ actor: ACTORS.accountant, store: { readCatalog: async () => ({ catalogVersion: 2, items }) } });
+    const res = await t.service.readCatalog(new Request("https://api.test/api/additional-works/catalog"), {}, ENABLED);
+    assert.deepEqual(res.body.items, items);
   });
 });

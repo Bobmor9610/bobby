@@ -602,7 +602,7 @@ All routes are served by `edge-api/src/services/additionalWorksService.js` over 
 | GET | `/api/accounting/additional-works/:id` | accountant, admin, operations_manager | Detail including `canDecide`. |
 | POST | `/api/accounting/additional-works/:id/decision` | accountant, admin | Body `{ expectedVersion, action: approve|reject|return, note?, linePrices? }`; `note` required for reject/return; `linePrices: [{ lineId, approvedUnitPrice, reason }]` only for approve, reason required when the price differs. |
 | POST | `/api/accounting/additional-works/:id/void` | admin | Body `{ expectedVersion, reason }`, approved requests only. |
-| PUT | `/api/accounting/additional-works/catalog` | accountant, admin | Body `{ expectedCatalogVersion, items }`; upsert without deletes. |
+| PUT | `/api/accounting/additional-works/catalog` | accountant, admin | Body `{ expectedCatalogVersion, items }`; upsert without deletes. Items carry `kind` (`installation` or `extra`; a new item without it is `extra`, an update without it keeps the stored kind) and, for installation items only, `acType` (1-60 characters). The read returns both. |
 
 List filters: `status`, `technicianId`, `from`/`to` (`YYYY-MM-DD`, Asia/Riyadh), `limit` (1-100, default 50), and the keyset pair `cursorSubmittedAt` + `cursorId` taken from `nextCursor`. Unknown parameters return `400 ADDITIONAL_WORK_QUERY_INVALID`.
 
