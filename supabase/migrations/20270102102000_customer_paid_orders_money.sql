@@ -6,6 +6,9 @@
 --   * fin_apply_reduction: the payable shrinks by the extras share of a cut only;
 --   * inst_capture_accruals: a paid order accrues side 'pay' only (never 'claim'), quantity = the installation units
 --     still on its quote request;
+--   * a paid order's pay accrual stays blocked AWAITING_EXECUTION_REVIEW until its quote request is execution_approved
+--     or closed, so it is priced and approved (by hand or by the rule) only with the final installation quantity;
+--     inst_set_manual_price refuses it while it waits;
 --   * inst_order_collection_status: a paid order is 'collected' once its quote request has a verified receipt, so its
 --     approved pay accrual becomes ready for the contractor settlement.
 -- Each redefinition is a full copy of the live body (latest migration defining it) with only the marked change;
@@ -225,9 +228,23 @@ begin
 end;
 $$;
 
+-- A paid order's pay accrual is priced only after the accountant reviewed the execution of its quote request: before,
+-- an installation shortfall could still refund units the accrual would pay. No current quote request (canceled): false,
+-- the normal evaluation applies (quantity null, QUANTITY_INVALID).
+alter table public.installation_accruals drop constraint installation_accruals_block_reason_check,
+  add constraint installation_accruals_block_reason_check check (block_reason is null or block_reason in (
+    'ENTITY_UNMAPPED', 'CONTRACTOR_UNKNOWN', 'QUANTITY_INVALID', 'PRICE_MISSING', 'PRICE_CONFLICT', 'AWAITING_EXECUTION_REVIEW'));
+
+create or replace function public.cpo_pay_awaiting_review(p_order_id bigint)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select coalesce((select r.status not in ('execution_approved', 'closed') from public.aw_requests r
+    where r.id = public.cpo_quote_request_id(p_order_id)), false);
+$$;
+
 -- From 20261216100000_installation_claim_statements.sql. Changes, for order_source_code 'customer_paid' only:
 -- step 1 inserts side 'pay' only and does not select such an order for a missing claim; steps 1 and 3 take the
--- quantity from cpo_installation_quantity instead of ac_count.
+-- quantity from cpo_installation_quantity instead of ac_count, and keep the accrual blocked AWAITING_EXECUTION_REVIEW
+-- while cpo_pay_awaiting_review.
 create or replace function public.inst_capture_accruals(p_limit integer default 500)
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
 declare start_on date; lim integer := least(greatest(coalesce(p_limit, 500), 1), 2000);
@@ -264,6 +281,11 @@ begin
       e.closed_at := q.closed_at;
       e.execution_date := (q.closed_at at time zone 'Asia/Riyadh')::date;
       e := public.inst_evaluate(e);
+      -- Changed: a customer-paid pay accrual waits for the execution review of its quote request.
+      if o.order_source_code = 'customer_paid' and public.cpo_pay_awaiting_review(o.id) then
+        e.status := 'blocked'; e.block_reason := 'AWAITING_EXECUTION_REVIEW'; e.price_rule_id := null; e.basis := null;
+        e.unit_amount := null; e.amount := null; e.pricing_source := null;
+      end if;
       insert into public.installation_accruals (service_order_id, side, work_type, source_key, customer_account_id, technician_id,
         contractor_technician_id, city_code, quantity, closed_at, execution_date, status, block_reason, price_rule_id, basis,
         unit_amount, amount, pricing_source)
@@ -318,6 +340,11 @@ begin
     e.execution_date := (q.closed_at at time zone 'Asia/Riyadh')::date; e.reversal_reason := '';
     if e.manual_reason <> '' then e.manual_reason := ''; end if;
     e := public.inst_evaluate(e);
+    -- Changed: a customer-paid pay accrual waits for the execution review of its quote request.
+    if o.order_source_code = 'customer_paid' and public.cpo_pay_awaiting_review(o.id) then
+      e.status := 'blocked'; e.block_reason := 'AWAITING_EXECUTION_REVIEW'; e.price_rule_id := null; e.basis := null;
+      e.unit_amount := null; e.amount := null; e.pricing_source := null;
+    end if;
     if (e.status, e.block_reason, e.price_rule_id, e.amount, e.customer_account_id, e.contractor_technician_id, e.technician_id,
         e.city_code, e.quantity, e.closed_at, e.work_type)
        is not distinct from
@@ -354,6 +381,39 @@ begin
 end;
 $$;
 
+-- From 20261212160000_installation_pricing_accruals.sql. Change: an accrual blocked AWAITING_EXECUTION_REVIEW cannot be
+-- priced by hand (that would approve the quantity before the review).
+create or replace function public.inst_set_manual_price(p_accrual_id bigint, p_expected_version integer, p_basis text,
+  p_amount text, p_reason text, p_actor_user_id bigint)
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare a public.installation_accruals%rowtype; amt numeric; total numeric; prev text;
+begin
+  perform public.aw_require_actor(p_actor_user_id, array['accountant']);
+  select * into a from public.installation_accruals where id = p_accrual_id for update;
+  if not found then raise exception 'INST_ACCRUAL_NOT_FOUND' using errcode = 'P0001'; end if;
+  if p_expected_version is distinct from a.version then raise exception 'INST_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if a.status not in ('blocked', 'suggested') then raise exception 'INST_ACCRUAL_NOT_PRICEABLE' using errcode = 'PT409'; end if;
+  -- Changed: not before the execution review of a customer-paid order.
+  if a.block_reason = 'AWAITING_EXECUTION_REVIEW' then raise exception 'INST_ACCRUAL_NOT_PRICEABLE' using errcode = 'PT409'; end if;
+  if a.side = 'pay' and a.contractor_technician_id is null then raise exception 'INST_CONTRACTOR_UNKNOWN' using errcode = 'PT409'; end if;
+  if a.side = 'claim' and a.customer_account_id is null then raise exception 'INST_ACCOUNT_INVALID' using errcode = 'PT409'; end if;
+  if length(btrim(coalesce(p_reason, ''))) < 3 then raise exception 'INST_REASON_REQUIRED' using errcode = 'P0001'; end if;
+  amt := public.aw_parse_money(p_amount);
+  if amt is null or amt <= 0 or p_basis not in ('per_unit', 'per_order') then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  if p_basis = 'per_unit' and (a.quantity is null or a.quantity < 1) then raise exception 'INST_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+  total := case when p_basis = 'per_unit' then amt * a.quantity else amt end;
+  prev := a.status;
+  update public.installation_accruals set status = 'approved', block_reason = null, price_rule_id = null, basis = p_basis,
+    unit_amount = amt, amount = total, pricing_source = 'manual', manual_reason = btrim(p_reason),
+    approved_at = now(), approved_by_user_id = p_actor_user_id, version = version + 1
+    where id = a.id returning * into a;
+  insert into public.installation_accrual_events (accrual_id, kind, from_status, to_status, actor_user_id, detail)
+    values (a.id, 'manual_priced', prev, 'approved', p_actor_user_id,
+      jsonb_build_object('amount', to_char(a.amount, 'FM9999999990.00'), 'reason', a.manual_reason));
+  return jsonb_build_object('accrualId', a.id, 'status', a.status, 'amount', to_char(a.amount, 'FM9999999990.00'), 'version', a.version);
+end;
+$$;
+
 -- From 20261216120000_installation_collections.sql. Change: a customer-paid order has no claim; it is 'collected' once
 -- its current quote request has a verified receipt (a verified direct transfer, or contractor cash whose remittance was
 -- matched), else 'not_billed'. Every other order: unchanged.
@@ -376,7 +436,7 @@ declare fn regprocedure;
 begin
   for fn in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('aw_contractor_payable_basis', 'cpo_installation_quantity', 'cpo_request_line_kind',
-      'inst_order_collection_status',
+      'inst_order_collection_status', 'cpo_pay_awaiting_review', 'inst_set_manual_price',
       'fin_record_contractor_collection', 'fin_verify_direct_transfer', 'fin_apply_reduction', 'inst_capture_accruals')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);

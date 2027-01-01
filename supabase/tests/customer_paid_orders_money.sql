@@ -15,15 +15,15 @@ $f$;
 create function pg_temp.accrual(p_order bigint, p_side text) returns public.installation_accruals language sql as $f$
   select a from public.installation_accruals a where a.service_order_id = p_order and a.side = p_side;
 $f$;
--- Creates a paid order from scratch with the given quote lines, assigns the fixture technician and submits it.
+-- Creates a paid order from scratch with the given quote lines, assigns the technician (fixture name) and submits it.
 -- Returns the quote request id.
-create function pg_temp.submit(p_lines jsonb, p_key text) returns bigint language plpgsql as $f$
+create function pg_temp.submit(p_lines jsonb, p_key text, p_tech text default 'tech') returns bigint language plpgsql as $f$
 declare oid_ bigint;
 begin
   oid_ := (public.cpo_create_order(pg_temp.fx('cs'), jsonb_build_object('customer',
     '{"name":"[CHECK] paid customer","phone":"0500000001","city":"Riyadh","district":"Olaya","address":"Riyadh street 9"}'::jsonb,
     'preferredDate', to_char(pg_temp.today() + 1, 'YYYY-MM-DD'), 'lines', p_lines), gen_random_uuid(), pg_temp.fp(p_key || '-create'))->>'orderId')::bigint;
-  update public.service_orders set technician_id = pg_temp.fx('tech'), status = 'assigned' where id = oid_;
+  update public.service_orders set technician_id = pg_temp.fx(p_tech), status = 'assigned' where id = oid_;
   return (public.cpo_submit_for_payment(pg_temp.fx('cs'), oid_, gen_random_uuid(), pg_temp.fp(p_key || '-submit'))->>'id')::bigint;
 end;
 $f$;
@@ -32,7 +32,7 @@ declare r public.aw_requests%rowtype;
 begin
   select * into r from public.aw_requests where id = p_request;
   return public.fin_record_contractor_collection(r.id, r.version, pg_temp.money(r.gross_total), now(), gen_random_uuid(),
-    pg_temp.fp(p_key || '-cash'), pg_temp.fx('techu'));
+    pg_temp.fp(p_key || '-cash'), (select t.user_id from public.technicians t where t.id = r.technician_id));
 end;
 $f$;
 create function pg_temp.collect_transfer(p_request bigint, p_key text) returns jsonb language plpgsql as $f$
@@ -53,7 +53,8 @@ begin
       'shortfallReason', 'العميل لم يحتج')), '[]') into lines
     from public.aw_request_lines l where l.request_id = p_request;
   select * into r from public.aw_requests where id = p_request;
-  perform public.aw_report_execution(r.id, r.version, lines, gen_random_uuid(), pg_temp.fp(p_key || '-report'), pg_temp.fx('techu'));
+  perform public.aw_report_execution(r.id, r.version, lines, gen_random_uuid(), pg_temp.fp(p_key || '-report'),
+    (select t.user_id from public.technicians t where t.id = r.technician_id));
   select * into r from public.aw_requests where id = p_request;
   return public.aw_review_execution(r.id, r.version, 'approve', pg_temp.today(), null, '', gen_random_uuid(),
     pg_temp.fp(p_key || '-review'), pg_temp.fx('acc'));
@@ -127,8 +128,9 @@ begin
   update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
   perform public.inst_capture_accruals();
   a := pg_temp.accrual(oid_, 'pay');
-  if a.id is null or a.quantity <> 2 or a.status <> 'suggested' or a.amount <> 180.00 or a.unit_amount <> 90.00 or a.basis <> 'per_unit'
-     or a.source_key <> 'customer_paid' or a.work_type <> 'Installation' or a.contractor_technician_id <> pg_temp.fx('tm')
+  -- Completed before the execution review: the pay waits for it.
+  if a.id is null or a.quantity <> 2 or a.status <> 'blocked' or a.block_reason <> 'AWAITING_EXECUTION_REVIEW' or a.amount is not null
+     or a.price_rule_id is not null or a.source_key <> 'customer_paid' or a.work_type <> 'Installation' or a.contractor_technician_id <> pg_temp.fx('tm')
      or a.technician_id <> pg_temp.fx('tech') then
     raise exception 'o1 pay accrual %', to_jsonb(a);
   end if;
@@ -209,14 +211,14 @@ $$;
 
 -- Known edge (Task 2 review): the quote request ends canceled_refunded after the order was completed. The order is not
 -- reopened and cpo_payment_cleared turns false. The existing reversal rule reverses an accrual only when its order no
--- longer qualifies; a completed order still qualifies, so nothing is reversed. An approved accrual is fixed (guard).
--- An open one is re-evaluated: without a current quote request its quantity is null, so it is blocked QUANTITY_INVALID
+-- longer qualifies; a completed order still qualifies, so nothing is reversed. The pay accrual could not be approved
+-- yet (AWAITING_EXECUTION_REVIEW: a cancel is only possible before execution is reported). It is re-evaluated: without a current quote request its quantity is null, so it is blocked QUANTITY_INVALID
 -- for the accountant. The payable drops by the extras share only (all of it); the customer gets the full gross back.
 do $$
 declare rid bigint; oid_ bigint; a public.installation_accruals%rowtype; p public.contractor_payables%rowtype;
   f public.finance_refunds%rowtype; gross numeric; res jsonb;
 begin
-  -- Approved before the cancel.
+  -- Completed before the review: cannot be approved, then fully refunded.
   rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
     jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o3');
   oid_ := (select service_order_id from public.aw_requests where id = rid);
@@ -227,7 +229,7 @@ begin
   perform public.inst_capture_accruals();
   a := pg_temp.accrual(oid_, 'pay');
   res := public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', a.id, 'version', a.version)), pg_temp.fx('acc'));
-  if (res->>'approved')::int <> 1 then raise exception 'o3 approve %', res; end if;
+  if (res->>'approved')::int <> 0 or res->'skipped'->0->>'reason' <> 'INST_ACCRUAL_NOT_PRICEABLE' then raise exception 'o3 approve %', res; end if;
   perform pg_temp.cancel_refunded(rid, 'o3');
   if (select status from public.aw_requests where id = rid) <> 'canceled_refunded' then raise exception 'o3 request not canceled_refunded'; end if;
   select * into f from public.finance_refunds where request_id = rid;
@@ -242,7 +244,7 @@ begin
   end if;
   perform public.inst_capture_accruals();
   a := pg_temp.accrual(oid_, 'pay');
-  if a.status <> 'approved' or a.quantity <> 1 or a.amount <> 90.00 then raise exception 'o3 approved accrual moved %', to_jsonb(a); end if;
+  if a.status <> 'blocked' or a.block_reason <> 'QUANTITY_INVALID' or a.quantity is not null then raise exception 'o3 accrual %', to_jsonb(a); end if;
 
   -- Still open at the cancel; installation only, so its payable is zero from the start.
   rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2')), 'o4');
@@ -288,6 +290,79 @@ begin
 end;
 $$;
 
+-- The pay accrual waits for the execution review, then the rule prices and approves it with the final quantity.
+-- A second team whose contractor has an auto-approving rule (100.00 per unit).
+do $$
+declare u1 bigint; u2 bigint; tm2 bigint; t2 bigint; rid bigint; oid_ bigint; a public.installation_accruals%rowtype; res jsonb;
+  normal bigint;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tm2', 'chk.cpom.tm2@local.test', 'x', 'technician', 'active') returning id into u1;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech2', 'chk.cpom.tech2@local.test', 'x', 'technician', 'active') returning id into u2;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] tm2', u1, 'manager', '0500000000', 'E2E') returning id into tm2;
+  insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] tech2', u2, 'member', tm2, '0500000000', 'E2E') returning id into t2;
+  insert into fx values ('tm2', tm2), ('tech2', t2);
+  perform public.inst_create_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'contractorTechnicianId', tm2,
+    'basis', 'per_unit', 'amount', '100.00', 'effectiveFrom', '2026-12-01', 'sourceReference', '[CHECK] cpo pay auto', 'autoApprove', true),
+    gen_random_uuid(), pg_temp.fp('rule-auto'), pg_temp.fx('acc'));
+
+  -- Completed before the review, then one of two units is refunded at the review.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o8', 'tech2');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'o8');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'blocked' or a.block_reason <> 'AWAITING_EXECUTION_REVIEW' or a.contractor_technician_id <> tm2 then
+    raise exception 'o8 before review %', to_jsonb(a);
+  end if;
+  -- No approval by hand while it waits.
+  res := public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', a.id, 'version', a.version)), pg_temp.fx('acc'));
+  if (res->>'approved')::int <> 0 then raise exception 'o8 approved while waiting %', res; end if;
+  begin
+    perform public.inst_set_manual_price(a.id, a.version, 'per_unit', '100.00', 'سعر يدوي', pg_temp.fx('acc'));
+    raise exception 'manual price while waiting';
+  exception when others then if sqlerrm <> 'INST_ACCRUAL_NOT_PRICEABLE' then raise; end if; end;
+  -- Reported but not yet reviewed: still waiting.
+  select * into a from public.installation_accruals where id = a.id;
+  perform public.aw_report_execution(rid, (select version from public.aw_requests where id = rid),
+    (select jsonb_agg(jsonb_build_object('lineId', l.id, 'executedQuantity', case when l.line_no = 1 then '1' else l.ordered_quantity::text end,
+       'shortfallReason', 'وحدة لم تركب')) from public.aw_request_lines l where l.request_id = rid),
+    gen_random_uuid(), pg_temp.fp('o8-report'), u2);
+  perform public.inst_capture_accruals();
+  if (pg_temp.accrual(oid_, 'pay')).block_reason <> 'AWAITING_EXECUTION_REVIEW' then raise exception 'o8 priced after report only'; end if;
+  perform public.aw_review_execution(rid, (select version from public.aw_requests where id = rid), 'approve', pg_temp.today(), null, '',
+    gen_random_uuid(), pg_temp.fp('o8-review'), pg_temp.fx('acc'));
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'approved' or a.quantity <> 1 or a.amount <> 100.00 or a.approved_by_user_id is not null or a.block_reason is not null then
+    raise exception 'o8 after review %', to_jsonb(a);
+  end if;
+
+  -- Reviewed without a shortfall: approved at the full quantity.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2')), 'o9', 'tech2');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'o9');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  if (pg_temp.accrual(oid_, 'pay')).block_reason <> 'AWAITING_EXECUTION_REVIEW' then raise exception 'o9 before review'; end if;
+  perform pg_temp.execute(rid, '{}', 'o9');
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'approved' or a.quantity <> 2 or a.amount <> 200.00 then raise exception 'o9 after review %', to_jsonb(a); end if;
+
+  -- A normal order of the same team is priced and auto-approved at capture, as before.
+  insert into public.service_orders (customer_name, phone, address, city, status, technician_id, ac_type, ac_count, work_type, completed_at)
+    values ('[CHECK] normal auto', '0500000006', 'addr', 'Riyadh', 'completed', t2, 'split', 3, 'Installation', now()) returning id into normal;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(normal, 'pay');
+  if a.status <> 'approved' or a.quantity <> 3 or a.amount <> 300.00 or (pg_temp.accrual(normal, 'claim')).block_reason <> 'ENTITY_UNMAPPED' then
+    raise exception 'normal auto %', to_jsonb(a);
+  end if;
+  raise notice 'cpo pay waits for the execution review: ok';
+end;
+$$;
+
 -- Settlement readiness: a paid order is 'collected' once its quote request has a verified receipt. Cash not yet
 -- remitted is not ready; after the remittance match the approved pay flows through inst_pay_status / inst_settlement_plan.
 -- A transfer-verified order is ready; a fully refunded one is not.
@@ -298,6 +373,7 @@ begin
     jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o6');
   oid_ := (select service_order_id from public.aw_requests where id = rid);
   perform pg_temp.collect_cash(rid, 'o6');
+  perform pg_temp.execute(rid, '{}', 'o6');
   update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
   perform public.inst_capture_accruals();
   a := pg_temp.accrual(oid_, 'pay');
@@ -323,10 +399,10 @@ begin
   if public.inst_order_collection_status(oid_) <> 'collected' or public.inst_pay_status(a.id) <> 'ready' then
     raise exception 'o2 transfer not ready: % %', public.inst_order_collection_status(oid_), public.inst_pay_status(a.id);
   end if;
-  -- o3: approved, then fully refunded.
+  -- o3: fully refunded.
   oid_ := pg_temp.fx('o3');
   a := pg_temp.accrual(oid_, 'pay');
-  if a.status <> 'approved' or public.inst_order_collection_status(oid_) <> 'not_billed' or public.inst_pay_status(a.id) <> 'awaiting_collection' then
+  if public.inst_order_collection_status(oid_) <> 'not_billed' or public.inst_pay_status(a.id) <> 'blocked' then
     raise exception 'o3 refunded order settle-able: % %', public.inst_order_collection_status(oid_), public.inst_pay_status(a.id);
   end if;
   -- Regression: an order without a claim line keeps 'not_billed' (the claim path is covered by installation_settlements.sql).
@@ -395,7 +471,8 @@ begin
     'public.fin_record_contractor_collection(bigint,integer,text,timestamp with time zone,uuid,text,bigint,text)',
     'public.fin_verify_direct_transfer(bigint,integer,bigint,timestamp with time zone,uuid,text,bigint,text)',
     'public.fin_apply_reduction(bigint,numeric,numeric,text,text,jsonb,text,bigint)', 'public.inst_capture_accruals(integer)',
-    'public.cpo_request_line_kind(bigint,integer)', 'public.inst_order_collection_status(bigint)'
+    'public.cpo_request_line_kind(bigint,integer)', 'public.inst_order_collection_status(bigint)',
+    'public.cpo_pay_awaiting_review(bigint)', 'public.inst_set_manual_price(bigint,integer,text,text,text,bigint)'
   ] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE') then
       raise exception 'browser roles may execute %', f;
