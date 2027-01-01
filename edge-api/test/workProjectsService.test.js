@@ -12,7 +12,9 @@ function harness({ role = "operations_manager", sub = "41", store = {} } = {}) {
   const calls = [];
   const names = ["createWorkProject", "addWorkAreas", "addWorkSites", "updateWorkSite", "setWorkSiteLine",
     "cancelWorkSite", "restoreWorkSite", "cancelWorkProject", "completeWorkProject", "readWorkProjects",
-    "readWorkProject", "readWorkSites", "readWorkSite"];
+    "readWorkProject", "readWorkSites", "readWorkSite", "setWorkSiteReadiness", "setWorkSiteReadinessOverride",
+    "updateWorkProjectSettings", "readWorkTeams", "readWorkTeamCandidates", "addWorkTeam", "updateWorkTeam",
+    "setWorkTeamActive", "readWorkDeliveries", "addWorkDelivery", "updateWorkDelivery"];
   const workProjects = Object.fromEntries(names.map((name) => [name, async (input) => {
     calls.push([name, input]);
     if (store[name]) return store[name](input);
@@ -36,6 +38,9 @@ const get = () => new Request("https://api.test/x");
 // One valid call per handler: [handler, params, body or null, store method, status].
 const PROJECT = { projectId: "7" };
 const SITE_ID = { siteId: "9" };
+const TEAM = { teamId: "11" };
+const DELIVERY = { deliveryId: "13" };
+const DELIVERY_ADD = { equipmentTypeCode: "split", qty: "١٢", clientRequestId: RID };
 const CALLS = [
   ["workProjectsList", {}, null, "readWorkProjects", 200],
   ["workProjectCreate", {}, { name: "مشروع", areas: ["شمال"], clientRequestId: RID }, "createWorkProject", 201],
@@ -50,6 +55,17 @@ const CALLS = [
   ["workSiteLineSet", SITE_ID, { expectedVersion: 4, equipmentTypeCode: "split", plannedQty: 3, reason: "سبب", clientRequestId: RID }, "setWorkSiteLine", 200],
   ["workSiteCancel", SITE_ID, { reason: "سبب", clientRequestId: RID }, "cancelWorkSite", 200],
   ["workSiteRestore", SITE_ID, { reason: "سبب", clientRequestId: RID }, "restoreWorkSite", 200],
+  ["workSitesReadinessSet", PROJECT, { siteIds: [9], conditions: { access_confirmed: "ok" }, clientRequestId: RID }, "setWorkSiteReadiness", 200],
+  ["workSiteReadinessOverride", SITE_ID, { reason: "سبب", clientRequestId: RID }, "setWorkSiteReadinessOverride", 200],
+  ["workProjectSettingsUpdate", PROJECT, { expectedVersion: 1, readinessMandatory: ["access_confirmed"], clientRequestId: RID }, "updateWorkProjectSettings", 200],
+  ["workTeamsList", PROJECT, null, "readWorkTeams", 200],
+  ["workTeamCandidates", PROJECT, null, "readWorkTeamCandidates", 200],
+  ["workTeamAdd", PROJECT, { managerTechnicianId: 5, clientRequestId: RID }, "addWorkTeam", 201],
+  ["workTeamUpdate", TEAM, { expectedVersion: 1, capacities: { split: 4 }, clientRequestId: RID }, "updateWorkTeam", 200],
+  ["workTeamActive", TEAM, { expectedVersion: 1, active: false, reason: "سبب", clientRequestId: RID }, "setWorkTeamActive", 200],
+  ["workDeliveriesList", PROJECT, null, "readWorkDeliveries", 200],
+  ["workDeliveryAdd", SITE_ID, DELIVERY_ADD, "addWorkDelivery", 201],
+  ["workDeliveryUpdate", DELIVERY, { expectedVersion: 1, changes: { status: "in_transit" }, clientRequestId: RID }, "updateWorkDelivery", 200],
 ];
 const run = (service, [name, params, body], env = ENABLED) =>
   service[name](body ? send(body) : get(), params, env);
@@ -72,6 +88,17 @@ describe("work projects routes", () => {
       ["POST", "/api/work-sites/9/lines", "workSiteLineSet", { siteId: "9" }],
       ["POST", "/api/work-sites/9/cancel", "workSiteCancel", { siteId: "9" }],
       ["POST", "/api/work-sites/9/restore", "workSiteRestore", { siteId: "9" }],
+      ["POST", "/api/work-projects/7/readiness", "workSitesReadinessSet", { projectId: "7" }],
+      ["POST", "/api/work-sites/9/readiness-override", "workSiteReadinessOverride", { siteId: "9" }],
+      ["PATCH", "/api/work-projects/7/settings", "workProjectSettingsUpdate", { projectId: "7" }],
+      ["GET", "/api/work-projects/7/teams", "workTeamsList", { projectId: "7" }],
+      ["GET", "/api/work-projects/7/team-candidates", "workTeamCandidates", { projectId: "7" }],
+      ["POST", "/api/work-projects/7/teams", "workTeamAdd", { projectId: "7" }],
+      ["PATCH", "/api/work-teams/11", "workTeamUpdate", { teamId: "11" }],
+      ["POST", "/api/work-teams/11/active", "workTeamActive", { teamId: "11" }],
+      ["GET", "/api/work-projects/7/deliveries", "workDeliveriesList", { projectId: "7" }],
+      ["POST", "/api/work-sites/9/deliveries", "workDeliveryAdd", { siteId: "9" }],
+      ["PATCH", "/api/work-deliveries/13", "workDeliveryUpdate", { deliveryId: "13" }],
     ];
     for (const [method, path, id, params = {}] of routes) {
       assert.deepEqual(matchRoute(path, method), { id, params }, `${method} ${path}`);
@@ -107,10 +134,12 @@ describe("work projects service", () => {
     assert.equal(calls.length, 0);
   });
 
-  it("work projects refuse technicians on every route and actors without a numeric id", async () => {
+  it("work projects refuse technicians on every route but readiness, and actors without a numeric id", async () => {
     for (const options of [{ role: "technician" }, { sub: "abc" }]) {
       const { service, calls } = harness(options);
-      for (const call of [...CALLS, ["workProjectsStatus", {}, null]]) {
+      const refused = [...CALLS, ["workProjectsStatus", {}, null]]
+        .filter(([name]) => options.role !== "technician" || name !== "workSitesReadinessSet");
+      for (const call of refused) {
         const response = await run(service, call);
         assert.equal(response.status, 403, call[0]);
         assert.equal(response.body.code, "WORK_ACTOR_INVALID");
@@ -118,6 +147,66 @@ describe("work projects service", () => {
       assert.equal(calls.length, 0);
     }
     assert.equal((await run(harness({ role: "admin" }).service, byName("workProjectsList"))).status, 200);
+  });
+
+  it("work projects technicians reach the readiness store call with their own id", async () => {
+    const { service, calls } = harness({ role: "technician" });
+    const response = await run(service, byName("workSitesReadinessSet"));
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [["setWorkSiteReadiness", {
+      actorUserId: 41, projectId: 7, siteIds: [9], conditions: { access_confirmed: "ok" }, note: null, requestId: RID,
+    }]]);
+  });
+
+  it("work projects new writes pass normalized input to the store", async () => {
+    const expected = {
+      workSiteReadinessOverride: { siteId: 9, reason: "سبب" },
+      workProjectSettingsUpdate: { projectId: 7, expectedVersion: 1, readinessMandatory: ["access_confirmed"], capacities: null },
+      workTeamAdd: { projectId: 7, managerTechnicianId: 5, capacities: null },
+      workTeamUpdate: { teamId: 11, expectedVersion: 1, capacities: { split: 4 } },
+      workTeamActive: { teamId: 11, expectedVersion: 1, active: false, reason: "سبب" },
+      workDeliveryAdd: { siteId: 9, delivery: { equipmentTypeCode: "split", qty: 12 } },
+      workDeliveryUpdate: { deliveryId: 13, expectedVersion: 1, changes: { status: "in_transit" } },
+    };
+    for (const [name, input] of Object.entries(expected)) {
+      const { service, calls } = harness();
+      await run(service, byName(name));
+      assert.deepEqual(calls.map(([, sent]) => sent), [{ actorUserId: 41, ...input, requestId: RID }], name);
+    }
+  });
+
+  it("work projects new bodies are refused before the store", async () => {
+    const { service, calls } = harness();
+    const bad = [
+      ["workSitesReadinessSet", PROJECT, { siteIds: [9], conditions: { ac_delivered: "ok" }, clientRequestId: RID }],
+      ["workSitesReadinessSet", PROJECT, { siteIds: Array.from({ length: 501 }, (_, i) => i + 1), conditions: { access_confirmed: "ok" }, clientRequestId: RID }],
+      ["workProjectSettingsUpdate", PROJECT, { readinessMandatory: [], clientRequestId: RID }],
+      ["workTeamAdd", PROJECT, { managerTechnicianId: 5, capacities: { split: 101 }, clientRequestId: RID }],
+      ["workDeliveryAdd", SITE_ID, { ...DELIVERY_ADD, qty: 0 }],
+      ["workDeliveryAdd", SITE_ID, { ...DELIVERY_ADD, status: "cancelled" }],
+      ["workDeliveryAdd", SITE_ID, { ...DELIVERY_ADD, status: "delivered", receivedQty: 12, deliveredAt: "2027-01-01T10:00:00" }],
+      ["workDeliveryUpdate", DELIVERY, { expectedVersion: 1, changes: {}, clientRequestId: RID }],
+    ];
+    for (const call of bad) {
+      const response = await run(service, call);
+      assert.equal(response.status, 400, `${call[0]} ${JSON.stringify(call[2]).slice(0, 120)}`);
+      assert.equal(response.body.code, "WORK_INPUT_INVALID");
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("work projects deliveries list filters by a known status only", async () => {
+    const { service, calls } = harness();
+    const list = (query) => service.workDeliveriesList(new Request(`https://api.test/x${query}`), PROJECT, ENABLED);
+    assert.equal((await list("")).status, 200);
+    assert.equal((await list("?status=problem")).status, 200);
+    assert.deepEqual(calls.map(([, input]) => input.status), [null, "problem"]);
+    for (const query of ["?status=lost", "?status="]) {
+      const response = await list(query);
+      assert.equal(response.status, 400, query);
+      assert.equal(response.body.code, "WORK_INPUT_INVALID");
+    }
+    assert.equal(calls.length, 2);
   });
 
   it("work projects writes need JSON, a bounded body and a request id", async () => {
@@ -192,6 +281,7 @@ describe("work projects service", () => {
     const codes = {
       WORK_ACTOR_INVALID: 403, WORK_NOT_FOUND: 404, WORK_INPUT_INVALID: 400, WORK_SITE_CODE_TAKEN: 409,
       WORK_QTY_BELOW_INSTALLED: 409, WORK_SITE_NOT_OPEN: 409, WORK_PROJECT_NOT_ACTIVE: 409, WORK_REQUEST_CONFLICT: 409,
+      WORK_TEAM_EXISTS: 409, WORK_DELIVERY_STATUS_INVALID: 409,
     };
     for (const [code, status] of Object.entries(codes)) {
       const { service } = harness({ store: { setWorkSiteLine: () => {
@@ -247,6 +337,25 @@ describe("work projects adapter", () => {
       ["readWorkProject", { ...actor, projectId: 7 }, "read_work_project", ["p_actor_user_id", "p_project_id"]],
       ["readWorkSites", { ...actor, projectId: 7 }, "read_work_sites", ["p_actor_user_id", "p_project_id"]],
       ["readWorkSite", { ...actor, siteId: 9 }, "read_work_site", ["p_actor_user_id", "p_site_id"]],
+      ["setWorkSiteReadiness", { ...write, projectId: 7, siteIds: [9], conditions: {}, note: null }, "set_work_site_readiness",
+        ["p_actor_user_id", "p_project_id", "p_site_ids", "p_conditions", "p_note", "p_request_id"]],
+      ["setWorkSiteReadinessOverride", { ...write, siteId: 9, reason: null }, "set_work_site_readiness_override",
+        ["p_actor_user_id", "p_site_id", "p_reason", "p_request_id"]],
+      ["updateWorkProjectSettings", { ...write, projectId: 7, expectedVersion: 1, readinessMandatory: null, capacities: null },
+        "update_work_project_settings", ["p_actor_user_id", "p_project_id", "p_expected_version", "p_mandatory", "p_capacities", "p_request_id"]],
+      ["readWorkTeams", { ...actor, projectId: 7 }, "read_work_teams", ["p_actor_user_id", "p_project_id"]],
+      ["readWorkTeamCandidates", { ...actor, projectId: 7 }, "read_work_team_candidates", ["p_actor_user_id", "p_project_id"]],
+      ["addWorkTeam", { ...write, projectId: 7, managerTechnicianId: 5, capacities: null }, "add_work_team",
+        ["p_actor_user_id", "p_project_id", "p_manager_technician_id", "p_capacities", "p_request_id"]],
+      ["updateWorkTeam", { ...write, teamId: 11, expectedVersion: 1, capacities: {} }, "update_work_team",
+        ["p_actor_user_id", "p_team_id", "p_expected_version", "p_capacities", "p_request_id"]],
+      ["setWorkTeamActive", { ...write, teamId: 11, expectedVersion: 1, active: true, reason: null }, "set_work_team_active",
+        ["p_actor_user_id", "p_team_id", "p_expected_version", "p_active", "p_reason", "p_request_id"]],
+      ["readWorkDeliveries", { ...actor, projectId: 7, status: null }, "read_work_deliveries", ["p_actor_user_id", "p_project_id", "p_status"]],
+      ["addWorkDelivery", { ...write, siteId: 9, delivery: {} }, "add_work_delivery",
+        ["p_actor_user_id", "p_site_id", "p_delivery", "p_request_id"]],
+      ["updateWorkDelivery", { ...write, deliveryId: 13, expectedVersion: 1, changes: {} }, "update_work_delivery",
+        ["p_actor_user_id", "p_delivery_id", "p_expected_version", "p_changes", "p_request_id"]],
     ];
     for (const [method, input, rpc, keys] of cases) {
       assert.deepEqual(await store[method](input), { ok: true }, method);
