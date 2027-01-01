@@ -72,6 +72,9 @@ import {
 } from '../utils/technicianCoverage';
 import { shareOrderSummary } from '../utils/orderSharing';
 import { getTechnicianClosureAction } from '../utils/technicianClosure';
+import usePaidOrderStates from '../hooks/usePaidOrderStates';
+import TechnicianPaidOrderCard from '../components/technician/TechnicianPaidOrderCard';
+import { isCustomerPaidOrder } from '../services/customerPaidOrdersApi';
 import {
   exportTechnicianDispatchExcel,
   exportTechnicianDispatchPdf,
@@ -936,11 +939,17 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
     setCoverageAvailabilityDraft(buildCoverageAvailabilityDraft(technician));
   }, [coverageKeys, technician]);
 
-  const orders = useMemo(
+  const listedOrders = useMemo(
     () => (ordinaryOrdersEnabled && !hasCurrentListPayload ? [] : payload?.orders || [])
       .filter((order) => !['canceled'].includes(String(order.status || '').trim())),
     [hasCurrentListPayload, ordinaryOrdersEnabled, payload]
   );
+  // The quote is a technician read; other viewers of this page keep the order as the server sent it.
+  const { gate: gatePaidOrders, reload: reloadPaidOrders } = usePaidOrderStates(
+    [...listedOrders, ...closureQueue.orders],
+    { enabled: user?.role === 'technician', revision: payload }
+  );
+  const orders = useMemo(() => gatePaidOrders(listedOrders), [gatePaidOrders, listedOrders]);
   const activeOrders = useMemo(
     () => orders.filter((order) => !['completed', 'canceled'].includes(String(order.status || '').trim())).sort(sortAssignedOrders),
     [orders]
@@ -969,7 +978,7 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
   );
   // Closing is personal: a regional lead closes only orders assigned to their own profile.
   const isOwnClosureOrder = (order) => !isRegionalLead || String(order.technicianId || '') === String(technician?.id || '');
-  const closureOrders = (requestedSectionKey === 'closure' ? orders : closureQueue.orders).filter(isOwnClosureOrder);
+  const closureOrders = (requestedSectionKey === 'closure' ? orders : gatePaidOrders(closureQueue.orders)).filter(isOwnClosureOrder);
   const pendingOtpCount = closureOrders.filter((order) => getTechnicianClosureAction(order) === 'otp').length;
   const allowedSectionKeys = ['today', 'tomorrow', 'week', 'closure', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['complaints', 'projects', 'team'] : ['project-tasks'])];
   const activeSectionKey = roleRouteDenied ? requestedSectionKey : allowedSectionKeys.includes(routeSectionKey)
@@ -1244,8 +1253,13 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
   };
 
   const completeInternalOrder = async (order) => {
-    const data = await coreRepository.technicians.completeInternal(order.id);
-    return data?.order || null;
+    try {
+      const data = await coreRepository.technicians.completeInternal(order.id);
+      return data?.order || null;
+    } catch (error) {
+      if (error?.response?.data?.code === 'CPO_PAYMENT_REQUIRED') reloadPaidOrders();
+      throw error;
+    }
   };
 
   const handleCloseDetails = () => {
@@ -1536,6 +1550,11 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
                 </div>
               </div>
 
+              {order.awaitingPayment ? (
+                <div className="tech-job-attention-row">
+                  <span className="tech-attention-badge tone-warning"><FiAlertCircle aria-hidden="true" /><strong>{lang === 'ar' ? 'بانتظار الدفع' : 'Awaiting payment'}</strong></span>
+                </div>
+              ) : null}
               {attentionBadges.length ? (
                 <div className="tech-job-attention-row">
                   {attentionBadges.map((badge) => (
@@ -1680,7 +1699,15 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
           />
         </article>
 
-        {['in_transit', 'completed'].includes(String(selectedOrder.status || '').trim()) ? (
+        {user?.role === 'technician' && isCustomerPaidOrder(selectedOrder) ? (
+          <TechnicianPaidOrderCard
+            key={`paid-${selectedOrder.id}`}
+            lang={lang}
+            onAddIncrease={() => navigate(`/technician/orders/${encodeURIComponent(selectedOrder.id)}/additional-works`)}
+            onPaymentChanged={reloadPaidOrders}
+            order={selectedOrder}
+          />
+        ) : ['in_transit', 'completed'].includes(String(selectedOrder.status || '').trim()) ? (
           <article className="detail-card">
             <div className="task-detail-head compact">
               <div>
@@ -1783,7 +1810,8 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
           <div className="task-detail-head compact">
             <div>
               <h4>{t.closureTitle}</h4>
-              <p className="muted">{getTechnicianClosureAction(selectedOrder) === 'direct' ? t.directClosureHint : t.closureHint}</p>
+              <p className="muted">{['direct', 'awaiting_payment'].includes(getTechnicianClosureAction(selectedOrder)) ? t.directClosureHint : t.closureHint}</p>
+              {getTechnicianClosureAction(selectedOrder) === 'awaiting_payment' ? <p className="muted">{lang === 'ar' ? 'يتاح إنهاء الطلب بعد الدفع.' : 'The order can be completed after payment.'}</p> : null}
             </div>
           </div>
 
@@ -1797,8 +1825,8 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
               <strong>{formatStatusChipLabel(selectedOrder.proofStatus)}</strong>
             </div>
             <div className="task-status-chip">
-              <span>{getTechnicianClosureAction(selectedOrder) === 'direct' ? t.closureMode : t.zamilStatus}</span>
-              <strong>{getTechnicianClosureAction(selectedOrder) === 'direct' ? t.internalDirectClosure : getClosureStateLabel(selectedOrder.zamilClosureStatus, t)}</strong>
+              <span>{['direct', 'awaiting_payment'].includes(getTechnicianClosureAction(selectedOrder)) ? t.closureMode : t.zamilStatus}</span>
+              <strong>{['direct', 'awaiting_payment'].includes(getTechnicianClosureAction(selectedOrder)) ? t.internalDirectClosure : getClosureStateLabel(selectedOrder.zamilClosureStatus, t)}</strong>
             </div>
           </div>
 

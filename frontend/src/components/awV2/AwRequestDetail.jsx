@@ -15,7 +15,7 @@ export const statusTone = (status) => {
   return 'aw2-state-info';
 };
 
-export default function AwRequestDetail({ requestId, lang, onBack }) {
+export default function AwRequestDetail({ requestId, lang, onBack, onStatus }) {
   const ar = lang === 'ar';
   const t = (arabic, english) => (ar ? arabic : english);
   const { awWrites } = useAwStatus();
@@ -50,6 +50,11 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
   const onCancelApplied = useCallback((r) => { setReason(''); setCancelSent(true); onChanged(r, 'result'); }, [onChanged]);
   const cancelCommand = useAwCommand({ lang, onApplied: onCancelApplied, onCurrent, onReload: load, onMessage: setError, onBusy: setCardBusy, guard });
   const resetCancel = cancelCommand.reset;
+  // Tells an embedding screen when the request's status changes (e.g. after a collection).
+  const status = request?.status;
+  const report = useRef(onStatus);
+  report.current = onStatus;
+  useEffect(() => { if (status) report.current?.(status); }, [status]);
   const version = request?.version;
   useEffect(() => { resetCancel(); }, [version, resetCancel]);
 
@@ -72,7 +77,7 @@ export default function AwRequestDetail({ requestId, lang, onBack }) {
     : formatSar(line.discountApproved, lang));
 
   return <article className="panel aw2-detail">
-    <button type="button" className="btn-light" onClick={onBack}>{t('رجوع', 'Back')}</button>
+    {onBack ? <button type="button" className="btn-light" onClick={onBack}>{t('رجوع', 'Back')}</button> : null}
     <h2>{request.requestNumber} · <span className={`aw2-badge ${statusTone(request.status)}`} data-status={request.status}>{awV2Status(request.status, lang)}</span></h2>
     <AwNextActionCard key={`${request.id}-${request.version}`} request={request} lang={lang} onChanged={onChanged} onReload={load}
       onMessage={setError} onBusy={setCardBusy} guard={guard} />

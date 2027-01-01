@@ -18,6 +18,10 @@ export function getTechnicianClosureAction(order = {}) {
   if (['canceled', 'suspended'].includes(status)) {
     return 'unavailable';
   }
+  // A customer-paid order is not completed before payment (see usePaidOrderStates).
+  if (safeOrder.paymentPending) {
+    return 'awaiting_payment';
+  }
   if (directPolicy) {
     return 'direct';
   }

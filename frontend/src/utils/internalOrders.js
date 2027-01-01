@@ -28,6 +28,7 @@ const acTypeLabels = {
   package: { ar: 'دولابي / باكيج', en: 'Package' },
   other: { ar: 'أخرى', en: 'Other' },
 };
+export const AC_TYPES = Object.freeze(Object.keys(acTypeLabels));
 
 const inferAcTypeFromDeviceName = (value) => {
   const text = String(value || '').trim().toLowerCase();
