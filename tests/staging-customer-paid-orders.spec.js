@@ -3,7 +3,8 @@
 // customer service creates it from the seeded completed delivery, the operations manager assigns the [E2E] technician
 // manager (manual assignment takes top-level managers only), customer service sends it for payment, the technician
 // cannot complete it before collecting the cash, and the accountant sees a payable of the extra line only.
-// Every run makes its own paid order; scripts/seed-staging-e2e.mjs replaces the source once its units are used up.
+// Every run makes its own paid order and leaves it completed, with a ready 40.00 payable on the [E2E] contractor
+// (E2E data, not real money); scripts/seed-staging-e2e.mjs replaces the source once its units are used up.
 // No installation pay rule exists on Staging, so nothing here asserts a pay accrual.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './staging-test.js';
@@ -94,7 +95,7 @@ test.describe('Customer-paid installation: create, assign, pay on arrival, compl
     ({ id: requestId, requestNumber } = paid.request);
   });
 
-  test('technician cannot complete before payment, records the cash, then completes', async ({ page }) => {
+  test('technician starts unpaid, cannot complete, records the cash, then completes', async ({ page }) => {
     test.skip(!requestId, 'No request from the previous step.');
     test.setTimeout(150_000);
     await signInAs(page, 'technician');
@@ -104,6 +105,12 @@ test.describe('Customer-paid installation: create, assign, pay on arrival, compl
     const early = await api(page, 'POST', `/operations/orders/${orderId}/complete-internal`);
     expect(early.status, JSON.stringify(early.body)).toBe(409);
     expect(early.body.code).toBe('CPO_PAYMENT_REQUIRED');
+
+    // Starting the route needs no payment: the cash is collected on arrival.
+    const start = page.locator('.task-quick-grid').getByRole('button', { name: 'في الطريق' });
+    await start.click();
+    await expect(start).toBeHidden();
+    await expect(blocked).toBeVisible();
 
     await page.locator('button[data-action="collect"]').click();
     await expect(page.locator('[data-status="ready_to_execute"]')).toBeVisible();

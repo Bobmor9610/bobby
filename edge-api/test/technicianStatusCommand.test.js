@@ -5,10 +5,10 @@ import { createServiceOrdersService } from "../src/services/ordersService.js";
 const KEY_A = "11111111-2222-4333-8444-555555555555";
 const KEY_B = "66666666-7777-4888-9999-aaaaaaaaaaaa";
 
-function harness({ status = "scheduled", technicianUserId = 42, raceWith = null } = {}) {
+function harness({ status = "scheduled", technicianUserId = 42, raceWith = null, extra = {} } = {}) {
   let row = {
     id: 12, status, technician_id: 7, technician_user_id: technicianUserId, request_number: "E2E-1",
-    updated_at: "2026-11-08T08:00:00.000Z", audit_log_json: [],
+    updated_at: "2026-11-08T08:00:00.000Z", audit_log_json: [], ...extra,
   };
   const writes = [];
   const notifications = [];
@@ -70,6 +70,14 @@ function harness({ status = "scheduled", technicianUserId = 42, raceWith = null 
 }
 
 describe("technician start and reschedule on service_orders", () => {
+  it("starts a customer-paid order before any payment: cash is collected on arrival", async () => {
+    // As cpo_create_order leaves it: scheduled, with nothing collected yet.
+    const h = harness({ extra: { order_source_code: "customer_paid", source: "customer_paid", closure_policy: "internal_direct" } });
+    const response = await h.send({ status: "in_transit" }, KEY_A);
+    assert.equal(response.status, 200);
+    assert.equal(h.row().status, "in_transit");
+  });
+
   it("starts a scheduled order once and never touches the missing Opsio tables", async () => {
     const h = harness();
     const response = await h.send({ status: "in_transit" }, KEY_A);

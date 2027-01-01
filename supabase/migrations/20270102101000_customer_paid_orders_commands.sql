@@ -244,10 +244,11 @@ begin
   end if;
 
   v_number := 'CPO-' || to_char(now() at time zone 'Asia/Riyadh', 'YYYY') || '-' || lpad(nextval('public.cpo_order_number_seq')::text, 6, '0');
+  -- 'scheduled' like any manual order with a date: the technician may start the route from it, unpaid.
   insert into public.service_orders (request_number, customer_name, phone, secondary_phone, city, district, address, map_link,
     preferred_date, scheduled_date, status, source, order_source_code, closure_policy, delivery_type, work_type, ac_type, ac_count,
     source_service_order_id, created_by_user_id)
-  values (v_number, v_name, v_phone, v_phone2, v_city, v_district, v_address, v_map, v_date, v_date, 'pending', 'customer_paid',
+  values (v_number, v_name, v_phone, v_phone2, v_city, v_district, v_address, v_map, v_date, v_date, 'scheduled', 'customer_paid',
     'customer_paid', 'internal_direct', 'none', case when install_total > 0 then 'Installation' else 'Extras' end,
     -- An extras-only order counts as one visit (assignment capacity needs a device count > 0); Extras never accrues pay.
     coalesce(first_ac_type, src.ac_type, 'split'), greatest(install_total, 1)::integer, src.id, p_actor_user_id)

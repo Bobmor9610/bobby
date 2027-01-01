@@ -66,7 +66,7 @@ begin
     'lines', jsonb_build_array(jsonb_build_object('catalogItemId', split, 'quantity', '2'), jsonb_build_object('catalogItemId', hole, 'quantity', 1)));
   res := public.cpo_create_order(cs, payload, '10000000-0000-4000-8000-000000000001', pg_temp.fp('create-1'), 'wr-1');
   select * into o from public.service_orders where id = (res->>'orderId')::bigint;
-  if o.order_source_code <> 'customer_paid' or o.closure_policy <> 'internal_direct' or o.status <> 'pending'
+  if o.order_source_code <> 'customer_paid' or o.closure_policy <> 'internal_direct' or o.status <> 'scheduled'
      or o.work_type <> 'Installation' or o.ac_type <> 'split' or o.ac_count <> 2 or o.source_service_order_id <> src
      or o.provider_id is distinct from '' or o.delivery_type <> 'none' or o.preferred_date <> current_date + 3
      or o.customer_name <> '[CHECK] paid customer' or o.district <> 'Olaya' or o.technician_id is not null
@@ -135,7 +135,7 @@ begin
   perform pg_temp.expect(format('select public.cpo_create_order(%s, %L, gen_random_uuid(), %L)', cs,
     base || '{"sourceOrderId": 999999999}', pg_temp.fp('e2')), 'CPO_SOURCE_NOT_ELIGIBLE');
   -- A paid order cannot itself be a source, even once completed.
-  select id into paid from public.service_orders where order_source_code = 'customer_paid' and status = 'pending' order by id limit 1;
+  select id into paid from public.service_orders where order_source_code = 'customer_paid' and status = 'scheduled' order by id limit 1;
   update public.service_orders set order_source_code = null where id = paid;   -- sidestep the completion guard for the fixture
   update public.service_orders set status = 'completed' where id = paid;
   update public.service_orders set order_source_code = 'customer_paid' where id = paid;
@@ -507,7 +507,7 @@ begin
   if jsonb_array_length(list) <> 2 or (list->0->>'orderId')::bigint <> second_id or (list->1->>'orderId')::bigint <> first_id then
     raise exception 'list newest first %', list;
   end if;
-  if list->1 <> jsonb_build_object('orderId', first_id, 'orderNumber', first->>'requestNumber', 'status', 'pending',
+  if list->1 <> jsonb_build_object('orderId', first_id, 'orderNumber', first->>'requestNumber', 'status', 'scheduled',
       'preferredDate', current_date + 2, 'requestStatus', null, 'paymentCleared', false, 'totals', first->'totals') then
     raise exception 'list item %', list->1;
   end if;
