@@ -759,34 +759,54 @@ $$;
 -- table checks hold the received quantity, date and reason of each status. A delivery over the
 -- still-undelivered need is saved with warnings ["over_need"].
 
--- Newest planned date first (no date first), at most 2000. Filters: project, site, one delivery, status.
+-- Newest planned date first (no date first), at most 2000. One filter per call: one delivery, a site,
+-- or a project (with an optional status). plpgsql with a query per filter: a security definer sql
+-- function is never inlined, and an "x is null or col = x" filter would be planned without its
+-- values and scan every delivery. The ids are sorted and cut first; the JSON is built for those only.
 create function public.work_deliveries_json(
   p_project_id bigint, p_site_id bigint, p_delivery_id bigint, p_status text
 )
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(jsonb_agg(x.j order by x.planned_date desc nulls first, x.id desc), '[]'::jsonb)
-  from (
-    select d.id, d.planned_date, jsonb_build_object('id', d.id, 'siteId', d.site_id, 'siteCode', s.site_code,
+declare
+  ids bigint[];
+begin
+  if p_delivery_id is not null then
+    ids := array[p_delivery_id];
+  elsif p_site_id is not null then
+    select array_agg(x.id order by x.planned_date desc nulls first, x.id desc) into ids
+    from (select d.id, d.planned_date from public.work_deliveries d where d.site_id = p_site_id
+      order by d.planned_date desc nulls first, d.id desc limit 2000) x;
+  elsif p_status is not null then
+    select array_agg(x.id order by x.planned_date desc nulls first, x.id desc) into ids
+    from (select d.id, d.planned_date from public.work_deliveries d
+      where d.project_id = p_project_id and d.status = p_status
+      order by d.planned_date desc nulls first, d.id desc limit 2000) x;
+  else
+    select array_agg(x.id order by x.planned_date desc nulls first, x.id desc) into ids
+    from (select d.id, d.planned_date from public.work_deliveries d where d.project_id = p_project_id
+      order by d.planned_date desc nulls first, d.id desc limit 2000) x;
+  end if;
+  if ids is null then
+    return '[]'::jsonb;
+  end if;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'siteId', d.site_id, 'siteCode', s.site_code,
       'siteName', s.name, 'code', e.code, 'labelAr', e.label_ar, 'qty', d.qty, 'receivedQty', d.received_qty,
       'plannedDate', d.planned_date, 'deliveredAt', d.delivered_at, 'status', d.status, 'vehicle', d.vehicle,
       'driver', d.driver, 'referenceNumber', d.reference_number, 'receivingPerson', d.receiving_person,
       'note', d.note, 'statusReason', d.status_reason, 'version', d.version,
-      'updatedAt', coalesce(d.updated_at, d.created_at)) as j
-    from public.work_deliveries d
+      'updatedAt', coalesce(d.updated_at, d.created_at)) order by u.ord), '[]'::jsonb)
+    from unnest(ids) with ordinality as u(id, ord)
+    join public.work_deliveries d on d.id = u.id
     join public.work_sites s on s.id = d.site_id
     join public.work_equipment_types e on e.id = d.equipment_type_id
-    where (p_project_id is null or d.project_id = p_project_id)
-      and (p_site_id is null or d.site_id = p_site_id)
-      and (p_delivery_id is null or d.id = p_delivery_id)
-      and (p_status is null or d.status = p_status)
-    order by d.planned_date desc nulls first, d.id desc
-    limit 2000
-  ) x;
+  );
+end;
 $$;
 
 -- The JSON types of a delivery body; ranges, lengths and status rules are the table's checks.

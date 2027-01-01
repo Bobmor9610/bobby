@@ -130,6 +130,9 @@ create table public.work_deliveries (
 );
 create index work_deliveries_site_idx on public.work_deliveries (site_id);
 create index work_deliveries_project_status_idx on public.work_deliveries (project_id, status);
+-- The project's delivery list: newest planned date first, no date first.
+create index work_deliveries_project_planned_idx
+  on public.work_deliveries (project_id, planned_date desc nulls first, id desc);
 
 -- service_role is revoked first: default privileges may already give it delete and truncate.
 do $$
