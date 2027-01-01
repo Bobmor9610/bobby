@@ -255,6 +255,7 @@ const routeDefinitions = [
   { id: "operationsReferenceData", method: "GET", path: "/api/operations/reference-data" },
   // Customer-paid installation orders; off unless CUSTOMER_PAID_ORDERS_HTTP_ENABLED=true.
   { id: "customerPaidOrdersStatus", method: "GET", path: "/api/customer-paid-orders/status" },
+  { id: "customerPaidOrderList", method: "GET", path: "/api/customer-paid-orders" },
   { id: "customerPaidOrderCreate", method: "POST", path: "/api/customer-paid-orders" },
   { id: "customerPaidOrderRead", method: "GET", pattern: /^\/api\/customer-paid-orders\/([1-9]\d{0,15})$/, paramNames: ["id"] },
   { id: "customerPaidOrderSubmit", method: "POST", pattern: /^\/api\/customer-paid-orders\/([1-9]\d{0,15})\/submit$/, paramNames: ["id"] },

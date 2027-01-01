@@ -2582,6 +2582,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         } })).body,
       read: async ({ orderId }) =>
         (await request("rpc/cpo_read_order", { method: "POST", body: { p_order_id: orderId } })).body,
+      listBySource: async ({ sourceOrderId }) =>
+        (await request("rpc/cpo_list_by_source", { method: "POST", body: { p_source_order_id: sourceOrderId } })).body,
     },
     // AI tutor: settings and daily limits only (20261129100000_assistant_tutor.sql). No question or answer is stored.
     assistant: {

@@ -27,7 +27,7 @@ export const ADDITIONAL_WORK_ROLES = Object.freeze({
   void: Object.freeze(["admin"]),
   catalogWrite: Object.freeze(["accountant", "admin"]),
   readAll: Object.freeze(["accountant", "admin", "operations_manager"]),
-  catalogRead: Object.freeze(["technician", "accountant", "admin", "operations_manager"]),
+  catalogRead: Object.freeze(["technician", "accountant", "admin", "operations_manager", "customer_service"]),
 });
 
 // Stable database codes -> HTTP status. Anything unknown is treated as an

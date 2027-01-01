@@ -432,6 +432,64 @@ begin
 end;
 $$;
 
+-- The read carries the quote request's invoice; the list by source.
+do $$
+declare cs bigint := pg_temp.fx('cs'); acc bigint := pg_temp.fx('acc'); hole bigint := pg_temp.fx('hole'); src bigint; other_src bigint;
+  base jsonb; first jsonb; second jsonb; list jsonb; first_id bigint; second_id bigint; res jsonb; r public.aw_requests%rowtype;
+  inv bigint; refund bigint; today date := (now() at time zone 'Asia/Riyadh')::date;
+begin
+  insert into public.service_orders (customer_name, phone, address, city, status, ac_type, ac_count, delivery_type)
+    values ('[CHECK] listed source', '0500000006', 'addr', 'Riyadh', 'completed', 'split', 2, 'delivery') returning id into src;
+  insert into public.service_orders (customer_name, phone, address, city, status, ac_type, ac_count, delivery_type)
+    values ('[CHECK] other source', '0500000007', 'addr', 'Riyadh', 'completed', 'split', 2, 'delivery') returning id into other_src;
+  if public.cpo_list_by_source(src) <> '[]'::jsonb then raise exception 'list of an unused source'; end if;
+  base := jsonb_build_object('sourceOrderId', src, 'customer', pg_temp.customer(), 'preferredDate', to_char(current_date + 2, 'YYYY-MM-DD'),
+    'lines', jsonb_build_array(jsonb_build_object('catalogItemId', hole, 'quantity', '1')));
+  first := public.cpo_create_order(cs, base, gen_random_uuid(), pg_temp.fp('l-first'));
+  -- Another phone than the source's: still listed, the link is the source id.
+  second := public.cpo_create_order(cs, jsonb_set(base, '{customer,phone}', '"0599999999"'), gen_random_uuid(), pg_temp.fp('l-second'));
+  perform public.cpo_create_order(cs, base || jsonb_build_object('sourceOrderId', other_src), gen_random_uuid(), pg_temp.fp('l-other'));
+  first_id := (first->>'orderId')::bigint;
+  second_id := (second->>'orderId')::bigint;
+  list := public.cpo_list_by_source(src);
+  if jsonb_array_length(list) <> 2 or (list->0->>'orderId')::bigint <> second_id or (list->1->>'orderId')::bigint <> first_id then
+    raise exception 'list newest first %', list;
+  end if;
+  if list->1 <> jsonb_build_object('orderId', first_id, 'orderNumber', first->>'requestNumber', 'status', 'pending',
+      'preferredDate', current_date + 2, 'requestStatus', null, 'paymentCleared', false, 'totals', first->'totals') then
+    raise exception 'list item %', list->1;
+  end if;
+
+  update public.service_orders set technician_id = pg_temp.fx('tech'), status = 'assigned' where id = first_id;
+  res := public.cpo_submit_for_payment(cs, first_id, gen_random_uuid(), pg_temp.fp('l-submit'));
+  select * into r from public.aw_requests where id = (res->>'id')::bigint;
+  perform public.fin_record_contractor_collection(r.id, r.version, to_char(r.gross_total, 'FM9999999990.00'), now(), gen_random_uuid(),
+    pg_temp.fp('l-cash'), pg_temp.fx('techu'));
+  list := public.cpo_list_by_source(src);
+  if list->1->>'requestStatus' <> 'ready_to_execute' or not (list->1->>'paymentCleared')::boolean then raise exception 'list paid %', list; end if;
+
+  if public.cpo_read_order(first_id)->'invoice' is distinct from 'null'::jsonb then raise exception 'invoice before recording'; end if;
+  perform public.aw_record_external_invoice(r.id, 'invoice', 'CHK-CPO-INV-1', today, to_char(r.gross_total, 'FM9999999990.00'),
+    null, null, null, '', gen_random_uuid(), pg_temp.fp('l-inv'), acc);
+  if public.cpo_read_order(first_id)->'invoice' is distinct from jsonb_build_object('number', 'CHK-CPO-INV-1', 'issueDate', today) then
+    raise exception 'recorded invoice %', public.cpo_read_order(first_id)->'invoice';
+  end if;
+
+  -- Fully credited by a credit note: no longer the order's invoice.
+  select * into r from public.aw_requests where id = r.id;
+  perform public.aw_cancel_request(r.id, r.version, 'العميل ألغى بعد الفاتورة', gen_random_uuid(), pg_temp.fp('l-cancel'), acc);
+  select id into inv from public.aw_external_invoices where request_id = r.id and kind = 'invoice';
+  select id into refund from public.finance_refunds where request_id = r.id;
+  perform public.aw_record_external_invoice(r.id, 'credit_note', 'CHK-CPO-CN-1', today,
+    (select to_char(amount, 'FM9999999990.00') from public.finance_refunds where id = refund),
+    inv, refund, null, '', gen_random_uuid(), pg_temp.fp('l-cn'), acc);
+  if public.cpo_read_order(first_id)->'invoice' is distinct from 'null'::jsonb then
+    raise exception 'credited invoice %', public.cpo_read_order(first_id)->'invoice';
+  end if;
+  raise notice 'cpo invoice and list by source: ok';
+end;
+$$;
+
 -- Access.
 do $$
 declare f text;
@@ -439,7 +497,7 @@ begin
   foreach f in array array[
     'public.cpo_create_order(bigint,jsonb,uuid,text,text)', 'public.cpo_submit_for_payment(bigint,bigint,uuid,text,text)',
     'public.cpo_cancel_order(bigint,bigint,text,uuid,text)', 'public.cpo_read_order(bigint)', 'public.cpo_payment_cleared(bigint)',
-    'public.cpo_quote_json(bigint)', 'public.cpo_guard_reassign()', 'public.cpo_guard_completion()',
+    'public.cpo_quote_json(bigint)', 'public.cpo_list_by_source(bigint)', 'public.cpo_guard_reassign()', 'public.cpo_guard_completion()',
     'public.cpo_quote_request_id(bigint)', 'public.cpo_custom_line_proposals(bigint,bigint)',
     'public.cpo_confirm_customer_price(bigint,bigint,integer,uuid,text,text)', 'public.cpo_guard_quote_request()'
   ] loop
@@ -486,6 +544,7 @@ begin
   res := public.cpo_submit_for_payment(cs, oid_, gen_random_uuid(), pg_temp.fp('sr-submit'));
   if res->>'status' <> 'pricing_pending' then raise exception 'service_role submit %', res; end if;
   perform public.cpo_read_order(oid_);
+  if jsonb_array_length(public.cpo_list_by_source(pg_temp.fx('src'))) < 1 then raise exception 'service_role list'; end if;
   begin
     update public.service_orders set status = 'completed' where id = oid_;
     raise exception 'completed unpaid';

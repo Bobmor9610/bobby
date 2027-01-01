@@ -1,7 +1,7 @@
 -- Customer-paid installation orders, commands (design 2027-01-01, plan task 2):
 --   * cpo_create_order: the office creates a paid order and its price quote (snapshot lines);
 --   * cpo_submit_for_payment: once a technician is assigned, the quote becomes an additional works request;
---   * cpo_cancel_order, cpo_read_order, cpo_payment_cleared, cpo_confirm_customer_price;
+--   * cpo_cancel_order, cpo_read_order, cpo_list_by_source, cpo_payment_cleared, cpo_confirm_customer_price;
 --   * customer_paid_order_requests: the quote requests; a root request on a paid order comes only from the submit;
 --   * two guards on service_orders, for paid orders only: no technician change while a request is live,
 --     no completion before payment.
@@ -102,9 +102,27 @@ begin
     'request', case when req_id is null then null else public.aw_request_result(req_id) end,
     -- A custom line's quoted price is a proposal for the accountant (the request line has no price until decided).
     'customLineProposals', public.cpo_custom_line_proposals(o.id, req_id),
-    'paymentCleared', public.cpo_payment_cleared(o.id))
+    'paymentCleared', public.cpo_payment_cleared(o.id),
+    -- The invoice recorded for that request (one per request), unless credit notes cover all of it.
+    'invoice', (select jsonb_build_object('number', i.number, 'issueDate', i.issue_date)
+      from public.aw_external_invoices i
+     where i.request_id = req_id and i.kind = 'invoice'
+       and i.gross_amount > coalesce((select sum(n.gross_amount) from public.aw_external_invoices n where n.original_invoice_id = i.id), 0)))
     || public.cpo_quote_json(o.id);
 end;
+$$;
+
+-- The paid orders created from one source order, newest first. requestStatus is that of the request cpo_read_order shows.
+create or replace function public.cpo_list_by_source(p_source_order_id bigint)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('orderId', o.id, 'orderNumber', o.request_number, 'status', o.status,
+      'preferredDate', o.preferred_date,
+      'requestStatus', (select r.status from public.aw_requests r where r.id = coalesce(public.cpo_quote_request_id(o.id),
+        (select max(l.request_id) from public.customer_paid_order_requests l where l.service_order_id = o.id))),
+      'paymentCleared', public.cpo_payment_cleared(o.id),
+      'totals', public.cpo_quote_json(o.id)->'totals') order by o.id desc), '[]'::jsonb)
+    from public.service_orders o
+   where o.source_service_order_id = p_source_order_id and o.order_source_code = 'customer_paid';
 $$;
 
 -- Payload: { sourceOrderId?, buyerKind?, customer: { name, phone, secondaryPhone?, city, district, address, mapLink? },
@@ -426,7 +444,7 @@ begin
   for fn in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('cpo_payment_cleared', 'cpo_quote_json', 'cpo_read_order', 'cpo_create_order',
       'cpo_submit_for_payment', 'cpo_cancel_order', 'cpo_guard_reassign', 'cpo_guard_completion', 'cpo_quote_request_id',
-      'cpo_custom_line_proposals', 'cpo_confirm_customer_price', 'cpo_guard_quote_request')
+      'cpo_custom_line_proposals', 'cpo_confirm_customer_price', 'cpo_guard_quote_request', 'cpo_list_by_source')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);
     execute format('grant execute on function %s to service_role', fn);

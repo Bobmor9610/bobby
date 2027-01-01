@@ -591,7 +591,7 @@ All routes are served by `edge-api/src/services/additionalWorksService.js` over 
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| GET | `/api/additional-works/catalog` | technician, accountant, admin, operations_manager | Active items; `?includeInactive=1` for accountant/admin. Returns `catalogVersion` and `vatRate`. |
+| GET | `/api/additional-works/catalog` | technician, accountant, admin, operations_manager, customer_service (read only) | Active items; `?includeInactive=1` for accountant/admin. Returns `catalogVersion` and `vatRate`. |
 | GET | `/api/technician/additional-works` | technician | Own and direct-team requests. Filters below. |
 | GET | `/api/technician/additional-works/:id` | technician | Detail with lines, files (without object keys), events. |
 | POST | `/api/technician/orders/:orderId/additional-works` | technician | UUID `Idempotency-Key` required. Body `{ lines, collectedAmount, technicianNote? }`. Line: `{ catalogItemId, quantity, proposedUnitPrice?, overrideReason? }` or custom `{ labelAr, unitAr, labelEn?, unitEn?, quantity, proposedUnitPrice, overrideReason? }`. `201` on create, `200` on an exact replay. |
@@ -907,7 +907,8 @@ Source: `edge-api/src/services/customerPaidOrdersService.js` (error codes and in
 |---|---|---|
 | GET | `/api/customer-paid-orders/status` | `{ enabled }`. |
 | POST | `/api/customer-paid-orders` | `cpo_create_order`. Body `{ sourceOrderId?, buyerKind? ("individual"), customer: { name, phone, secondaryPhone?, city, district, address, mapLink? }, preferredDate, lines: 1-20 of { catalogItemId, quantity, discountRequested?, discountReason? } or { customLabel, quantity, unitPrice, reason } }`. A `sourceOrderId` must name a delivery-only order (the rule of `isDeliveryOnlyTaskOrder`), else `422 CPO_SOURCE_NOT_ELIGIBLE`; the database also refuses an uncompleted or paid source (`409`). |
-| GET | `/api/customer-paid-orders/:id` | `cpo_read_order`: `{ order, source, request, lines, totals, needsPricing, customLineProposals, paymentCleared }`. |
+| GET | `/api/customer-paid-orders?sourceOrderId=<id>` | `cpo_list_by_source`: `{ orders: [{ orderId, orderNumber, status, preferredDate, requestStatus, paymentCleared, totals }] }`, the paid orders of that source order, newest first. Read roles; a missing or bad id is `422 CPO_PAYLOAD_INVALID`. |
+| GET | `/api/customer-paid-orders/:id` | `cpo_read_order`: `{ order, source, request, lines, totals, needsPricing, customLineProposals, paymentCleared, invoice }`. `invoice` is `{ number, issueDate }` of the request's external invoice, else `null` (none recorded, or fully credited). |
 | POST | `/api/customer-paid-orders/:id/submit` | `cpo_submit_for_payment`, body `{}`: the additional works request. |
 | POST | `/api/customer-paid-orders/:id/cancel` | `cpo_cancel_order`, body `{ reason }`; before submit only. |
 | POST | `/api/customer-paid-orders/:id/confirm-price` | `cpo_confirm_customer_price`, body `{ expectedVersion }`: the customer accepted the accountant's price. |

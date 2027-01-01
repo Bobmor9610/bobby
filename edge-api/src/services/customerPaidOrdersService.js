@@ -112,6 +112,13 @@ export function createCustomerPaidOrdersService({ getDatabase, requireRoles, jso
       const a = await access(request, env, CUSTOMER_PAID_ROLES.read);
       return json(await a.store.read({ orderId: pathId(params.id) }), 200, request, env);
     }),
+    listBySource: handle(async (request, _params, env) => {
+      const a = await access(request, env, CUSTOMER_PAID_ROLES.read);
+      const value = new URL(request.url).searchParams.get("sourceOrderId") || "";
+      const sourceOrderId = /^[1-9]\d{0,15}$/.test(value) ? Number(value) : 0;
+      if (!Number.isSafeInteger(sourceOrderId) || sourceOrderId <= 0) throw new CustomerPaidError("CPO_PAYLOAD_INVALID");
+      return json({ orders: await a.store.listBySource({ sourceOrderId }) }, 200, request, env);
+    }),
     create: command({ name: "cpo_create_order", method: "create", normalize: normalizeCreate, check: requireDeliverySource, creates: true }),
     submit: command({ name: "cpo_submit_for_payment", method: "submit", normalize: normalizeSubmit }),
     cancel: command({ name: "cpo_cancel_order", method: "cancel", normalize: normalizeCancel }),

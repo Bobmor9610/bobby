@@ -3,8 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import CustomerPaidOrderPanel from './CustomerPaidOrderPanel';
 import apiClient from '../services/api';
-import coreRepository from '../repositories/coreRepository';
-import awRepository from '../repositories/awV2Repository';
 
 jest.mock('react-router-dom', () => {
   const { TextDecoder, TextEncoder } = jest.requireActual('util');
@@ -14,8 +12,6 @@ jest.mock('react-router-dom', () => {
 let mockRole = 'customer_service';
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, role: mockRole } }) }));
 jest.mock('../services/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
-jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { orders: { list: jest.fn() } } }));
-jest.mock('../repositories/awV2Repository', () => ({ __esModule: true, default: { getAccounting: jest.fn() } }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 if (!global.crypto?.getRandomValues) Object.defineProperty(global, 'crypto', { value: require('crypto').webcrypto });
@@ -31,6 +27,7 @@ const read = (over = {}, order = {}) => ({
 
 let enabled;
 let reads;
+let linked;
 let host;
 let root;
 const button = (text) => [...host.querySelectorAll('button')].find((item) => item.textContent === text);
@@ -48,12 +45,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   enabled = true;
   reads = { 50: read() };
+  linked = [];
   apiClient.get.mockImplementation(async (path) => {
     if (path === '/customer-paid-orders/status') return { data: { enabled } };
+    if (path === '/customer-paid-orders') return { data: { orders: linked } };
     return { data: reads[path.split('/').pop()] };
   });
   apiClient.post.mockResolvedValue({ data: {} });
-  coreRepository.orders.list.mockResolvedValue({ orders: [] });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -76,7 +74,7 @@ describe('completed delivery order', () => {
     enabled = false;
     await mount(DELIVERY);
     expect(host.textContent).toBe('');
-    expect(coreRepository.orders.list).not.toHaveBeenCalled();
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
   });
 
   test.each([
@@ -89,16 +87,27 @@ describe('completed delivery order', () => {
     expect(apiClient.get).not.toHaveBeenCalled();
   });
 
-  test('lists the paid orders created from this order only', async () => {
-    coreRepository.orders.list.mockResolvedValue({ orders: [
-      { id: '50', orderSourceCode: 'customer_paid' }, { id: '51', orderSourceCode: 'customer_paid' }, { id: '7', orderSourceCode: 'zamil' },
-    ] });
-    reads = { 50: read(), 51: read({}, { id: 51, requestNumber: 'CPO-2027-000002', sourceOrderId: 99 }) };
+  test('lists the paid orders of this order from the list-by-source route', async () => {
+    linked = [
+      { orderId: 51, orderNumber: 'CPO-2027-000002', status: 'canceled', paymentCleared: false, totals: { gross: '57.50' } },
+      { orderId: 50, orderNumber: 'CPO-2027-000001', status: 'pending', paymentCleared: false, totals: { gross: '345.00' } },
+    ];
     await mount(DELIVERY, 'operations_manager');
-    expect(coreRepository.orders.list).toHaveBeenCalledWith({ sources: 'customer_paid', search: '0500000000', limit: 50 });
+    expect(apiClient.get).toHaveBeenCalledWith('/customer-paid-orders', { params: { sourceOrderId: '7' } });
     expect(link('CPO-2027-000001').getAttribute('href')).toBe('/operations-manager/orders/50');
-    expect(host.textContent).not.toContain('CPO-2027-000002');
-    expect(host.textContent).toContain('بانتظار الدفع');
+    expect([...host.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+      'CPO-2027-000002 · 57.50 ر.س · ملغي', 'CPO-2027-000001 · 345.00 ر.س · بانتظار الدفع',
+    ]);
+  });
+
+  test('says when the list cannot be read', async () => {
+    apiClient.get.mockImplementation(async (path) => {
+      if (path === '/customer-paid-orders/status') return { data: { enabled: true } };
+      throw Object.assign(new Error('x'), { response: { status: 503, data: { message: 'الخدمة غير متاحة مؤقتاً.' } } });
+    });
+    await mount(DELIVERY);
+    expect(host.querySelector('[role="alert"]').textContent).toBe('الخدمة غير متاحة مؤقتاً.');
+    expect(link('طلب تركيب مدفوع')).toBeDefined();
   });
 });
 
@@ -151,21 +160,19 @@ describe('paid order', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/customer-paid-orders/50/confirm-price', { expectedVersion: 3 }, { headers: { 'Idempotency-Key': expect.any(String) } });
   });
 
-  test('a paid request drops «بانتظار الدفع» and admin sees the recorded invoice reference', async () => {
-    reads = { 50: read({ paymentCleared: true, request: { id: 9, requestNumber: 'AWR-1', status: 'ready_to_execute', version: 4 } }) };
-    awRepository.getAccounting.mockResolvedValue({ externalInvoices: [{ id: 1, kind: 'invoice', number: 'INV-77' }] });
-    await mount(PAID, 'admin');
+  test.each(['customer_service', 'operations_manager', 'admin'])('a paid request drops «بانتظار الدفع» and %s sees the invoice', async (role) => {
+    reads = { 50: read({ paymentCleared: true, invoice: { number: 'INV-77', issueDate: '2026-12-30' },
+      request: { id: 9, requestNumber: 'AWR-1', status: 'ready_to_execute', version: 4 } }) };
+    await mount(PAID, role);
     expect(host.textContent).not.toContain('بانتظار الدفع');
     expect(host.textContent).toContain('مدفوع');
-    expect(host.textContent).toContain('INV-77');
-    expect(awRepository.getAccounting).toHaveBeenCalledWith(9);
-    expect(link('SO-7').getAttribute('href')).toBe('/admin/operations/orders/7');
+    expect(host.textContent).toContain('مرجع الفاتورة: INV-77 · 2026-12-30');
+    expect(apiClient.get.mock.calls.map((call) => call[0]).filter((path) => !path.startsWith('/customer-paid-orders'))).toEqual([]);
     expect(button('تأكيد موافقة العميل على السعر')).toBeUndefined();
   });
 
-  test('a role without accounting access never asks for the invoice', async () => {
-    reads = { 50: read({ request: { id: 9, requestNumber: 'AWR-1', status: 'closed', version: 5 }, paymentCleared: true }) };
-    await mount(PAID);
-    expect(awRepository.getAccounting).not.toHaveBeenCalled();
+  test('links admins to their own source order page', async () => {
+    await mount(PAID, 'admin');
+    expect(link('SO-7').getAttribute('href')).toBe('/admin/operations/orders/7');
   });
 });

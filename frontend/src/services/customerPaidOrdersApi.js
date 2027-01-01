@@ -39,6 +39,9 @@ export function createCustomerPaidOrdersApi(client) {
   return {
     status: async () => (await client.get(`${base}/status`)).data,
     read: async (id) => (await client.get(path(id))).data,
+    listBySource: async (sourceOrderId) => (await client.get(base, {
+      params: { sourceOrderId: String(sourceOrderId).replace(/^ORD-/i, '') },
+    })).data.orders || [],
     create: (body, key) => post(base, body, key),
     submit: (id, key) => post(`${path(id)}/submit`, {}, key),
     cancel: (id, reason, key) => post(`${path(id)}/cancel`, { reason }, key),

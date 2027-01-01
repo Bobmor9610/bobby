@@ -31,7 +31,7 @@ const CREATE = {
 
 function harness({ role = "customer_service", store = {}, source = DELIVERY } = {}) {
   const calls = [];
-  const customerPaidOrders = Object.fromEntries(["create", "submit", "cancel", "confirmPrice", "read"].map((name) => [name, async (input) => {
+  const customerPaidOrders = Object.fromEntries(["create", "submit", "cancel", "confirmPrice", "read", "listBySource"].map((name) => [name, async (input) => {
     calls.push([name, input]);
     if (store[name]) return store[name](input);
     return { orderId: 77, replayed: false };
@@ -191,6 +191,7 @@ describe("customer-paid order routes", () => {
       await store.cancel({ ...ids, reason: "x" });
       await store.confirmPrice({ ...ids, expectedVersion: 3 });
       await store.read(ids);
+      await store.listBySource({ sourceOrderId: 5 });
     } finally {
       globalThis.fetch = previous;
     }
@@ -201,7 +202,41 @@ describe("customer-paid order routes", () => {
       ["cpo_cancel_order", [...common, "p_order_id", "p_reason"].sort()],
       ["cpo_confirm_customer_price", [...common, "p_order_id", "p_expected_version", "p_worker_request_id"].sort()],
       ["cpo_read_order", ["p_order_id"]],
+      ["cpo_list_by_source", ["p_source_order_id"]],
     ]);
+  });
+});
+
+describe("paid orders of one source order", () => {
+  const list = (query) => new Request(`https://api.test/api/customer-paid-orders${query}`);
+  const ORDERS = [{ orderId: 12, orderNumber: "CPO-2027-000002" }];
+
+  it("matches GET on the collection path", () => {
+    assert.equal(matchRoute("/api/customer-paid-orders", "GET").id, "customerPaidOrderList");
+    assert.equal(matchRoute("/api/customer-paid-orders", "POST").id, "customerPaidOrderCreate");
+  });
+
+  it("lists for the read roles", async () => {
+    for (const role of ["customer_service", "operations_manager", "admin", "accountant"]) {
+      const { service, calls } = harness({ role, store: { listBySource: async () => ORDERS } });
+      const response = await service.listBySource(list("?sourceOrderId=5"), {}, ON);
+      assert.equal(response.status, 200, role);
+      assert.deepEqual(await response.json(), { orders: ORDERS });
+      assert.deepEqual(calls, [["listBySource", { sourceOrderId: 5 }]]);
+    }
+  });
+
+  it("refuses a technician, a disabled flag and an invalid id before any RPC", async () => {
+    for (const [role, env, query, expected] of [
+      ["technician", ON, "?sourceOrderId=5", [403, "AW_ACTOR_INVALID"]],
+      ["customer_service", {}, "?sourceOrderId=5", [404, "CPO_DISABLED"]],
+      ...["", "?sourceOrderId=", "?sourceOrderId=abc", "?sourceOrderId=0", "?sourceOrderId=-5", "?sourceOrderId=1.5", "?sourceOrderId=99999999999999999999"]
+        .map((query) => ["customer_service", ON, query, [422, "CPO_PAYLOAD_INVALID"]]),
+    ]) {
+      const { service, calls } = harness({ role });
+      assert.deepEqual(await answer(await service.listBySource(list(query), {}, env)), expected, `${role} ${query}`);
+      assert.equal(calls.length, 0);
+    }
   });
 });
 

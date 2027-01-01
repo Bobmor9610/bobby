@@ -1,39 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import coreRepository from '../repositories/coreRepository';
-import awRepository from '../repositories/awV2Repository';
 import ReasonDialog from '../pages/workProjects/ReasonDialog';
 import '../pages/workProjects/workProjects.css';
 import {
   createCommandKeys, customerPaidCreatePath, customerPaidErrorMessage, customerPaidOrderPath, customerPaidOrdersApi as api,
-  CUSTOMER_PAID_SOURCE, CUSTOMER_PAID_WRITE_ROLES, isCustomerPaidOrder,
+  CUSTOMER_PAID_WRITE_ROLES, isCustomerPaidOrder,
 } from '../services/customerPaidOrdersApi';
 import { isDeliveryOnlyTaskOrder } from '../utils/internalOrders';
 import { awV2Status } from '../utils/awV2';
 import { formatSar } from '../utils/awMoneyText';
 
 const DEAD_REQUEST = ['canceled_before_payment', 'canceled_refunded'];
-// The roles that may read the accounting detail of a request (the only read that carries invoice references).
-const INVOICE_ROLES = ['admin', 'accountant'];
 
 export const isPaidInstallationSource = (order) => order?.status === 'completed' && !isCustomerPaidOrder(order)
   && isDeliveryOnlyTaskOrder(order);
 
-const paymentState = (data) => {
-  if (data.order.status === 'canceled') return 'ملغي';
-  return data.paymentCleared ? 'مدفوع' : 'بانتظار الدفع';
+const paymentState = (status, cleared) => {
+  if (status === 'canceled') return 'ملغي';
+  return cleared ? 'مدفوع' : 'بانتظار الدفع';
 };
-
-// The paid orders created from a delivery order. The API has no list by source, so: the paid orders with the source's
-// phone, then keep those whose record names this source. A paid order saved with another phone is not found.
-async function listPaidOrdersOf(source) {
-  const search = String(source.phone || '').replace(/\s/g, '');
-  if (search.length < 2) return [];
-  const { orders = [] } = await coreRepository.orders.list({ sources: CUSTOMER_PAID_SOURCE, search, limit: 50 });
-  const reads = await Promise.all(orders.filter(isCustomerPaidOrder).map((order) => api.read(order.id)));
-  return reads.filter((data) => String(data.order.sourceOrderId) === String(source.id));
-}
 
 function SourceSection({ order, role }) {
   const [enabled, setEnabled] = useState(false);
@@ -46,7 +32,7 @@ function SourceSection({ order, role }) {
       if (!live || !status?.enabled) return;
       setEnabled(true);
       try {
-        const list = await listPaidOrdersOf(order);
+        const list = await api.listBySource(order.id);
         if (live) setLinked(list);
       } catch (loadError) {
         if (live) setError(customerPaidErrorMessage(loadError));
@@ -62,10 +48,10 @@ function SourceSection({ order, role }) {
       <h2>التركيب المدفوع</h2>
       {error ? <p className="work-error" role="alert">{error}</p> : null}
       {linked.length ? (
-        <ul>{linked.map((data) => (
-          <li key={data.order.id}>
-            <Link to={customerPaidOrderPath(role, data.order.id)}>{data.order.requestNumber}</Link>
-            {' · '}{formatSar(data.totals?.gross, 'ar')}{' · '}{paymentState(data)}
+        <ul>{linked.map((item) => (
+          <li key={item.orderId}>
+            <Link to={customerPaidOrderPath(role, item.orderId)}>{item.orderNumber}</Link>
+            {` · ${formatSar(item.totals?.gross, 'ar')} · ${paymentState(item.status, item.paymentCleared)}`}
           </li>
         ))}</ul>
       ) : null}
@@ -76,7 +62,6 @@ function SourceSection({ order, role }) {
 
 function PaidOrderSection({ order, role }) {
   const [data, setData] = useState(null);
-  const [invoices, setInvoices] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [canceling, setCanceling] = useState(false);
@@ -93,15 +78,10 @@ function PaidOrderSection({ order, role }) {
       const next = await api.read(order.id);
       if (!mounted.current) return;
       setData(next);
-      let recorded = next.request?.externalInvoices;
-      if (!recorded && next.request?.id && INVOICE_ROLES.includes(role)) {
-        recorded = await awRepository.getAccounting(next.request.id).then((detail) => detail?.externalInvoices, () => []);
-      }
-      if (mounted.current) setInvoices((recorded || []).filter((invoice) => invoice.kind === 'invoice'));
     } catch (loadError) {
       if (mounted.current) setError(customerPaidErrorMessage(loadError));
     }
-  }, [order.id, role]);
+  }, [order.id]);
   // Assigning a technician on the same page changes what may be done here.
   useEffect(() => { load(); }, [load, order.technicianId, order.status]);
 
@@ -138,7 +118,7 @@ function PaidOrderSection({ order, role }) {
   return (
     <section className="panel" data-testid="cpo-panel" dir="rtl">
       <h2>تركيب مدفوع · {data.order.requestNumber}</h2>
-      <p><strong>{paymentState(data)}</strong></p>
+      <p><strong>{paymentState(data.order.status, data.paymentCleared)}</strong></p>
       {data.source ? (
         <p>طلب التوصيل: <Link to={customerPaidOrderPath(role, data.source.id)}>{data.source.requestNumber}</Link></p>
       ) : null}
@@ -148,7 +128,7 @@ function PaidOrderSection({ order, role }) {
       <p>الإجمالي شامل الضريبة: {formatSar(data.totals?.gross, 'ar')}</p>
       {request ? <p>طلب الدفع {request.requestNumber} · {awV2Status(request.status, 'ar')}</p> : null}
       {!request && data.needsPricing ? <p className="work-muted">يحتاج قرار المحاسب في السعر بعد الإرسال للدفع.</p> : null}
-      {invoices.map((invoice) => <p key={invoice.number}>مرجع الفاتورة: {invoice.number}</p>)}
+      {data.invoice ? <p>مرجع الفاتورة: {data.invoice.number} · {data.invoice.issueDate}</p> : null}
       {beforeSubmit && !data.order.technicianId ? <p className="work-muted">أسند الطلب إلى فني قبل إرساله للدفع.</p> : null}
       {error && !canceling ? <p className="work-error" role="alert">{error}</p> : null}
       {canceling && beforeSubmit ? (

@@ -22,6 +22,7 @@ const ACTORS = {
   admin: { sub: "33", role: "admin" },
   operations_manager: { sub: "44", role: "operations_manager" },
   customer: { sub: "55", role: "customer" },
+  customer_service: { sub: "66", role: "customer_service" },
 };
 
 // Mirrors middleware/authRequest.js: admin may enter admin/operations_manager routes.
@@ -264,6 +265,19 @@ describe("additional works service", () => {
       await service.readCatalog(new Request("https://api.test/api/additional-works/catalog?includeInactive=1"), {}, ENABLED);
       assert.deepEqual(calls[0], ["readCatalog", { includeInactive: expected }], role);
     }
+  });
+
+  // Customer service prices paid installation orders from the list; it only reads it.
+  it("lets customer service read the active catalog and nothing else", async () => {
+    const { service, calls } = setup({ actor: ACTORS.customer_service });
+    const response = await service.readCatalog(new Request("https://api.test/api/additional-works/catalog?includeInactive=1"), {}, ENABLED);
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [["readCatalog", { includeInactive: false }]]);
+    const save = await service.saveCatalog(jsonRequest("/api/accounting/additional-works/catalog", {}, { method: "PUT" }), {}, ENABLED);
+    assert.deepEqual([save.status, save.body.code], [403, "ADDITIONAL_WORK_ACTOR_INVALID"]);
+    const list = await service.listAccounting(new Request("https://api.test/api/accounting/additional-works"), {}, ENABLED);
+    assert.equal(list.status, 403);
+    assert.equal(calls.length, 1);
   });
 
   it("uploads a verified photo once and attaches it", async () => {

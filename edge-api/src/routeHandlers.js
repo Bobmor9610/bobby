@@ -460,6 +460,7 @@ export function createRouteHandlers(deps = {}) {
     fieldGuidePublish: ({ request, params, env }) => fieldGuide.publish(request, params, env),
     fieldGuideAcknowledgementsRead: ({ request, params, env }) => fieldGuide.readAcknowledgements(request, params, env),
     customerPaidOrdersStatus: ({ request, params, env }) => customerPaidOrders.status(request, params, env),
+    customerPaidOrderList: ({ request, params, env }) => customerPaidOrders.listBySource(request, params, env),
     customerPaidOrderCreate: ({ request, params, env }) => customerPaidOrders.create(request, params, env),
     customerPaidOrderRead: ({ request, params, env }) => customerPaidOrders.read(request, params, env),
     customerPaidOrderSubmit: ({ request, params, env }) => customerPaidOrders.submit(request, params, env),
