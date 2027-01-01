@@ -25,7 +25,7 @@ create table public.service_orders(id bigint primary key,request_number text,pho
 insert into users values(1,'customer_service','active'),(2,'technician','active');
 insert into service_orders values(1,'FIXTURE','٠٥٠٠٠٠٠٠٠٠',null,null,'Fixture');
 SQL
-for migration in 20260612000000_audit_logs 20261225100000_customer_order_access 20261225110000_customer_order_link_management; do
+for migration in 20260612000000_audit_logs 20261225100000_customer_order_access 20261225110000_customer_order_link_management 20270101130000_customer_order_link_one_year; do
   "${db[@]}" -f "$root/supabase/migrations/${migration}.sql"
 done
 "${db[@]}" <<'SQL'
@@ -44,6 +44,7 @@ begin
   begin perform manage_customer_order_link(1,'customer_service',1,'issue',null,initial_revision,'+966511111111','Fixture',repeat('a',64));
     raise exception 'unexpected destination'; exception when sqlstate 'PT409' then null; end;
   g:=manage_customer_order_link(1,'customer_service',1,'issue',null,initial_revision,'+966500000000','Fixture',repeat('a',64));
+  assert (g->>'validUntil')::timestamptz between now()+interval '364 days' and now()+interval '366 days', 'link lasts one year';
   assert start_customer_order_challenge(repeat('a',64),c,'fixture-proof')='+966500000000';
   assert verify_customer_order_challenge(c,'fixture-proof','fixture-session');
   assert not verify_customer_order_challenge(c,'fixture-proof','fixture-session');
