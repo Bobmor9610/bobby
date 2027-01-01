@@ -58,6 +58,8 @@ echo "schema clone: $(grep -c 'ERROR' "$tmp/schema.err" || true) restore errors 
 # Apply prerequisites and accounting migrations in the scratch database, atomically.
 {
   echo "begin;"
+  # One pass in filename order, as run_aw_finance_checks.sh: a prerequisite newer than the accounting migrations
+  # may depend on them (customer_accounts).
   for path in "$root"/supabase/migrations/*.sql; do
     name="$(basename "$path")"; version="${name%%_*}"
     if [ "$version" = "$FORBIDDEN_VERSION" ]; then continue; fi
@@ -65,12 +67,11 @@ echo "schema clone: $(grep -c 'ERROR' "$tmp/schema.err" || true) restore errors 
 $MIGRATIONS
 " in *"
 $name
-"*) continue ;; esac
+"*) cat "$path"; echo; continue ;; esac
     if printf '%s\n' "$applied" | grep -qx "$version"; then continue; fi
     if grep -qiE '^[[:space:]]*(commit|rollback)[[:space:]]*;' "$path"; then echo "prerequisite $name ends the transaction" >&2; exit 2; fi
     sed -E -e '/^[[:space:]]*begin;[[:space:]]*$/Id' -e 's/create (unique )?index concurrently/create \1index/Ig' "$path"; echo
   done
-  for name in $MIGRATIONS; do cat "$root/supabase/migrations/$name"; echo; done
   echo "commit;"
 } | docker exec -i "$container" psql -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -q -At > /dev/null 2> "$tmp/migrate.err" || { cat "$tmp/migrate.err" >&2; echo "scratch migration failed" >&2; exit 1; }
 q -v ON_ERROR_STOP=1 < "$root/supabase/tests/aw_finance_concurrency_setup.sql" > "$tmp/setup.out" 2>&1 || { cat "$tmp/setup.out" >&2; echo "fixture setup failed" >&2; exit 1; }

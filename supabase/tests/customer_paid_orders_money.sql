@@ -1,0 +1,358 @@
+-- supabase/tests/customer_paid_orders_money.sql
+-- Rolled back by run_aw_finance_checks.sh. Uses fixture rows created here.
+--   sh supabase/tests/run_aw_finance_checks.sh supabase/tests/customer_paid_orders_money.sql
+-- Money split of a customer-paid order: installation lines are paid by the installation pay accrual, extra lines by
+-- the additional works payable (net of VAT), never both.
+begin;
+create temp table fx (name text primary key, id bigint not null) on commit drop;
+create function pg_temp.fp(p text) returns text language sql as $f$ select encode(sha256(convert_to(p, 'UTF8')), 'hex'); $f$;
+create function pg_temp.fx(p text) returns bigint language sql as $f$ select id from fx where name = p; $f$;
+create function pg_temp.money(p numeric) returns text language sql as $f$ select to_char(p, 'FM9999999990.00'); $f$;
+create function pg_temp.today() returns date language sql as $f$ select (now() at time zone 'Asia/Riyadh')::date; $f$;
+create function pg_temp.payable(p_request bigint) returns public.contractor_payables language sql as $f$
+  select p from public.contractor_payables p where p.request_id = p_request;
+$f$;
+create function pg_temp.accrual(p_order bigint, p_side text) returns public.installation_accruals language sql as $f$
+  select a from public.installation_accruals a where a.service_order_id = p_order and a.side = p_side;
+$f$;
+-- Creates a paid order from scratch with the given quote lines, assigns the fixture technician and submits it.
+-- Returns the quote request id.
+create function pg_temp.submit(p_lines jsonb, p_key text) returns bigint language plpgsql as $f$
+declare oid_ bigint;
+begin
+  oid_ := (public.cpo_create_order(pg_temp.fx('cs'), jsonb_build_object('customer',
+    '{"name":"[CHECK] paid customer","phone":"0500000001","city":"Riyadh","district":"Olaya","address":"Riyadh street 9"}'::jsonb,
+    'preferredDate', to_char(pg_temp.today() + 1, 'YYYY-MM-DD'), 'lines', p_lines), gen_random_uuid(), pg_temp.fp(p_key || '-create'))->>'orderId')::bigint;
+  update public.service_orders set technician_id = pg_temp.fx('tech'), status = 'assigned' where id = oid_;
+  return (public.cpo_submit_for_payment(pg_temp.fx('cs'), oid_, gen_random_uuid(), pg_temp.fp(p_key || '-submit'))->>'id')::bigint;
+end;
+$f$;
+create function pg_temp.collect_cash(p_request bigint, p_key text) returns jsonb language plpgsql as $f$
+declare r public.aw_requests%rowtype;
+begin
+  select * into r from public.aw_requests where id = p_request;
+  return public.fin_record_contractor_collection(r.id, r.version, pg_temp.money(r.gross_total), now(), gen_random_uuid(),
+    pg_temp.fp(p_key || '-cash'), pg_temp.fx('techu'));
+end;
+$f$;
+create function pg_temp.collect_transfer(p_request bigint, p_key text) returns jsonb language plpgsql as $f$
+declare r public.aw_requests%rowtype; txn bigint;
+begin
+  select * into r from public.aw_requests where id = p_request;
+  txn := (public.fin_record_bank_transaction('in', pg_temp.today(), pg_temp.money(r.gross_total), 'CPO-DT-' || p_key, 'customer',
+    'customer_receipt', null, null, null, gen_random_uuid(), pg_temp.fp(p_key || '-txn'), pg_temp.fx('acc'))->>'id')::bigint;
+  return public.fin_verify_direct_transfer(r.id, r.version, txn, now(), gen_random_uuid(), pg_temp.fp(p_key || '-dt'), pg_temp.fx('acc'));
+end;
+$f$;
+-- Reports execution with the given executed quantity per catalog item (missing items: fully executed), then approves it.
+create function pg_temp.execute(p_request bigint, p_executed jsonb, p_key text) returns jsonb language plpgsql as $f$
+declare r public.aw_requests%rowtype; lines jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('lineId', l.id,
+      'executedQuantity', coalesce(p_executed->>l.catalog_item_id::text, l.ordered_quantity::text),
+      'shortfallReason', 'العميل لم يحتج')), '[]') into lines
+    from public.aw_request_lines l where l.request_id = p_request;
+  select * into r from public.aw_requests where id = p_request;
+  perform public.aw_report_execution(r.id, r.version, lines, gen_random_uuid(), pg_temp.fp(p_key || '-report'), pg_temp.fx('techu'));
+  select * into r from public.aw_requests where id = p_request;
+  return public.aw_review_execution(r.id, r.version, 'approve', pg_temp.today(), null, '', gen_random_uuid(),
+    pg_temp.fp(p_key || '-review'), pg_temp.fx('acc'));
+end;
+$f$;
+-- Full cancel after payment by direct transfer, then the company refund is executed: the request ends canceled_refunded.
+create function pg_temp.cancel_refunded(p_request bigint, p_key text) returns void language plpgsql as $f$
+declare r public.aw_requests%rowtype; f public.finance_refunds%rowtype; txn bigint;
+begin
+  select * into r from public.aw_requests where id = p_request;
+  perform public.aw_cancel_request(r.id, r.version, 'العميل ألغى بعد الدفع', gen_random_uuid(), pg_temp.fp(p_key || '-cancel'), pg_temp.fx('acc'));
+  select * into f from public.finance_refunds where request_id = p_request;
+  txn := (public.fin_record_bank_transaction('out', pg_temp.today(), pg_temp.money(f.amount), 'CPO-RF-' || p_key, 'customer',
+    'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp(p_key || '-rtxn'), pg_temp.fx('acc'))->>'id')::bigint;
+  perform public.fin_execute_company_refund(f.id, f.version, txn, gen_random_uuid(), pg_temp.fp(p_key || '-refund'), pg_temp.fx('acc'));
+end;
+$f$;
+
+do $$
+declare v_cs bigint; v_acc bigint; v_tmu bigint; v_techu bigint; v_tm bigint; v_tech bigint; v_split bigint; v_bracket bigint;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cs', 'chk.cpom.cs@local.test', 'x', 'customer_service', 'active') returning id into v_cs;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'chk.cpom.acc@local.test', 'x', 'accountant', 'active') returning id into v_acc;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tm', 'chk.cpom.tm@local.test', 'x', 'technician', 'active') returning id into v_tmu;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech', 'chk.cpom.tech@local.test', 'x', 'technician', 'active') returning id into v_techu;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] tm', v_tmu, 'manager', '0500000000', 'E2E') returning id into v_tm;
+  insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] tech', v_techu, 'member', v_tm, '0500000000', 'E2E') returning id into v_tech;
+  -- P = 150.00 per installed unit, B = 40.00 per bracket.
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price,
+    quantity_kind, max_quantity, kind, ac_type, created_by_user_id, updated_by_user_id)
+    values ('chk_cpom_install_split', 'تركيب سبليت', 'Split installation', 'وحدة', 'unit', 150.00, 'integer', 10, 'installation', 'split', v_acc, v_acc)
+    returning id into v_split;
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price,
+    quantity_kind, max_quantity, created_by_user_id, updated_by_user_id)
+    values ('chk_cpom_bracket', 'قاعدة', 'Bracket', 'عدد', 'pcs', 40.00, 'integer', 5, v_acc, v_acc) returning id into v_bracket;
+  insert into fx values ('cs', v_cs), ('acc', v_acc), ('tmu', v_tmu), ('techu', v_techu), ('tm', v_tm), ('tech', v_tech),
+    ('split', v_split), ('bracket', v_bracket);
+  -- The fixture has no installation pay rule: a general one, 90.00 per unit, manual approval.
+  perform public.inst_create_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'basis', 'per_unit',
+    'amount', '90.00', 'effectiveFrom', '2026-12-01', 'sourceReference', '[CHECK] cpo pay'), gen_random_uuid(), pg_temp.fp('rule'), v_acc);
+end;
+$$;
+
+-- Quote 2 x P + 1 x B, cash on arrival: payable = B net, custody = the full gross; completion accrues pay for 2 units
+-- once, no claim; one installation unit refunded: payable unchanged, pay quantity 1.
+do $$
+declare vat numeric; rid bigint; oid_ bigint; r public.aw_requests%rowtype; p public.contractor_payables%rowtype;
+  a public.installation_accruals%rowtype; res jsonb; b record; n_events integer; gross_cut numeric; f public.finance_refunds%rowtype;
+begin
+  select vat_rate into vat from public.additional_work_catalog_state where id;
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o1');
+  select * into r from public.aw_requests where id = rid;
+  oid_ := r.service_order_id;
+  insert into fx values ('o1', oid_), ('o1r', rid);
+  if r.net_total <> 340.00 or r.gross_total <> 340.00 + round(300.00 * vat, 2) + round(40.00 * vat, 2) then raise exception 'o1 totals %', to_jsonb(r); end if;
+  select * into b from public.aw_contractor_payable_basis(rid);
+  if b.net <> 40.00 or b.vat <> round(40.00 * vat, 2) or b.gross <> 40.00 + round(40.00 * vat, 2) then raise exception 'o1 basis %', to_jsonb(b); end if;
+
+  perform pg_temp.collect_cash(rid, 'o1');
+  p := pg_temp.payable(rid);
+  if p.amount <> 40.00 or p.original_amount <> 40.00 or p.basis_vat <> round(40.00 * vat, 2) or p.basis_gross <> 40.00 + round(40.00 * vat, 2)
+     or p.status <> 'awaiting_funds' or p.contractor_technician_id <> pg_temp.fx('tm') then
+    raise exception 'o1 payable %', to_jsonb(p);
+  end if;
+  if public.aw_custody_balance(rid) <> r.gross_total then raise exception 'o1 custody %', public.aw_custody_balance(rid); end if;
+
+  -- Not completed yet: nothing accrues.
+  perform public.inst_capture_accruals();
+  if exists (select 1 from public.installation_accruals where service_order_id = oid_) then raise exception 'o1 accrued before completion'; end if;
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.id is null or a.quantity <> 2 or a.status <> 'suggested' or a.amount <> 180.00 or a.unit_amount <> 90.00 or a.basis <> 'per_unit'
+     or a.source_key <> 'customer_paid' or a.work_type <> 'Installation' or a.contractor_technician_id <> pg_temp.fx('tm')
+     or a.technician_id <> pg_temp.fx('tech') then
+    raise exception 'o1 pay accrual %', to_jsonb(a);
+  end if;
+  if (pg_temp.accrual(oid_, 'claim')).id is not null or (select count(*) from public.installation_accruals where service_order_id = oid_) <> 1 then
+    raise exception 'o1 has a claim accrual';
+  end if;
+
+  -- A second sweep adds nothing.
+  select count(*) into n_events from public.installation_accrual_events e join public.installation_accruals x on x.id = e.accrual_id
+    where x.service_order_id = oid_;
+  res := public.inst_capture_accruals();
+  if (res->>'created')::int <> 0 or (select count(*) from public.installation_accruals where service_order_id = oid_) <> 1
+     or (select count(*) from public.installation_accrual_events e join public.installation_accruals x on x.id = e.accrual_id
+          where x.service_order_id = oid_) <> n_events
+     or (pg_temp.accrual(oid_, 'pay')).version <> a.version then
+    raise exception 'o1 second sweep % %', res, to_jsonb(pg_temp.accrual(oid_, 'pay'));
+  end if;
+
+  -- One of the two installation units is not executed: the customer gets it back, the payable does not move,
+  -- and the pay accrual drops to 1 unit.
+  res := pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '1'), 'o1');
+  gross_cut := (300.00 + round(300.00 * vat, 2)) - (150.00 + round(150.00 * vat, 2));
+  select * into f from public.finance_refunds where request_id = rid;
+  if f.amount <> gross_cut or f.net_amount <> 150.00 or f.payer <> 'contractor' or res->>'status' <> 'execution_approved' then
+    raise exception 'o1 refund % %', to_jsonb(f), res;
+  end if;
+  p := pg_temp.payable(rid);
+  if p.amount <> 40.00 or p.status <> 'awaiting_funds'
+     or exists (select 1 from public.contractor_payable_adjustments where payable_id = p.id) then
+    raise exception 'o1 payable after installation refund %', to_jsonb(p);
+  end if;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.quantity <> 1 or a.amount <> 90.00 or a.status <> 'suggested' then raise exception 'o1 pay after refund %', to_jsonb(a); end if;
+  raise notice 'cpo cash, installation refund and pay accrual: ok';
+end;
+$$;
+
+-- Direct transfer with 1 x P + 1 x B: the payable is B net (ready). An increase on the quote (even with an
+-- installation item) is an extra: its payable is its full net. The bracket is refunded: the payable drops by B.
+do $$
+declare vat numeric; rid bigint; oid_ bigint; p public.contractor_payables%rowtype; inc jsonb; child bigint; f public.finance_refunds%rowtype;
+begin
+  select vat_rate into vat from public.additional_work_catalog_state where id;
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o2');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_transfer(rid, 'o2');
+  p := pg_temp.payable(rid);
+  if p.amount <> 40.00 or p.original_amount <> 40.00 or p.status <> 'ready' or p.ready_at is null then raise exception 'o2 payable %', to_jsonb(p); end if;
+
+  inc := public.aw_submit_request(oid_, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), rid, gen_random_uuid(), pg_temp.fp('o2-increase'), pg_temp.fx('techu'));
+  child := (inc->>'id')::bigint;
+  perform pg_temp.collect_cash(child, 'o2-child');
+  p := pg_temp.payable(child);
+  if p.amount <> 190.00 or p.original_amount <> 190.00 or p.basis_vat <> round(150.00 * vat, 2) + round(40.00 * vat, 2) then
+    raise exception 'o2 increase payable %', to_jsonb(p);
+  end if;
+
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('bracket')::text, '0'), 'o2');
+  select * into f from public.finance_refunds where request_id = rid;
+  if f.amount <> 40.00 + round(40.00 * vat, 2) or f.net_amount <> 40.00 or f.payer <> 'company' then raise exception 'o2 refund %', to_jsonb(f); end if;
+  p := pg_temp.payable(rid);
+  if p.amount <> 0.00 or p.status <> 'canceled'
+     or (select sum(amount) from public.contractor_payable_adjustments where payable_id = p.id) <> 40.00 then
+    raise exception 'o2 payable after bracket refund %', to_jsonb(p);
+  end if;
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  if (pg_temp.accrual(oid_, 'pay')).quantity <> 1 or (pg_temp.accrual(oid_, 'claim')).id is not null then
+    raise exception 'o2 accruals %', to_jsonb(pg_temp.accrual(oid_, 'pay'));
+  end if;
+  raise notice 'cpo direct transfer, increase and extras refund: ok';
+end;
+$$;
+
+-- Known edge (Task 2 review): the quote request ends canceled_refunded after the order was completed. The order is not
+-- reopened and cpo_payment_cleared turns false. The existing reversal rule reverses an accrual only when its order no
+-- longer qualifies; a completed order still qualifies, so nothing is reversed. An approved accrual is fixed (guard).
+-- An open one is re-evaluated: without a current quote request its quantity is null, so it is blocked QUANTITY_INVALID
+-- for the accountant. The payable drops by the extras share only (all of it); the customer gets the full gross back.
+do $$
+declare rid bigint; oid_ bigint; a public.installation_accruals%rowtype; p public.contractor_payables%rowtype;
+  f public.finance_refunds%rowtype; gross numeric; res jsonb;
+begin
+  -- Approved before the cancel.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o3');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  gross := (select gross_total from public.aw_requests where id = rid);
+  perform pg_temp.collect_transfer(rid, 'o3');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  res := public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', a.id, 'version', a.version)), pg_temp.fx('acc'));
+  if (res->>'approved')::int <> 1 then raise exception 'o3 approve %', res; end if;
+  perform pg_temp.cancel_refunded(rid, 'o3');
+  if (select status from public.aw_requests where id = rid) <> 'canceled_refunded' then raise exception 'o3 request not canceled_refunded'; end if;
+  select * into f from public.finance_refunds where request_id = rid;
+  if f.amount <> gross or f.status <> 'executed' then raise exception 'o3 refund %', to_jsonb(f); end if;
+  p := pg_temp.payable(rid);
+  if p.amount <> 0.00 or p.status <> 'canceled'
+     or (select sum(amount) from public.contractor_payable_adjustments where payable_id = p.id) <> 40.00 then
+    raise exception 'o3 payable %', to_jsonb(p);
+  end if;
+  if (select status from public.service_orders where id = oid_) <> 'completed' or public.cpo_payment_cleared(oid_) then
+    raise exception 'o3 order reopened or still cleared';
+  end if;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'approved' or a.quantity <> 1 or a.amount <> 90.00 then raise exception 'o3 approved accrual moved %', to_jsonb(a); end if;
+
+  -- Still open at the cancel; installation only, so its payable is zero from the start.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2')), 'o4');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_transfer(rid, 'o4');
+  p := pg_temp.payable(rid);
+  if p.amount <> 0.00 or p.original_amount <> 0.00 or p.status <> 'canceled' then raise exception 'o4 payable %', to_jsonb(p); end if;
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  if (pg_temp.accrual(oid_, 'pay')).quantity <> 2 then raise exception 'o4 pay %', to_jsonb(pg_temp.accrual(oid_, 'pay')); end if;
+  perform pg_temp.cancel_refunded(rid, 'o4');
+  if exists (select 1 from public.contractor_payable_adjustments where payable_id = p.id) then raise exception 'o4 adjusted a zero payable'; end if;
+  if (select status from public.service_orders where id = oid_) <> 'completed' then raise exception 'o4 order reopened'; end if;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'blocked' or a.block_reason <> 'QUANTITY_INVALID' or a.quantity is not null then raise exception 'o4 open accrual %', to_jsonb(a); end if;
+  raise notice 'cpo canceled_refunded after completion: ok';
+end;
+$$;
+
+-- An extras-only paid order never accrues; a completed paid order already accrued does not take a sweep slot
+-- from a later order (it is not reselected for its missing claim).
+do $$
+declare rid bigint; oid_ bigint; normal bigint;
+begin
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o5');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'o5');
+  if (pg_temp.payable(rid)).amount <> 40.00 then raise exception 'o5 payable %', to_jsonb(pg_temp.payable(rid)); end if;
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  if exists (select 1 from public.installation_accruals where service_order_id = oid_) then raise exception 'extras-only order accrued'; end if;
+
+  insert into public.service_orders (customer_name, phone, address, city, status, technician_id, ac_type, ac_count, work_type,
+    order_source_code, completed_at)
+    values ('[CHECK] normal installation', '0500000004', 'addr', 'Riyadh', 'completed', pg_temp.fx('tech'), 'split', 1, 'Installation',
+      null, now()) returning id into normal;
+  perform public.inst_capture_accruals(1);
+  if (pg_temp.accrual(normal, 'pay')).id is null or (pg_temp.accrual(normal, 'claim')).id is null then
+    raise exception 'a paid order took the only sweep slot';
+  end if;
+  raise notice 'cpo extras only and sweep selection: ok';
+end;
+$$;
+
+-- Regression: a normal request still gets a payable of its full net.
+do $$
+declare vat numeric; normal bigint; res jsonb; rid bigint; p public.contractor_payables%rowtype; b record;
+begin
+  select vat_rate into vat from public.additional_work_catalog_state where id;
+  insert into public.service_orders (customer_name, phone, address, city, status, technician_id)
+    values ('[CHECK] normal', '0500000005', 'addr', 'Riyadh', 'assigned', pg_temp.fx('tech')) returning id into normal;
+  res := public.aw_submit_request(normal, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '2')), null, gen_random_uuid(), pg_temp.fp('n-submit'), pg_temp.fx('techu'));
+  rid := (res->>'id')::bigint;
+  select * into b from public.aw_contractor_payable_basis(rid);
+  if not exists (select 1 from public.aw_requests r where r.id = rid and (r.net_total, r.vat_total, r.gross_total) = (b.net, b.vat, b.gross)) then
+    raise exception 'normal basis %', to_jsonb(b);
+  end if;
+  perform pg_temp.collect_cash(rid, 'n');
+  p := pg_temp.payable(rid);
+  if p.amount <> 230.00 or p.original_amount <> 230.00 or p.basis_vat <> round(150.00 * vat, 2) + round(80.00 * vat, 2) then
+    raise exception 'normal payable %', to_jsonb(p);
+  end if;
+  -- A shortfall on a normal request still reduces the payable by the whole net cut.
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '0'), 'n');
+  if (pg_temp.payable(rid)).amount <> 80.00 then raise exception 'normal payable after refund %', to_jsonb(pg_temp.payable(rid)); end if;
+  raise notice 'normal request payable: ok';
+end;
+$$;
+
+-- Access.
+do $$
+declare f text;
+begin
+  foreach f in array array['public.aw_contractor_payable_basis(bigint)', 'public.cpo_installation_quantity(bigint)',
+    'public.fin_record_contractor_collection(bigint,integer,text,timestamp with time zone,uuid,text,bigint,text)',
+    'public.fin_verify_direct_transfer(bigint,integer,bigint,timestamp with time zone,uuid,text,bigint,text)',
+    'public.fin_apply_reduction(bigint,numeric,numeric,text,text,jsonb,text,bigint)', 'public.inst_capture_accruals(integer)'
+  ] loop
+    if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE') then
+      raise exception 'browser roles may execute %', f;
+    end if;
+    if not has_function_privilege('service_role', f, 'EXECUTE') then raise exception 'service_role cannot execute %', f; end if;
+    if (select prosecdef or not ('search_path=""' = any(coalesce(proconfig, '{}'))) from pg_proc where oid = f::regprocedure) then
+      raise exception '% must be security invoker with an empty search_path', f;
+    end if;
+  end loop;
+  raise notice 'cpo money access: ok';
+end;
+$$;
+
+-- The same path as the Worker's role (the other blocks run as a superuser, which masks missing privileges).
+grant select on fx to service_role;
+grant select on public.users, public.user_workspace_roles, public.technicians, public.service_orders, public.service_order_archives to service_role;
+set local role service_role;
+do $$
+declare rid bigint; oid_ bigint;
+begin
+  if current_user <> 'service_role' then raise exception 'must run as service_role, not %', current_user; end if;
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'sr');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'sr');
+  if (pg_temp.payable(rid)).amount <> 40.00 then raise exception 'service_role payable %', to_jsonb(pg_temp.payable(rid)); end if;
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  if (pg_temp.accrual(oid_, 'pay')).quantity <> 1 or (pg_temp.accrual(oid_, 'claim')).id is not null then raise exception 'service_role accrual'; end if;
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('bracket')::text, '0'), 'sr');
+  if (pg_temp.payable(rid)).status <> 'canceled' then raise exception 'service_role reduction'; end if;
+  raise notice 'cpo money as service_role: ok';
+end;
+$$;
+reset role;
+rollback;
