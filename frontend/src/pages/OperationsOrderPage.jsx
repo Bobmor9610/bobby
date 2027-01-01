@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import OperationsOrderPageView from '../components/operations/Tasks/OperationsOrderPageView';
+import CustomerPaidOrderPanel from '../components/CustomerPaidOrderPanel';
 import AwOrderFinanceSummary from '../components/awFinance/AwOrderFinanceSummary';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
@@ -50,6 +51,8 @@ export default function OperationsOrderPage() {
   const backTo = returnTo || `${basePath}/${user?.role === 'customer_service' ? 'orders' : 'daily'}`;
   const initialOrder = String(location.state?.order?.id || '') === String(orderId) ? location.state.order : null;
 
+  const [shownOrder, setShownOrder] = useState(null);
+
   return (
     <section className="page-shell operations-order-page" dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="section-heading operations-order-page-head">
@@ -68,9 +71,11 @@ export default function OperationsOrderPage() {
           labels={t}
           lang={lang}
           loadOrder={loadOperationsOrder}
+          onOrderUpdated={setShownOrder}
           orderId={orderId}
         />
       </section>
+      <CustomerPaidOrderPanel order={String(shownOrder?.id) === String(orderId) ? shownOrder : null} />
       {FINANCE_CHIP_ROLES.includes(user?.role) ? <AwOrderFinanceSummary orderId={orderId} lang={lang} /> : null}
     </section>
   );

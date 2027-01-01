@@ -15,7 +15,13 @@ jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, ro
 jest.mock('../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => 'k', default: { status: jest.fn(), orderSummary: jest.fn() } }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en', isRTL: false }) }));
 jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { operations: { getOrderById: jest.fn() } } }));
-jest.mock('../components/operations/Tasks/OperationsOrderPageView', () => ({ __esModule: true, default: () => <div /> }));
+let mockLoadedOrder = null;
+jest.mock('../components/operations/Tasks/OperationsOrderPageView', () => ({ __esModule: true, default: function MockOrderView({ onOrderUpdated }) {
+  const { useEffect } = jest.requireActual('react');
+  useEffect(() => { if (mockLoadedOrder) onOrderUpdated(mockLoadedOrder); }, [onOrderUpdated]);
+  return <div />;
+} }));
+jest.mock('../components/CustomerPaidOrderPanel', () => ({ __esModule: true, default: ({ order }) => (order ? <div data-testid="cpo-panel" /> : null) }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => { mockRole = 'operations_manager'; resetAwStatusCache(); });
@@ -136,5 +142,15 @@ test('customer service never mounts the chip and never calls /api/aw/status', as
   expect(awRepository.status).not.toHaveBeenCalled();
   expect(awRepository.orderSummary).not.toHaveBeenCalled();
   expect(host.querySelector('[data-section="finance"]')).toBeNull();
+  unmount();
+});
+
+// Paid installation: the page hands the freshly loaded order to the panel.
+test.each([['7', true], ['8', false]])('a loaded order %s reaches the paid installation panel only when it is the page order', async (id, shown) => {
+  awRepository.status.mockResolvedValue({ awHttp: false, awWrites: false });
+  mockLoadedOrder = { id };
+  const { host, unmount } = await mountOrder('operations_manager');
+  mockLoadedOrder = null;
+  expect(Boolean(host.querySelector('[data-testid="cpo-panel"]'))).toBe(shown);
   unmount();
 });
