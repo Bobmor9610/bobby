@@ -56,6 +56,17 @@ test('"تسعير يدوي" needs a reason of at least 3 characters, then sends 
   expect(repository.accruals).toHaveBeenCalledTimes(2);
 });
 
+test('a refused manual price (INST_ACCRUAL_NOT_PRICEABLE) shows the Arabic reason', async () => {
+  repository.accrualManualPrice.mockRejectedValue({ response: { status: 409, data: { code: 'INST_ACCRUAL_NOT_PRICEABLE' } } });
+  await show();
+  await click(container.querySelector('[data-testid="accrual-row-1"] [data-action="manual-price"]'));
+  await change(field('amount'), '250');
+  await change(field('basis'), 'per_order');
+  await change(field('reason'), 'سعر يدوي');
+  await click(container.querySelector('[data-action="manual-price-submit"]'));
+  expect(container.textContent).toContain('لا توجد وحدات تركيب عليه');
+});
+
 test('"ربط الجهة" appears only for ENTITY_UNMAPPED and calls entitySourceSave', async () => {
   await show();
   expect(byText(container, 'button', 'ربط الجهة')).toBeUndefined();

@@ -402,6 +402,11 @@ begin
   if exists (select 1 from public.installation_accrual_events where accrual_id = a.id and to_status = 'approved') then
     raise exception 'p1 approved';
   end if;
+  -- No units left: the accountant cannot price it by hand either (per order or per unit).
+  begin
+    perform public.inst_set_manual_price(a.id, a.version, 'per_order', '250.00', 'سعر يدوي', pg_temp.fx('acc'));
+    raise exception 'p1 manual price allowed';
+  exception when others then if sqlerrm <> 'INST_ACCRUAL_NOT_PRICEABLE' then raise; end if; end;
 
   -- The quote request canceled_refunded after completion: no current quote request, quantity null.
   rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
@@ -421,6 +426,10 @@ begin
   if exists (select 1 from public.installation_accrual_events where accrual_id = a.id and to_status = 'approved') then
     raise exception 'p2 approved';
   end if;
+  begin
+    perform public.inst_set_manual_price(a.id, a.version, 'per_order', '250.00', 'سعر يدوي', pg_temp.fx('acc'));
+    raise exception 'p2 manual price allowed';
+  exception when others then if sqlerrm <> 'INST_ACCRUAL_NOT_PRICEABLE' then raise; end if; end;
 
   -- Units left after the review: priced once at the per-order amount, not per unit.
   rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2')), 'p3', 'tech3');
