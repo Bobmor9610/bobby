@@ -194,7 +194,7 @@ begin
     end loop;
     assert not has_table_privilege('service_role', t, 'delete, truncate'), format('service_role can delete %s', t);
   end loop;
-  assert n = 10, format('expected 10 work tables, found %s', n);
+  assert n = 13, format('expected 13 work tables, found %s', n);
   n := 0;
   for f in
     select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
