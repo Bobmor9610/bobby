@@ -129,7 +129,8 @@ it('shows the readiness of each open site with the reason or the missing labels 
   const pill = (index) => view.container.querySelectorAll('tbody tr')[index].querySelector('.work-readiness-cell');
   expect([pill(0), pill(1), pill(2), pill(3)].map((el) => el.className.split(' ').pop()))
     .toEqual(['is-ok', 'is-info', 'is-warn', 'is-muted']);
-  expect(pill(1).getAttribute('title')).toBe('وعد المورد');
+  expect(pill(1).getAttribute('title')).toBe('تجاوز: وعد المورد');
+  expect(pill(1).getAttribute('aria-label')).toBe('تجاوز: وعد المورد');
   expect(pill(2).getAttribute('title')).toBe('إذن فك القديم');
   await view.unmount();
 });
@@ -211,3 +212,31 @@ it('refuses more than 500 sites in one call', async () => {
   expect(view.container.textContent).not.toContain('الحد 500 موقع في المرة');
   await view.unmount();
 }, 30000);
+
+it('says how many ticked sites the filter hides, writes them too, and can clear the selection', async () => {
+  const view = await open();
+  const hint = 'منها 1 غير ظاهرة بالتصفية';
+  expect(view.button('إلغاء التحديد')).toBeUndefined();
+  await click(boxes(view)[0]);
+  expect(view.container.textContent).not.toContain('غير ظاهرة بالتصفية');
+  await choose(view.field('filterArea'), '4');
+  await click(boxes(view)[0]);
+  expect(bulkButton(view).textContent).toBe('تحديد الشروط للمحدد (2)');
+  expect(view.container.querySelector('.work-bulk').textContent).toContain(hint);
+  await click(bulkButton(view));
+  expect(dialog(view).textContent).toContain(hint);
+  await choose(view.field('access_confirmed'), 'ok');
+  await click(view.button('تأكيد'));
+  expect(workProjectsApi.setReadiness.mock.calls[0][1]).toEqual([51, 52]);
+
+  await click(boxes(view)[0]);
+  await choose(view.field('filterArea'), '3');
+  expect(view.container.querySelector('.work-bulk').textContent).toContain(hint);
+  await click(view.button('إلغاء التحديد'));
+  expect(bulkButton(view).textContent).toBe('تحديد الشروط للمحدد (0)');
+  expect(bulkButton(view).disabled).toBe(true);
+  expect(view.container.textContent).not.toContain('غير ظاهرة بالتصفية');
+  await choose(view.field('filterArea'), '');
+  expect(boxes(view).map((box) => box.checked)).toEqual([false, false]);
+  await view.unmount();
+});

@@ -29,15 +29,17 @@ function ReadinessCell({ site }) {
   if (!readiness || site.lifecycle !== 'open') return '—';
   const { ready, missing = [], override } = readiness;
   let pill = ['is-muted', 'لم يُفحص'];
-  if (override) pill = ['is-info', 'تجاوز', override];
+  if (override) pill = ['is-info', 'تجاوز', `تجاوز: ${override}`];
   else if (ready) pill = ['is-ok', 'جاهز'];
   else if (missing.length) pill = ['is-warn', `ينقصه ${missing.length}`, missing.map((key) => READINESS_LABELS[key] || key).join('، ')];
   const [tone, label, title] = pill;
-  return <span className={`work-pill work-readiness-cell ${tone}`} title={title}>{label}</span>;
+  return (
+    <span aria-label={override ? title : undefined} className={`work-pill work-readiness-cell ${tone}`} title={title}>{label}</span>
+  );
 }
 
 // Only the conditions that were changed from «بدون تغيير» are sent.
-function BulkDialog({ count, busy, error, onConfirm, onClose }) {
+function BulkDialog({ count, hiddenHint, busy, error, onConfirm, onClose }) {
   const [conditions, setConditions] = useState({});
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState('');
@@ -54,6 +56,7 @@ function BulkDialog({ count, busy, error, onConfirm, onClose }) {
   return (
     <div aria-label={title} className="panel work-dialog" onKeyDown={closeOnEscape(onClose, busy)} role="dialog">
       <h3>{title}</h3>
+      {hiddenHint ? <p className="work-muted">{hiddenHint}</p> : null}
       <div className="work-form-row">
         {MANUAL_KEYS.map((key, index) => (
           <label className="work-file" key={key}>
@@ -123,12 +126,17 @@ export default function WorkSitesPage({ project, areas, equipmentTypes }) {
   const chosen = active
     ? (sites || []).filter((site) => site.lifecycle === 'open' && selected.has(site.id)).map((site) => site.id) : [];
   const tooMany = chosen.length > BULK_MAX;
+  // A filter keeps the selection, so say how much of it is out of sight.
+  const visible = new Set(shown.map((site) => site.id));
+  const hidden = chosen.filter((siteId) => !visible.has(siteId)).length;
+  const hiddenHint = hidden ? `منها ${hidden} غير ظاهرة بالتصفية` : '';
   const toggle = (siteId) => setSelected((current) => {
     const next = new Set(current);
     if (!next.delete(siteId)) next.add(siteId);
     return next;
   });
   const openBulk = (open) => { command.clearError(); setBulk(open); };
+  const clearSelection = () => { openBulk(false); setSelected(new Set()); };
   const setReadiness = async (conditions, note) => {
     const done = await command.run({
       key: 'bulk',
@@ -193,11 +201,15 @@ export default function WorkSitesPage({ project, areas, equipmentTypes }) {
             <button className="btn-light" disabled={!chosen.length || tooMany || command.busy} onClick={() => openBulk(true)} type="button">
               {`تحديد الشروط للمحدد (${chosen.length})`}
             </button>
+            {chosen.length ? (
+              <button className="btn-light" disabled={command.busy} onClick={clearSelection} type="button">إلغاء التحديد</button>
+            ) : null}
+            {hiddenHint ? <span className="work-muted">{hiddenHint}</span> : null}
             {tooMany ? <span className="work-muted">{`الحد ${BULK_MAX} موقع في المرة`}</span> : null}
           </div>
         ) : null}
         {bulk && chosen.length ? (
-          <BulkDialog busy={command.busy} count={chosen.length} error={command.error} onClose={() => openBulk(false)} onConfirm={setReadiness} />
+          <BulkDialog busy={command.busy} count={chosen.length} error={command.error} hiddenHint={hiddenHint} onClose={() => openBulk(false)} onConfirm={setReadiness} />
         ) : null}
 
         {error ? <p className="work-error" role="alert">{error}</p> : null}
