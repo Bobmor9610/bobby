@@ -129,7 +129,7 @@ it('shows the conflict message and keeps what the user typed', async () => {
   await type(view.field('name'), 'ثانوية القطيف المعدلة');
   await type(view.field('workWindow'), 'بعد الدوام');
   await view.submit();
-  expect(view.alert()).toBe('عدّل شخص آخر هذه البيانات، وتم تحديثها');
+  expect(view.alert()).toBe('عدّل شخص آخر هذا الموقع، حدّث الصفحة');
   expect(view.field('name').value).toBe('ثانوية القطيف المعدلة');
   expect(view.field('workWindow').value).toBe('بعد الدوام');
   expect(view.onSaved).not.toHaveBeenCalled();
@@ -176,7 +176,7 @@ it('checks the version with the field changes before any quantity is written', a
   await confirm(view, 'طلب المدرسة');
   expect(workProjectsApi.updateSite).toHaveBeenCalledWith(51, 4, { name: 'ثانوية القطيف' }, { clientRequestId: expect.stringMatching(REQUEST_ID) });
   expect(workProjectsApi.setLine).not.toHaveBeenCalled();
-  expect(view.alert()).toBe('عدّل شخص آخر هذه البيانات، وتم تحديثها');
+  expect(view.alert()).toBe('عدّل شخص آخر هذا الموقع، حدّث الصفحة');
   expect(view.field('name').value).toBe('ثانوية القطيف');
   expect(view.field('qty-split').value).toBe('10');
   expect(view.onSaved).not.toHaveBeenCalled();
@@ -236,7 +236,7 @@ it('shows the conflict message when a quantity meets a change it has not seen', 
   await view.submit();
   await confirm(view, 'طلب المدرسة');
   expect(workProjectsApi.setLine).toHaveBeenCalledWith(51, 4, 'split', 10, 'طلب المدرسة', { clientRequestId: expect.stringMatching(REQUEST_ID) });
-  expect(view.alert()).toBe('عدّل شخص آخر هذه البيانات، وتم تحديثها');
+  expect(view.alert()).toBe('عدّل شخص آخر هذا الموقع، حدّث الصفحة');
   expect(view.field('qty-split').value).toBe('10');
   expect(view.onSaved).not.toHaveBeenCalled();
   await view.unmount();

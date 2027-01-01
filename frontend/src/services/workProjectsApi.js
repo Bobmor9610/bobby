@@ -50,6 +50,9 @@ const ERROR_MESSAGES = Object.freeze({
   WORK_UNAVAILABLE: 'الخدمة غير متاحة حاليًا. حاول بعد قليل.',
 });
 
+// WorkSiteForm keeps what was typed and does not reload after a conflict, so it asks for a refresh.
+export const SITE_FORM_CONFLICT_MESSAGE = 'عدّل شخص آخر هذا الموقع، حدّث الصفحة';
+
 // The server message is a code or English developer text, except for Arabic database details
 // (for example the number of unfinished sites), which are shown after the text.
 export const workProjectsErrorMessage = (error) => {
