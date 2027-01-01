@@ -56,7 +56,8 @@ export default function AwRequestForm({ orderId, lang, parentRequestId = null, o
 
   const touch = () => { command.current = null; };
   const update = (index, patch) => { touch(); setLines((all) => all.map((line, i) => (i === index ? { ...line, ...patch } : line))); };
-  const items = context?.items || [];
+  // Installation is billed by the office quote only (the server refuses it as an extra).
+  const items = (context?.items || []).filter((item) => item.kind !== 'installation');
   const itemOf = (line) => items.find((item) => String(item.id) === String(line.catalogItemId));
   const cancellationRequested = Boolean(root?.cancellationRequestedAt);
   const rootClosedForIncrease = Boolean(root) && (root.status === 'cancellation_pending_refund' || /^canceled_/.test(root.status || ''));

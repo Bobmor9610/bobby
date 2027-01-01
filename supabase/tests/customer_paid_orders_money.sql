@@ -74,7 +74,7 @@ end;
 $f$;
 
 do $$
-declare v_cs bigint; v_acc bigint; v_tmu bigint; v_techu bigint; v_tm bigint; v_tech bigint; v_split bigint; v_bracket bigint;
+declare v_cs bigint; v_acc bigint; v_tmu bigint; v_techu bigint; v_tm bigint; v_tech bigint; v_split bigint; v_bracket bigint; v_duct bigint;
 begin
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cs', 'chk.cpom.cs@local.test', 'x', 'customer_service', 'active') returning id into v_cs;
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc', 'chk.cpom.acc@local.test', 'x', 'accountant', 'active') returning id into v_acc;
@@ -82,7 +82,8 @@ begin
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech', 'chk.cpom.tech@local.test', 'x', 'technician', 'active') returning id into v_techu;
   insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] tm', v_tmu, 'manager', '0500000000', 'E2E') returning id into v_tm;
   insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] tech', v_techu, 'member', v_tm, '0500000000', 'E2E') returning id into v_tech;
-  -- P = 150.00 per installed unit, B = 40.00 per bracket.
+  -- P = 150.00 per installed unit, B = 40.00 per bracket, D = 150.00 per extra duct run (an installation item is
+  -- refused outside the office quote since 20270102103000).
   insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price,
     quantity_kind, max_quantity, kind, ac_type, created_by_user_id, updated_by_user_id)
     values ('chk_cpom_install_split', 'تركيب سبليت', 'Split installation', 'وحدة', 'unit', 150.00, 'integer', 10, 'installation', 'split', v_acc, v_acc)
@@ -90,8 +91,11 @@ begin
   insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price,
     quantity_kind, max_quantity, created_by_user_id, updated_by_user_id)
     values ('chk_cpom_bracket', 'قاعدة', 'Bracket', 'عدد', 'pcs', 40.00, 'integer', 5, v_acc, v_acc) returning id into v_bracket;
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price,
+    quantity_kind, max_quantity, created_by_user_id, updated_by_user_id)
+    values ('chk_cpom_duct', 'مجرى', 'Duct run', 'عدد', 'pcs', 150.00, 'integer', 5, v_acc, v_acc) returning id into v_duct;
   insert into fx values ('cs', v_cs), ('acc', v_acc), ('tmu', v_tmu), ('techu', v_techu), ('tm', v_tm), ('tech', v_tech),
-    ('split', v_split), ('bracket', v_bracket);
+    ('split', v_split), ('bracket', v_bracket), ('duct', v_duct);
   -- The fixture has no installation pay rule: a general one, 90.00 per unit, manual approval.
   perform public.inst_create_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'basis', 'per_unit',
     'amount', '90.00', 'effectiveFrom', '2026-12-01', 'sourceReference', '[CHECK] cpo pay'), gen_random_uuid(), pg_temp.fp('rule'), v_acc);
@@ -169,8 +173,8 @@ begin
 end;
 $$;
 
--- Direct transfer with 1 x P + 1 x B: the payable is B net (ready). An increase on the quote (even with an
--- installation item) is an extra: its payable is its full net. The bracket is refunded: the payable drops by B.
+-- Direct transfer with 1 x P + 1 x B: the payable is B net (ready). An increase on the quote is an extra:
+-- its payable is its full net. The bracket is refunded: the payable drops by B.
 do $$
 declare vat numeric; rid bigint; oid_ bigint; p public.contractor_payables%rowtype; inc jsonb; child bigint; f public.finance_refunds%rowtype;
 begin
@@ -183,7 +187,7 @@ begin
   p := pg_temp.payable(rid);
   if p.amount <> 40.00 or p.original_amount <> 40.00 or p.status <> 'ready' or p.ready_at is null then raise exception 'o2 payable %', to_jsonb(p); end if;
 
-  inc := public.aw_submit_request(oid_, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+  inc := public.aw_submit_request(oid_, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('duct'), 'quantity', '1'),
     jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), rid, gen_random_uuid(), pg_temp.fp('o2-increase'), pg_temp.fx('techu'));
   child := (inc->>'id')::bigint;
   perform pg_temp.collect_cash(child, 'o2-child');
@@ -444,7 +448,7 @@ begin
   select vat_rate into vat from public.additional_work_catalog_state where id;
   insert into public.service_orders (customer_name, phone, address, city, status, technician_id)
     values ('[CHECK] normal', '0500000005', 'addr', 'Riyadh', 'assigned', pg_temp.fx('tech')) returning id into normal;
-  res := public.aw_submit_request(normal, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+  res := public.aw_submit_request(normal, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('duct'), 'quantity', '1'),
     jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '2')), null, gen_random_uuid(), pg_temp.fp('n-submit'), pg_temp.fx('techu'));
   rid := (res->>'id')::bigint;
   select * into b from public.aw_contractor_payable_basis(rid);
@@ -457,7 +461,7 @@ begin
     raise exception 'normal payable %', to_jsonb(p);
   end if;
   -- A shortfall on a normal request still reduces the payable by the whole net cut.
-  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '0'), 'n');
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('duct')::text, '0'), 'n');
   if (pg_temp.payable(rid)).amount <> 80.00 then raise exception 'normal payable after refund %', to_jsonb(pg_temp.payable(rid)); end if;
   raise notice 'normal request payable: ok';
 end;

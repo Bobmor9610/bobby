@@ -675,9 +675,9 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| GET | `/api/technician/orders/:orderId/aw-quote-context` | technician | Catalog, VAT rate, existing requests and the open root request for an order in the technician's team scope. |
-| POST | `/api/technician/orders/:orderId/aw-requests` | technician | Body `{ buyerKind: individual|company, lines, parentRequestId? }`. Catalog line `{ catalogItemId, quantity, discountRequested?, discountReason? }` (a reason is required with a non-zero discount); custom line `{ labelAr, unitAr, quantity, labelEn?, unitEn? }`. No price field is accepted. `201` on create, `200` on replay. Result includes `nextAction`. |
-| GET | `/api/technician/aw-requests` | technician | Own queue `mine`; `cursor`, `limit`. |
+| GET | `/api/technician/orders/:orderId/aw-quote-context` | technician | Catalog (`extra` items only), VAT rate, existing requests and the open root request for an order in the technician's team scope. |
+| POST | `/api/technician/orders/:orderId/aw-requests` | technician | Body `{ buyerKind: individual|company, lines, parentRequestId? }`. Catalog line `{ catalogItemId, quantity, discountRequested?, discountReason? }` (a reason is required with a non-zero discount); custom line `{ labelAr, unitAr, quantity, labelEn?, unitEn? }`. No price field is accepted. An `installation` catalog item is refused (`422 AW_ITEM_NOT_ALLOWED`). `201` on create, `200` on replay. Result includes `nextAction`. |
+| GET | `/api/technician/aw-requests` | technician | Own queue `mine`; `cursor`, `limit`. List items (here and in the accounting queues) carry `orderSourceCode`. |
 | GET | `/api/technician/aw-requests/:id` | technician | Detail within the technician's team scope (`404 AW_REQUEST_NOT_FOUND` otherwise). |
 | GET | `/api/technician/aw-requests/:id/receipt` | technician | Payment receipt PDF (below). |
 | POST | `/api/technician/aw-requests/:id/customer-confirmation` | technician | Body `{ expectedVersion }`; confirms the customer accepted the approved price. |

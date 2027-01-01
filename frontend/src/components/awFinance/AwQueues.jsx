@@ -73,6 +73,7 @@ export default function AwQueues({ lang, basePath }) {
         <th scope="col"><span className="sr-only">{ar ? 'فتح' : 'Open'}</span></th></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.id}>
         <td>{row.requestNumber}
+          {row.orderSourceCode === 'customer_paid' ? <span className="aw2-badge aw2-state-info"> {ar ? 'تركيب مدفوع' : 'Paid installation'}</span> : null}
           {row.lateRecording ? <span className="aw2-badge aw2-state-warn"> {ar ? 'تسجيل متأخر' : 'Late'}</span> : null}
           {row.cancellationRequested ? <span className="aw2-badge aw2-state-warn"> {ar ? 'طلب إلغاء' : 'Cancel requested'}</span> : null}</td>
         <td><span className={`aw2-badge ${statusTone(row.status)}`}>{awV2Status(row.status, lang)}</span></td>

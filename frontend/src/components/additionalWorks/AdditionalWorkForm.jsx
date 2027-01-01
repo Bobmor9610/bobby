@@ -116,7 +116,7 @@ export default function AdditionalWorkForm({ order, initialRequest, lang = 'ar',
         {line.kind === 'catalog' ? <>
           <label>{ar ? 'البند من قائمة الأسعار' : 'Catalog item'}<select className="input" data-aw-item value={line.catalogItemId} onChange={event => updateLine(index, 'catalogItemId', event.target.value)}>
             <option value="">{ar ? 'اختر بندًا' : 'Select an item'}</option>
-            {(catalog?.items || []).filter(item => item.status !== 'inactive').map(item => <option key={item.id} value={item.id}>{ar ? item.labelAr : item.labelEn || item.labelAr}</option>)}
+            {(catalog?.items || []).filter(item => item.status !== 'inactive' && item.kind !== 'installation').map(item => <option key={item.id} value={item.id}>{ar ? item.labelAr : item.labelEn || item.labelAr}</option>)}
           </select></label>
           <p>{ar ? 'السعر المرجعي' : 'Reference price'}: {itemFor(line) ? awMoney(itemFor(line).referenceUnitPrice, lang) : '—'}</p>
         </> : <div className="aw-draft-grid">{[['labelAr', ar ? 'وصف العمل بالعربية' : 'Arabic work description'], ['unitAr', ar ? 'الوحدة بالعربية' : 'Arabic unit'], ['labelEn', ar ? 'وصف العمل بالإنجليزية (اختياري)' : 'English work description (optional)'], ['unitEn', ar ? 'الوحدة بالإنجليزية (اختياري)' : 'English unit (optional)']].map(([field, label]) => <label key={field}>{label}<input className="input" maxLength={field.startsWith('unit') ? 60 : 300} value={line[field]} onChange={event => updateLine(index, field, event.target.value)} /></label>)}</div>}

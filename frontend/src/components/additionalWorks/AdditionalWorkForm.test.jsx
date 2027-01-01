@@ -50,3 +50,14 @@ test('requires a reason when overriding a catalog reference price', async () => 
   expect(repository.submit).not.toHaveBeenCalled();
   expect(host.querySelector('[role="alert"]').textContent).toContain('سبب');
 });
+
+test('installation items are not offered as extra work', async () => {
+  repository.catalog.mockResolvedValue({ catalogVersion: 1, vatRate: 0.15, items: [
+    { id: 7, labelAr: 'تمديد مواسير', unitAr: 'متر', referenceUnitPrice: 100, maxQuantity: 10, quantityKind: 'integer', status: 'active', kind: 'extra' },
+    { id: 8, labelAr: 'تركيب سبليت', unitAr: 'وحدة', referenceUnitPrice: 150, maxQuantity: 5, quantityKind: 'integer', status: 'active', kind: 'installation', acType: 'split' },
+  ] });
+  await act(async () => root.render(<AdditionalWorkForm order={{ id: 'ORD-41' }} lang="ar" />));
+  const labels = Array.from(host.querySelector('[data-aw-item]').options).map(option => option.textContent);
+  expect(labels).toContain('تمديد مواسير');
+  expect(labels).not.toContain('تركيب سبليت');
+});

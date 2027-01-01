@@ -413,6 +413,58 @@ begin
 end;
 $$;
 
+-- Installation items enter an AW request only through the office quote submit (20270102103000); list items carry
+-- the order source.
+do $$
+declare cs bigint := pg_temp.fx('cs'); hole bigint := pg_temp.fx('hole'); split bigint := pg_temp.fx('split'); tech bigint := pg_temp.fx('tech');
+  techu bigint := pg_temp.fx('techu'); acc bigint := pg_temp.fx('acc'); normal bigint; oid_ bigint; res jsonb; quote_id bigint; ctx jsonb;
+  item jsonb; state_ text; msg text; install jsonb; extra jsonb;
+begin
+  install := jsonb_build_array(jsonb_build_object('catalogItemId', split, 'quantity', '1'));
+  extra := jsonb_build_array(jsonb_build_object('catalogItemId', hole, 'quantity', '1'));
+  insert into public.service_orders (customer_name, phone, address, city, status, technician_id, order_source_code)
+    values ('[CHECK] ordinary', '0500000004', 'addr', 'Riyadh', 'in_transit', tech, null) returning id into normal;
+  -- A root request on an ordinary order, also when mixed with an extra.
+  perform pg_temp.expect(format('select public.aw_submit_request(%s, %L, %L, null, gen_random_uuid(), %L, %s)', normal, 'individual',
+    install, pg_temp.fp('it-root'), techu), 'AW_ITEM_NOT_ALLOWED');
+  begin
+    perform public.aw_submit_request(normal, 'individual', extra || install, null, gen_random_uuid(), pg_temp.fp('it-mixed'), techu);
+    raise exception 'installation line accepted';
+  exception when others then get stacked diagnostics state_ = returned_sqlstate, msg = message_text; end;
+  if msg <> 'AW_ITEM_NOT_ALLOWED' or state_ <> 'P0001' then raise exception 'mixed % %', state_, msg; end if;
+  if exists (select 1 from public.aw_requests where service_order_id = normal) then raise exception 'refused request left rows'; end if;
+
+  ctx := public.aw_read_quote_context(normal, techu);
+  if not exists (select 1 from jsonb_array_elements(ctx->'items') i where (i->>'id')::bigint = hole) then raise exception 'extra missing %', ctx; end if;
+  if exists (select 1 from jsonb_array_elements(ctx->'items') i join public.additional_work_catalog_items c on c.id = (i->>'id')::bigint
+     where c.kind = 'installation') then raise exception 'installation item offered %', ctx; end if;
+
+  -- The office quote submit still writes installation lines; the technician cannot add one as an increase.
+  oid_ := (public.cpo_create_order(cs, jsonb_build_object('customer', pg_temp.customer(), 'preferredDate', to_char(current_date + 1, 'YYYY-MM-DD'),
+    'lines', install), gen_random_uuid(), pg_temp.fp('it-create'))->>'orderId')::bigint;
+  update public.service_orders set technician_id = tech, status = 'in_transit' where id = oid_;
+  res := public.cpo_submit_for_payment(cs, oid_, gen_random_uuid(), pg_temp.fp('it-submit'));
+  quote_id := (res->>'id')::bigint;
+  if not exists (select 1 from public.aw_request_lines where request_id = quote_id and catalog_item_id = split) then raise exception 'quote lines %', res; end if;
+  perform public.fin_record_contractor_collection(quote_id, (res->>'version')::int, res->>'grossTotal', now(), gen_random_uuid(),
+    pg_temp.fp('it-collect'), techu);
+  perform pg_temp.expect(format('select public.aw_submit_request(%s, %L, %L, %s, gen_random_uuid(), %L, %s)', oid_, 'individual',
+    install, quote_id, pg_temp.fp('it-increase'), techu), 'AW_ITEM_NOT_ALLOWED');
+  perform public.aw_submit_request(oid_, 'individual', extra, quote_id, gen_random_uuid(), pg_temp.fp('it-increase-extra'), techu);
+
+  -- The list item names the order source, for the accounting queue label.
+  select i into item from jsonb_array_elements(public.aw_read_requests(acc, 'accountant', 'all', null, 100)->'items') i
+    where (i->>'id')::bigint = quote_id;
+  if item->>'orderSourceCode' is distinct from 'customer_paid' or (item->>'serviceOrderId')::bigint <> oid_ or item->>'requestNumber' is null then
+    raise exception 'list item %', item; end if;
+  res := public.aw_submit_request(normal, 'individual', extra, null, gen_random_uuid(), pg_temp.fp('it-normal-extra'), techu);
+  select i into item from jsonb_array_elements(public.aw_read_requests(techu, 'technician', 'mine', null, 100)->'items') i
+    where (i->>'id')::bigint = (res->>'id')::bigint;
+  if not item ? 'orderSourceCode' or item->>'orderSourceCode' is not null then raise exception 'ordinary list item %', item; end if;
+  raise notice 'cpo installation items and list source: ok';
+end;
+$$;
+
 -- SQLSTATE: P0001 for invalid input, PT409 for a state conflict.
 do $$
 declare st text; paid bigint;
