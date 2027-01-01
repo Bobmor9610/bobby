@@ -135,6 +135,14 @@ export default function WorkSitesPage({ project, areas, equipmentTypes }) {
     if (!next.delete(siteId)) next.add(siteId);
     return next;
   });
+  // The header checkbox: the open sites the filters show. Past the limit, the bulk button disables itself.
+  const shownOpen = shown.filter((site) => site.lifecycle === 'open').map((site) => site.id);
+  const allShown = shownOpen.length > 0 && shownOpen.every((siteId) => selected.has(siteId));
+  const toggleShown = () => setSelected((current) => {
+    const next = new Set(current);
+    shownOpen.forEach((siteId) => (allShown ? next.delete(siteId) : next.add(siteId)));
+    return next;
+  });
   const openBulk = (open) => { command.clearError(); setBulk(open); };
   const clearSelection = () => { openBulk(false); setSelected(new Set()); };
   const setReadiness = async (conditions, note) => {
@@ -219,7 +227,11 @@ export default function WorkSitesPage({ project, areas, equipmentTypes }) {
             <table>
               <thead>
                 <tr>
-                  {active ? <th aria-label="التحديد" /> : null}
+                  {active ? (
+                    <th className="work-select">
+                      <input aria-label="تحديد كل المواقع الظاهرة" checked={allShown} disabled={!shownOpen.length} onChange={toggleShown} type="checkbox" />
+                    </th>
+                  ) : null}
                   <th>الرمز</th>
                   <th>الاسم</th>
                   <th>النوع</th>

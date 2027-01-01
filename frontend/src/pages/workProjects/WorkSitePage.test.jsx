@@ -236,3 +236,31 @@ it('offers no readiness or delivery writes on a completed project', async () => 
   expect(view.button('إضافة توريد')).toBeUndefined();
   await view.unmount();
 });
+
+const historyOf = async (events) => {
+  workProjectsApi.readSite.mockResolvedValue({ ...DETAIL, events: events.map((event, index) => ({
+    id: index + 1, reason: null, actorUserId: 9, actorName: 'سامي', createdAt: '2027-01-05T07:30:00Z', ...event,
+  })) });
+  const view = await open();
+  const lines = Array.from(view.container.querySelectorAll('.work-history li')).map((item) => item.textContent);
+  await view.unmount();
+  return lines;
+};
+
+it('says which readiness conditions changed and from what to what', async () => {
+  const [line] = await historyOf([{ action: 'readiness_set',
+    before: { removal_permitted: 'not_checked', qty_available: 'ok' },
+    after: { removal_permitted: 'missing', qty_available: 'n_a' } }]);
+  expect(line).toContain('إذن فك القديم: لم يُفحص ← ناقص');
+  expect(line).toContain('الكمية المطلوبة متوفرة: متحقق ← لا ينطبق');
+});
+
+it('shows the status move of a delivery and names its other changes', async () => {
+  const [moved, edited] = await historyOf([
+    { action: 'delivery_updated', before: { status: 'scheduled', receivedQty: null, deliveredAt: null },
+      after: { status: 'delivered', receivedQty: 12, deliveredAt: '2027-01-05T07:00:00Z' } },
+    { action: 'delivery_updated', before: { qty: 4, driver: null }, after: { qty: 6, driver: 'أبو علي' } },
+  ]);
+  expect(moved).toContain('الحالة: مجدول ← تم التوريد، الكمية المستلمة، وقت الاستلام');
+  expect(edited).toContain('تعديل توريد · الكمية، السائق');
+});

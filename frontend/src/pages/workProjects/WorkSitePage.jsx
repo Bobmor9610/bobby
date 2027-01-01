@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { newRequestId, SITE_STATUS_LABELS, workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
+import {
+  DELIVERY_STATUS_LABELS, newRequestId, READINESS_LABELS, READINESS_STATE_LABELS, SITE_STATUS_LABELS, workProjectsApi,
+  workProjectsErrorMessage,
+} from '../../services/workProjectsApi';
 import { PRECISION_LABELS, riyadhTime, SITE_STATUS_TONES, SITE_TYPE_LABELS } from './labels';
 import ReasonDialog from './ReasonDialog';
 import WorkDeliveries from './WorkDeliveries';
@@ -36,6 +39,19 @@ const FIELD_LABELS = Object.freeze({
   workWindow: 'وقت العمل',
   notes: 'الملاحظات',
   contacts: 'جهات الاتصال',
+});
+// The keys update_work_delivery records, other than status.
+const DELIVERY_FIELD_LABELS = Object.freeze({
+  qty: 'الكمية',
+  receivedQty: 'الكمية المستلمة',
+  plannedDate: 'التاريخ المخطط',
+  deliveredAt: 'وقت الاستلام',
+  vehicle: 'المركبة',
+  driver: 'السائق',
+  referenceNumber: 'المرجع',
+  receivingPerson: 'الشخص المستلم',
+  note: 'ملاحظة',
+  statusReason: 'سبب الحالة',
 });
 
 const hasValue = (value) => value !== null && value !== undefined && value !== '';
@@ -111,6 +127,18 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
     }
     if (event.action === 'site_edited' && event.after) {
       return [...new Set(Object.keys(event.after).map((key) => FIELD_LABELS[key] || key))].join('، ');
+    }
+    // before/after hold only the changed keys.
+    if (event.action === 'readiness_set' && event.after) {
+      const state = (value) => READINESS_STATE_LABELS[value] || value;
+      return Object.entries(event.after)
+        .map(([key, value]) => `${READINESS_LABELS[key] || key}: ${state(event.before?.[key])} ← ${state(value)}`).join('، ');
+    }
+    if (event.action === 'delivery_updated' && event.after) {
+      const status = (value) => DELIVERY_STATUS_LABELS[value] || value;
+      return Object.keys(event.after).sort((a, b) => (b === 'status') - (a === 'status')).map((key) => (key === 'status'
+        ? `الحالة: ${status(event.before?.status)} ← ${status(event.after.status)}`
+        : DELIVERY_FIELD_LABELS[key] || key)).join('، ');
     }
     return '';
   };

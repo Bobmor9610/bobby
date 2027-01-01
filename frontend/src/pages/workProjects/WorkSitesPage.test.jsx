@@ -240,3 +240,55 @@ it('says how many ticked sites the filter hides, writes them too, and can clear 
   expect(boxes(view).map((box) => box.checked)).toEqual([false, false]);
   await view.unmount();
 });
+
+const selectAll = (view) => view.container.querySelector('thead input[aria-label="تحديد كل المواقع الظاهرة"]');
+
+it('selects every open site shown with the header checkbox, and clears only those', async () => {
+  workProjectsApi.listSites.mockResolvedValue({ sites: [
+    site(1), site(2), site(3, { lifecycle: 'cancelled', status: 'cancelled' }),
+    site(4, { lifecycle: 'closed', status: 'closed' }), site(5, { areaId: 4 }),
+  ] });
+  const view = await open();
+  await choose(view.field('filterArea'), '3');
+  expect(selectAll(view).checked).toBe(false);
+  await click(selectAll(view));
+  expect(selectAll(view).checked).toBe(true);
+  // Neither the cancelled, the closed nor the filtered-out site.
+  expect(bulkButton(view).textContent).toBe('تحديد الشروط للمحدد (2)');
+  await choose(view.field('filterArea'), '');
+  expect(boxes(view).map((box) => box.checked)).toEqual([true, true, false]);
+  expect(selectAll(view).checked).toBe(false);
+
+  await click(boxes(view)[2]);
+  expect(selectAll(view).checked).toBe(true);
+  // Off clears what is shown and keeps what the filter hides.
+  await choose(view.field('filterArea'), '3');
+  await click(selectAll(view));
+  expect(boxes(view).map((box) => box.checked)).toEqual([false, false]);
+  expect(bulkButton(view).textContent).toBe('تحديد الشروط للمحدد (1)');
+  expect(view.container.querySelector('.work-bulk').textContent).toContain('منها 1 غير ظاهرة بالتصفية');
+
+  await type(view.field('filterText'), 'لا شيء');
+  expect(selectAll(view).checked).toBe(false);
+  expect(selectAll(view).disabled).toBe(true);
+  await view.unmount();
+});
+
+it('selects all shown sites past the limit, and the limit message disables the bulk button', async () => {
+  workProjectsApi.listSites.mockResolvedValue({ sites: Array.from({ length: 501 }, (_, i) => site(i + 1)) });
+  const view = await open();
+  await click(selectAll(view));
+  expect(bulkButton(view).textContent).toBe('تحديد الشروط للمحدد (501)');
+  expect(bulkButton(view).disabled).toBe(true);
+  expect(view.container.textContent).toContain('الحد 500 موقع في المرة');
+  await click(selectAll(view));
+  expect(bulkButton(view).textContent).toBe('تحديد الشروط للمحدد (0)');
+  expect(view.container.textContent).not.toContain('الحد 500 موقع في المرة');
+  await view.unmount();
+}, 30000);
+
+it('has no header checkbox on a project that is not active', async () => {
+  const view = await open({ ...PROJECT, status: 'completed' });
+  expect(selectAll(view)).toBeNull();
+  await view.unmount();
+});
