@@ -3,6 +3,8 @@
 // (PR #206) on Staging. Runs only inside the gate's APP_ENABLED=true window, as the seeded [E2E] accountant and
 // operations manager. Each run makes its own «[E2E]» project, so runs never collide. work_* tables have no delete grant:
 // afterAll cancels this run's project, and any active «[E2E] مشروع ميداني» left by an earlier run, with a reason.
+// Plan 2 (readiness, deliveries, teams, settings) runs on the manually added site, which no later test reads; the
+// technician-manager readiness write also needs the seeded [E2E] technician manager (helper role `technician`).
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { expect, installStagingEdgeWindow, test } from './staging-test.js';
@@ -30,6 +32,8 @@ const AREA = `[E2E] منطقة ${RUN}`;
 const MANUAL_SITE = `[E2E] موقع يدوي ${RUN}`;
 const IMPORTED = [1, 2, 3].map((n) => ({ code: `E2E-10${n}`, name: `[E2E] مدرسة ${n} ${RUN}` }));
 const BASE = '/operations-manager/work-projects';
+// technicians.name and zone of the seeded manager (scripts/seed-staging-e2e.mjs).
+const E2E_MANAGER = Object.freeze({ name: '[E2E] Staging Technician Manager', zone: 'E2E-STAGING' });
 
 // The local-export header set (LOCAL_EXPORT_HEADERS in edge-api/src/services/workSiteImport.js), so the preview
 // reports format local_export. No coordinates: distance duplicates cannot appear.
@@ -108,6 +112,12 @@ test.describe('Work projects on Staging (operations manager)', () => {
     await expect(table).toBeVisible();
     return table;
   }
+
+  const manualSiteOf = async (page) => {
+    const site = (await sitesOf(page)).find((s) => s.name === MANUAL_SITE);
+    expect(site, 'manually added site from the earlier test').toBeTruthy();
+    return site;
+  };
 
   test.afterAll(async ({ browser }) => {
     if (disabledReason) return;
@@ -248,6 +258,121 @@ test.describe('Work projects on Staging (operations manager)', () => {
     const event = page.getByRole('listitem').filter({ hasText: 'تغيير الكمية' }).first();
     await expect(event).toContainText(`سبليت: ${IMPORT_QTY[0].split} ← 5`);
     await expect(event).toContainText(lineReason);
+  });
+
+  test('readiness «الدخول مؤكد» is set on the site page, and a delivery marked «تم التوريد» fills «المورَّد»', async ({ page }) => {
+    test.setTimeout(150_000);
+    skipUnlessReady();
+    await signInAs(page, 'operationsManager');
+    const site = await manualSiteOf(page);
+    const qty = site.lines.find((line) => line.code === 'split').plannedQty;
+    await page.goto(`${BASE}/${projectId}/sites/${site.id}`);
+
+    const readiness = page.locator('section.work-readiness');
+    const access = readiness.getByRole('listitem').filter({ hasText: 'الدخول مؤكد' });
+    await expect(access.locator('.work-pill')).toHaveText('لم يُفحص');
+    await access.getByRole('group', { name: 'الدخول مؤكد' }).getByRole('button', { name: 'متحقق', exact: true }).click();
+    await expect(access.locator('.work-pill')).toHaveText('متحقق', { timeout: 20_000 });
+    await expect(access.getByRole('button', { name: 'متحقق', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    const splitRow = page.locator('section.work-site-lines').getByRole('row').filter({ hasText: 'سبليت' });
+    await expect(splitRow.getByRole('cell').nth(2)).toHaveText('0');
+    const deliveries = page.locator('section.work-deliveries');
+    await deliveries.getByRole('button', { name: 'إضافة توريد', exact: true }).click();
+    const form = deliveries.locator('form');
+    await form.getByLabel('النوع').selectOption({ label: 'سبليت' });
+    await form.getByLabel('الكمية', { exact: true }).fill(String(qty));
+    await form.getByRole('button', { name: 'حفظ', exact: true }).click();
+    await expect(form).toHaveCount(0, { timeout: 20_000 });
+
+    const row = deliveries.locator('tbody tr');
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('.work-pill')).toHaveText('مجدول');
+    await row.locator('summary').click();
+    await row.getByRole('button', { name: `تم التوريد: سبليت ${qty}`, exact: true }).click();
+    await expect(row.locator('.work-pill')).toHaveText('تم التوريد', { timeout: 20_000 });
+    await expect(splitRow.getByRole('cell').nth(2)).toHaveText(String(qty));
+    // Derived from the delivery, never typed.
+    await expect(readiness.getByRole('listitem').filter({ hasText: 'التوريد كامل' }).locator('.work-pill')).toHaveText('متحقق');
+
+    const detail = await expectOk(await api(page, 'GET', `/work-sites/${site.id}`));
+    expect(detail.deliveries).toEqual([expect.objectContaining({ code: 'split', qty, receivedQty: qty, status: 'delivered' })]);
+    expect(detail.deliveries[0].deliveredAt).toBeTruthy();
+    expect(detail.lines.find((line) => line.code === 'split')).toMatchObject({ deliveredQty: qty });
+  });
+
+  test('a team gets split capacity «5 (مخصص)»; its technician manager writes readiness only while the team is active', async ({ page }) => {
+    test.setTimeout(240_000);
+    skipUnlessReady();
+    await signInAs(page, 'operationsManager');
+    const site = await manualSiteOf(page);
+    const { managers = [] } = await expectOk(await api(page, 'GET', `/work-projects/${projectId}/team-candidates`));
+    const named = managers.filter((m) => m.name === E2E_MANAGER.name);
+    const manager = named.find((m) => m.zone === E2E_MANAGER.zone) || named[0];
+    if (!manager) {
+      const why = `team-candidates has no manager named «${E2E_MANAGER.name}»; team and technician-manager steps not run.`;
+      console.log(`[E2E] SKIP ${why}`);
+      test.info().annotations.push({ type: 'skipped-no-manager', description: why });
+    }
+    test.skip(!manager, 'No [E2E] technician manager among the team candidates.');
+
+    await page.goto(`${BASE}/${projectId}/teams`);
+    await expect(page.getByRole('heading', { level: 2, name: 'الفرق', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'إضافة فريق', exact: true }).click();
+    const add = page.locator('form').filter({ has: page.locator('select[name="managerTechnicianId"]') });
+    await add.locator('select[name="managerTechnicianId"]').selectOption(String(manager.technicianId));
+    await add.getByRole('button', { name: 'إضافة', exact: true }).click();
+    await expect(add).toHaveCount(0, { timeout: 20_000 });
+
+    const card = page.locator('section.work-team')
+      .filter({ has: page.getByRole('heading', { level: 3, name: `فريق ${E2E_MANAGER.name}` }) });
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: 'تعديل السعة', exact: true }).click();
+    const capacity = card.locator('form.work-capacity-form');
+    await capacity.getByLabel('سبليت').fill('5');
+    await capacity.getByRole('button', { name: 'حفظ', exact: true }).click();
+    await expect(capacity).toHaveCount(0, { timeout: 20_000 });
+    await expect(card.locator('.work-capacities > div').filter({ hasText: 'سبليت' }).locator('dd')).toHaveText('5 (مخصص)');
+
+    const canWrite = hasCredentials('technician');
+    if (!canWrite) console.log('[E2E] SKIP technician-manager readiness writes: credentials are missing.');
+    const write = (state) => api(page, 'POST', `/work-projects/${projectId}/readiness`,
+      { siteIds: [site.id], conditions: { location_understood: state }, note: `[E2E] ${RUN}`, clientRequestId: rid('tm') });
+    if (canWrite) {
+      await signInAs(page, 'technician');
+      const allowed = await expectOk(await write('ok'));
+      expect(allowed.sites[0].readiness.conditions.find((c) => c.key === 'location_understood')).toMatchObject({ state: 'ok' });
+      await signInAs(page, 'operationsManager');
+      await page.goto(`${BASE}/${projectId}/teams`);
+    }
+
+    await card.getByRole('button', { name: 'تعطيل', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `تعطيل فريق ${E2E_MANAGER.name}` });
+    await dialog.getByLabel('السبب').fill(`[E2E] تعطيل تجريبي ${RUN}`);
+    await dialog.getByRole('button', { name: 'تأكيد', exact: true }).click();
+    await expect(card.getByText('غير نشط', { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    if (canWrite) {
+      await signInAs(page, 'technician');
+      const refused = await write('missing');
+      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+      expect(refused.body.code).toBe('WORK_ACTOR_INVALID');
+    }
+  });
+
+  test('API: project settings with a stale expectedVersion are refused with 409 WORK_REQUEST_CONFLICT', async ({ page }) => {
+    test.setTimeout(90_000);
+    skipUnlessReady();
+    await signInAs(page, 'operationsManager');
+    const { project } = await expectOk(await api(page, 'GET', `/work-projects/${projectId}`));
+    // The same mandatory set: the version goes up and nothing else changes.
+    const save = () => api(page, 'PATCH', `/work-projects/${projectId}/settings`,
+      { expectedVersion: project.version, readinessMandatory: project.readinessMandatory, clientRequestId: rid('settings') });
+    const saved = await expectOk(await save());
+    expect(saved.project.version).toBe(project.version + 1);
+    const stale = await save();
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+    expect(stale.body.code).toBe('WORK_REQUEST_CONFLICT');
   });
 
   test('a site with no installs is cancelled with a reason («ملغى»), then restored', async ({ page }) => {

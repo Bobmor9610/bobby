@@ -1022,9 +1022,45 @@ Rules the commands hold:
 - Idempotency: `work_receipt` takes a transaction advisory lock on the request id, so a double tap waits for the first call. A receipt with the same actor, command and body hash returns its stored `result`; any difference is `WORK_REQUEST_CONFLICT`. The receipt is written in the same transaction as the change, so a failed command leaves none.
 - Versioning: `work_sites.version` goes up by one on every edit (`update_work_site`), quantity change (`set_work_site_line`), cancel or close (`work_cancel_site`, also when a project is cancelled) and restore. `work_projects.version` goes up only when the project is cancelled or completed; `add_work_areas` and `add_work_sites` (which advances `next_site_code`) leave it unchanged. `update_work_site` and `set_work_site_line` compare `expected_version` (part of the receipt hash) and return the new version (`siteVersion` for a line), so a client chains its edit and quantity saves; cancel and restore take none and return the new site version.
 - Locking: `set_work_site_line`, `cancel_work_site` and `restore_work_site` go through `work_lock_site`, which locks the project `for share` and the site `for no key update` and refuses a project that is not `active` (`WORK_PROJECT_NOT_ACTIVE`); then a quantity change locks its line and a cancel locks all the site's lines (`for update`). `update_work_site` takes the same project and site locks but does not use `work_lock_site` and locks no lines; it reads the project status in its `for share` select and refuses area, type, code and name on a completed or cancelled project (`WORK_PROJECT_NOT_ACTIVE`) and on a cancelled or closed site (`WORK_SITE_NOT_OPEN`); contacts, address, coordinates, precision, work window and notes stay editable (design §7.3). A code already used in the project is `WORK_SITE_CODE_TAKEN`. Project commands, adding areas and sites included, lock the project `for no key update`.
-- Site status (`work_site_status`): the lifecycle when not `open`; else `installed` when every line with a quantity is fully installed, `in_progress` with any install, otherwise `new`.
+- Site status (`work_site_status`): the lifecycle when not `open`; else `installed` when every line with a quantity is fully installed, `in_progress` with any install, otherwise `new` (plan 2 adds `ready` between the last two, below).
 - Cancel (`work_cancel_site`, used by both cancel commands): with no installs the site becomes `cancelled`; with installs it becomes `closed` and each line's `cancelled_qty` is set to planned minus installed, so the installed records stay. `cancel_work_site` returns `outcome`. Only a `cancelled` site can be restored (a `closed` one is `WORK_SITE_NOT_OPEN`).
 - Complete: refused (`WORK_PROJECT_NOT_ACTIVE`, detail `مواقع غير مكتملة: N`) while any site is not `installed`, `cancelled` or `closed`.
 - Totals (`work_project_totals`): all sites, open sites, planned units (planned minus cancelled, cancelled sites left out) and installed units (non-voided records).
 
 Local checks (local Docker database only): `sh supabase/tests/run_work_projects_checks.sh` runs `supabase/tests/work_projects_foundation.sql` in a rolled-back transaction.
+
+### Work projects, readiness, teams and deliveries (plan 2, local candidate, 2027-01-01)
+
+`20270101120000_work_projects_readiness_teams_deliveries.sql` (columns, tables, guards, indexes, grants) and `20270101121000_work_projects_readiness_commands.sql` (commands and reads), on top of plan 1. Not applied to Staging or Production. The Worker routes are in API.md, "Work projects, readiness, teams and deliveries (plan 2, 2027-01-01)".
+
+New columns and checks:
+
+- `work_projects.readiness_mandatory`: `text[]`, not null, default `{access_confirmed,install_date_agreed,ac_delivered,qty_available,no_blocking_issue}` (existing projects get it too); only the eight condition keys, each at most once.
+- `work_sites.readiness_override_reason` (1-500), `readiness_override_by`, `readiness_override_at`: all three set or all null.
+- `work_site_readiness` (created in plan 1) now holds data; `condition_key` is limited to the six manual keys.
+
+New tables (foreign keys `on delete restrict`):
+
+- `work_project_teams`: `project_id`, `manager_technician_id` (`technicians`), `active`, `version`, creator, `deactivated_at`/`deactivated_by`/`deactivate_reason` (1-500). Unique on `(project_id, manager_technician_id)` and `(id, project_id)`. An inactive team has all three deactivation values (`work_project_teams_deactivated_check`); reactivating clears them. Members are not stored: they are the `technicians` with `manager_technician_id` = the manager and `status <> 'inactive'`.
+- `work_team_capacities`: primary key `(team_id, equipment_type_id)`, `daily_capacity` 1-100. Rows are overrides only; without one the type's `default_daily_capacity` applies.
+- `work_deliveries`: `project_id`, `site_id`, `equipment_type_id` (composite foreign keys keep all in one project), `qty` 1-10000, `received_qty`, `planned_date`, `delivered_at`, `status` (`scheduled`, `in_transit`, `delivered`, `partial`, `problem`, `cancelled`), `vehicle` (≤ 60), `driver` (≤ 120), `reference_number` (≤ 60), `receiving_person` (≤ 120), `note` (≤ 1000), `status_reason` (1-500), `version`, creator and last updater. Checks: `delivered` has `received_qty = qty` and `delivered_at`; `partial` has `1 ≤ received_qty < qty` and `delivered_at`; other statuses have neither; `problem` and `cancelled` have a reason.
+
+Indexes: `work_project_teams_manager_idx` (`manager_technician_id`), `work_deliveries_site_idx` (`site_id`), `work_deliveries_project_status_idx` (`project_id, status`), `work_deliveries_project_planned_idx` (`project_id, planned_date desc nulls first, id desc`).
+
+Guards and access: `work_project_teams_project_fixed` (a team never changes project) and `work_team_capacities_project_guard` (team and equipment type are in one project). RLS is enabled on the three tables with no policies; after a revoke from all roles, `service_role` gets `select, insert, update`, and no `delete` (removing a capacity override happens inside the `security definer` function).
+
+Derived, never stored:
+
+- `delivered_qty` of a line (`work_line_delivered_qty`): the sum of `received_qty` of the site and type's deliveries in `delivered` or `partial`.
+- `ac_delivered`: `not_checked` while the site has no non-cancelled delivery; else `ok` when every line has `delivered_qty ≥ planned_qty - cancelled_qty`, otherwise `missing`.
+- `no_blocking_issue`: always `ok` until blockers exist.
+- Readiness (`work_site_readiness_json`): `ready` when an override exists or every mandatory condition is `ok` or `n_a`; `blocked` when there is no override and a mandatory condition is `missing`.
+- Site status (`work_site_status_with`): lifecycle when not `open`, then `installed`, `in_progress`, `ready`, `new`.
+
+New `work_site_events.action` values: on a site `readiness_set` (changed conditions only), `readiness_override_set`, `readiness_override_cleared`, `delivery_added`, `delivery_updated` (changed keys only); on the project (`site_id` null) `settings_changed`, `team_added`, `team_updated`, `team_deactivated`, `team_reactivated`.
+
+Functions (`security definer`, `set search_path = ''`, executable by `service_role` only): commands `set_work_site_readiness`, `set_work_site_readiness_override`, `update_work_project_settings`, `add_work_team`, `update_work_team`, `set_work_team_active`, `add_work_delivery`, `update_work_delivery`; reads `read_work_teams`, `read_work_team_candidates`, `read_work_deliveries`, and new versions of `read_work_project`, `read_work_sites`, `read_work_site`. Helpers are executable by no API role. All require `work_actor_is_manager`, except `set_work_site_readiness`, which also admits `work_actor_team_manager(actor, project)`: an active technician manager with an active team in the project. Commands use plan 1's receipts.
+
+Versioning: project settings compare and bump `work_projects.version`; teams and deliveries carry their own `version` and compare `expected_version` on change (`WORK_REQUEST_CONFLICT`). Readiness writes are per condition, last writer wins, and bump no version.
+
+Local checks: `run_work_projects_checks.sh` (above) also applies these two migrations and runs `supabase/tests/work_projects_plan2.sql` in the same rolled-back transaction.
