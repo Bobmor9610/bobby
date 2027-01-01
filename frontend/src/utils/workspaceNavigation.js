@@ -125,6 +125,15 @@ function getSchoolProjectSection(role, labels, workspaceBasePath, navigation = {
   };
 }
 
+// Once field projects are on, the old school project group leaves the menu; its pages stay reachable
+// by link, and the group comes back while one of them is open so its sub-pages can be reached.
+function legacySchoolProjectSections(role, labels, workspaceBasePath, navigation = {}, options = {}) {
+  const pathname = String(navigation.pathname || '');
+  const insideOldProjects = pathname === `${workspaceBasePath}/projects` || pathname.startsWith(`${workspaceBasePath}/projects/`);
+  if (navigation.workProjectsEnabled && !insideOldProjects) return [];
+  return [getSchoolProjectSection(role, labels, workspaceBasePath, navigation, options)];
+}
+
 export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}, navigation = {}) {
   if (role === 'admin') {
     const isSystemOwner = Array.isArray(user?.systemAuthorities) && user.systemAuthorities.includes('system_owner');
@@ -159,7 +168,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
         ],
       },
-      getSchoolProjectSection(role, labels, workspaceBasePath, navigation, { isSystemOwner }),
+      ...legacySchoolProjectSections(role, labels, workspaceBasePath, navigation, { isSystemOwner }),
       ...(navigation.financeEnabled ? [{
         id: 'accounting',
         title: labels.accounting,
@@ -241,7 +250,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           ...(navigation.workProjectsEnabled ? [item(`${workspaceBasePath}/work-projects`, labels.workProjects, 'clipboard')] : []),
         ],
       },
-      getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
+      ...legacySchoolProjectSections(role, labels, workspaceBasePath, navigation),
       {
         id: 'reports',
         title: labels.reports,
