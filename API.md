@@ -894,6 +894,31 @@ Source: `edge-api/src/services/customerIdentityRoutes.js` (uses `customerIdentit
 
 Errors: `422 FIN_IDENTITY_INVALID`, `FIN_EVIDENCE_INVALID`, `FIN_BRANCH_INVALID`, `AW_REASON_REQUIRED`, `DAFTRA_DUPLICATE_INVALID`, `DAFTRA_BEFORE_REQUIRED`; `409 FIN_NOT_COMPANY`, `FIN_SOURCE_KEY_TAKEN`, `FIN_CUSTOMER_ACCOUNT_EXISTS`, `AW_VERSION_CONFLICT`, `DAFTRA_NOT_LINKED`, `DAFTRA_WRITE_IN_PROGRESS`, `DAFTRA_CHANGED_SINCE_PREVIEW`, `DAFTRA_OUTBOX_NOT_RETRYABLE`, `DAFTRA_OUTBOX_NOT_SENDING`, `DAFTRA_CLIENT_GONE`; `404 DAFTRA_OUTBOX_NOT_FOUND`, `FIN_ACCOUNT_NOT_FOUND`; `503 DAFTRA_DISABLED`, `DAFTRA_NOT_CONFIGURED`, `DAFTRA_UNREACHABLE`. The evidence file is uploaded with the finance file purpose `identity_evidence`.
 
+### Customer-paid installation orders (2027-01-01)
+
+Source: `edge-api/src/services/customerPaidOrdersService.js` (error codes and input shape in `customerPaidOrdersInput.js`), store `customerPaidOrders` in `edge-api/src/db/supabaseAdapter.js`; SQL in `supabase/migrations/20270102101000_customer_paid_orders_commands.sql`; design in `docs/superpowers/specs/2027-01-01-customer-paid-installation-orders-design.md`.
+
+- Flag: every route answers `404 CPO_DISABLED` unless `CUSTOMER_PAID_ORDERS_HTTP_ENABLED` is exactly `"true"`, except `GET /api/customer-paid-orders/status`, which answers `{ enabled }` either way. The flag is `"false"` in the default `[vars]` (Production) and `"true"` in `[env.staging.vars]`.
+- Roles: writes need `customer_service`, `operations_manager` or `admin`; `status` and the read also admit `accountant`. Technicians are refused.
+- Every write needs an `Idempotency-Key` header (a UUID) and a JSON body of at most 16 KiB. Money and quantities are strings. A new order answers `201`, a replay `200`.
+- Errors are `{ code, message }` with an Arabic message: invalid input `422`, state conflict `409`, `CPO_ORDER_NOT_FOUND` `404`, `AW_ACTOR_INVALID` `403`, lock timeout or deadlock `409 CPO_BUSY`.
+
+| Method | Path | Call and result |
+|---|---|---|
+| GET | `/api/customer-paid-orders/status` | `{ enabled }`. |
+| POST | `/api/customer-paid-orders` | `cpo_create_order`. Body `{ sourceOrderId?, buyerKind? ("individual"), customer: { name, phone, secondaryPhone?, city, district, address, mapLink? }, preferredDate, lines: 1-20 of { catalogItemId, quantity, discountRequested?, discountReason? } or { customLabel, quantity, unitPrice, reason } }`. A `sourceOrderId` must name a delivery-only order (the rule of `isDeliveryOnlyTaskOrder`), else `422 CPO_SOURCE_NOT_ELIGIBLE`; the database also refuses an uncompleted or paid source (`409`). |
+| GET | `/api/customer-paid-orders/:id` | `cpo_read_order`: `{ order, source, request, lines, totals, needsPricing, customLineProposals, paymentCleared }`. |
+| POST | `/api/customer-paid-orders/:id/submit` | `cpo_submit_for_payment`, body `{}`: the additional works request. |
+| POST | `/api/customer-paid-orders/:id/cancel` | `cpo_cancel_order`, body `{ reason }`; before submit only. |
+| POST | `/api/customer-paid-orders/:id/confirm-price` | `cpo_confirm_customer_price`, body `{ expectedVersion }`: the customer accepted the accountant's price. |
+
+Effects on other routes:
+
+- Completing a paid order before payment, from any order route, answers `409 CPO_PAYMENT_REQUIRED`; changing its technician after submit answers `409 CPO_REASSIGN_AFTER_SUBMIT`. Automatic assignment and unassignment skip such orders and report them.
+- `customer_paid` is written only by `cpo_create_order`: the manual order create and update routes answer `422 CPO_SOURCE_RESERVED`, and an imported row that carries it is skipped.
+- A technician's additional works submit on a paid order answers `409 CPO_QUOTE_REQUEST_ONLY` (extras go as an increase on the paid request).
+- The installation accounting `reason` filter accepts `AWAITING_EXECUTION_REVIEW`.
+
 ### Work projects, foundation (plan 1, 2026-12-31)
 
 Source: `edge-api/src/services/workProjectsService.js` (input shape in `workProjectsInput.js`, workbook preview in `workSiteImport.js`), store `workProjects` in `edge-api/src/db/supabaseAdapter.js`; SQL in `supabase/migrations/20261231120000_work_projects_foundation.sql` and `20261231121000_work_projects_site_commands.sql`; design in `docs/superpowers/specs/2026-12-31-installation-projects-module-design.md`. Screens: `frontend/src/pages/workProjects/` under `/admin/work-projects` and `/operations-manager/work-projects`, client `frontend/src/services/workProjectsApi.js`.

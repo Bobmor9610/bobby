@@ -185,6 +185,9 @@ test("accrual list: the filter comes from the query; approved and unknown values
   const res = await routes.accruals(get("/x?side=claim&status=blocked&reason=PRICE_MISSING&cityCode=&sourceKey=zamil&contractorId=8&cursor=5&limit=500"), {}, ON);
   assert.equal(res.status, 200);
   assert.deepEqual(calls[0][1].filter, { side: "claim", status: "blocked", reason: "PRICE_MISSING", sourceKey: "zamil", cityCode: null, contractorTechnicianId: 8 });
+  const review = setup("admin");
+  assert.equal((await review.routes.accruals(get("/x?reason=AWAITING_EXECUTION_REVIEW"), {}, ON)).status, 200);
+  assert.deepEqual(review.calls[0][1].filter, { reason: "AWAITING_EXECUTION_REVIEW" });
   assert.equal(calls[0][1].afterId, 5); assert.equal(calls[0][1].limit, 500);
   const bare = setup("admin");
   await bare.routes.accruals(get("/x"), {}, ON);

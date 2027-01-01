@@ -1,4 +1,5 @@
 import { isImportedAutomaticAssignmentMetadata } from "../modules/autoAssignment.js";
+import { applySkippingPaidOrders } from "./assignmentBatchService.js";
 import { AUDIT_ACTIONS, AUDIT_EVENT_TYPES } from "./auditService.js";
 import { splitAssignmentCandidatePage } from "./assignmentOperationsService.js";
 
@@ -108,11 +109,11 @@ export async function executeAutoUnassignmentPage({
   let batchResult = { unassignments: [], skipped: [] };
   if (mutations.length) {
     try {
-      batchResult = await database.operations.applyAutoUnassignmentBatch({
-        unassignments: mutations,
-        actor,
-        requestContext,
-      });
+      batchResult = await applySkippingPaidOrders(
+        (batch) => database.operations.applyAutoUnassignmentBatch(batch),
+        { unassignments: mutations, actor, requestContext },
+        "unassignments",
+      );
     } catch (error) {
       if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
         error.status = 503;

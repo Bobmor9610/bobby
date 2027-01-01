@@ -198,6 +198,8 @@ import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.
 import { readMonitoringSummary } from "./monitoringService.js";
 import { createFieldGuideService } from "./fieldGuideService.js";
 import { createWorkProjectsService } from "./workProjectsService.js";
+import { createCustomerPaidOrdersService } from "./customerPaidOrdersService.js";
+import { CPO_ERRORS, setsCustomerPaidSource } from "./customerPaidOrdersInput.js";
 import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
@@ -210,6 +212,7 @@ import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
   dispatchAssignmentPushOutbox,
+  applySkippingPaidOrders,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 
@@ -500,6 +503,7 @@ function createRouteHandlerDependencies() {
     siteIssues,
     fieldGuide,
     workProjects,
+    customerPaidOrders,
     assistant,
     listTechnicianProjects,
     getTechnicianProjectTasks,
@@ -936,6 +940,7 @@ const additionalWorks = createAdditionalWorksService({ getDatabase, json, requir
 const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
 const fieldGuide = createFieldGuideService({ getDatabase, json, requireRoles });
 const workProjects = createWorkProjectsService({ getDatabase, json, requireRoles });
+const customerPaidOrders = createCustomerPaidOrdersService({ getDatabase, json, requireRoles, mapOrder: (row) => mapServiceOrderRow(row) });
 const assistant = createAssistantService({ getDatabase, json, requireRoles });
 
 const {
@@ -6661,6 +6666,10 @@ async function updateInternalAreaClusters(request, env) {
   return json({ areaClusters }, 200, request, env);
 }
 
+function customerPaidSourceRefused(request, env) {
+  return json({ code: "CPO_SOURCE_RESERVED", message: CPO_ERRORS.CPO_SOURCE_RESERVED.message }, 422, request, env);
+}
+
 async function createServiceOrder(request, env) {
   const actor = await requireRoles(request, env, ["admin", "customer_service"]);
   if (!actor) {
@@ -6675,6 +6684,7 @@ async function createServiceOrder(request, env) {
   ) {
     return json({ message: "Customer service orders must be assigned by operations" }, 422, request, env);
   }
+  if (setsCustomerPaidSource(body)) return customerPaidSourceRefused(request, env);
   const normalized = normalizeManualInstallationServiceOrderInput(body || {});
 
   if (normalized.error) {
@@ -7948,14 +7958,20 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
   let pushQueuedCount = 0;
   let skippedMutationCount = 0;
   if (pendingAssignments.length || pendingReviews.length) {
-    const batchResult = await database.operations.applyAutoAssignmentBatch({
-      assignments: pendingAssignments,
-      reviews: pendingReviews,
-      actor,
-      requestContext: assignmentRequestContext,
-    });
+    const batchResult = await applySkippingPaidOrders(
+      (batch) => database.operations.applyAutoAssignmentBatch(batch),
+      { assignments: pendingAssignments, reviews: pendingReviews, actor, requestContext: assignmentRequestContext },
+    );
     const appliedAssignments = Array.isArray(batchResult?.assignments) ? batchResult.assignments : [];
     skippedMutationCount = Array.isArray(batchResult?.skipped) ? batchResult.skipped.length : 0;
+    for (const item of batchResult?.skipped || []) {
+      if (item?.reason !== "CPO_REASSIGN_AFTER_SUBMIT" || errors.length >= 10) continue;
+      errors.push({
+        orderId: Number(item.orderId),
+        requestNumber: String(plannedAssignmentsByOrderId.get(Number(item.orderId))?.requestNumber || ""),
+        message: CPO_ERRORS.CPO_REASSIGN_AFTER_SUBMIT.message,
+      });
+    }
 
     for (const applied of appliedAssignments) {
       const planned = plannedAssignmentsByOrderId.get(Number(applied?.orderId));
@@ -8274,12 +8290,10 @@ async function rematchExcelTechnicianCodes(request, env) {
   }
 
   if (pendingAssignments.length) {
-    const batchResult = await database.operations.applyAutoAssignmentBatch({
-      assignments: pendingAssignments,
-      reviews: [],
-      actor,
-      requestContext: assignmentRequestContext,
-    });
+    const batchResult = await applySkippingPaidOrders(
+      (batch) => database.operations.applyAutoAssignmentBatch(batch),
+      { assignments: pendingAssignments, reviews: [], actor, requestContext: assignmentRequestContext },
+    );
     const appliedAssignments = Array.isArray(batchResult?.assignments) ? batchResult.assignments : [];
     acceptedCount = appliedAssignments.length;
     const mutationSkips = Array.isArray(batchResult?.skipped) ? batchResult.skipped : [];
@@ -8618,11 +8632,11 @@ async function autoUnassignServiceOrders(request, env) {
   }
 
   const mutationResult = unassignments.length
-    ? await database.operations.applyAutoUnassignmentBatch({
-        unassignments,
-        actor,
-        requestContext: buildAssignmentRequestContext(request),
-      })
+    ? await applySkippingPaidOrders(
+        (batch) => database.operations.applyAutoUnassignmentBatch(batch),
+        { unassignments, actor, requestContext: buildAssignmentRequestContext(request) },
+        "unassignments",
+      )
     : { unassignments: [], skipped: [] };
   const removedCount = Array.isArray(mutationResult?.unassignments) ? mutationResult.unassignments.length : 0;
   const skippedMutationCount = Array.isArray(mutationResult?.skipped) ? mutationResult.skipped.length : 0;
@@ -10376,6 +10390,7 @@ async function updateServiceOrder(request, id, env) {
   const isTechnician = actor.role === "technician";
 
   const body = await readJson(request);
+  if (setsCustomerPaidSource(body)) return customerPaidSourceRefused(request, env);
   const touchedKeys = Object.keys(body || {}).filter((key) => body[key] !== undefined);
   const database = getDatabase(env);
   if (shouldUseSupabaseRest(env) && isComplaintWorkflowPatch(touchedKeys)) {
@@ -12500,6 +12515,7 @@ function setLabeledNoteValue(notes = "", label = "", value = "") {
 }
 
 function normalizeServiceOrderInput(body) {
+  if (setsCustomerPaidSource(body)) return { error: CPO_ERRORS.CPO_SOURCE_RESERVED.message };
   const requestNumber = String(body.requestNumber || "").trim();
   const customerName = String(body.customerName || "").trim();
   const phone = String(body.phone || "").trim();

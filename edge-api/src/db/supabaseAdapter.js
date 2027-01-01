@@ -2562,6 +2562,27 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           p_actor_user_id: actorUserId, p_delivery_id: deliveryId, p_expected_version: expectedVersion, p_changes: changes, p_request_id: requestId,
         } })).body,
     },
+    // Customer-paid installation orders: service-role RPCs only (20270102101000_customer_paid_orders_commands.sql).
+    customerPaidOrders: {
+      create: async ({ actorUserId, payload, idempotencyKey, fingerprint, workerRequestId = "" }) =>
+        (await request("rpc/cpo_create_order", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_payload: payload, p_idempotency_key: idempotencyKey, p_fingerprint: fingerprint, p_worker_request_id: workerRequestId,
+        } })).body,
+      submit: async ({ actorUserId, orderId, idempotencyKey, fingerprint, workerRequestId = "" }) =>
+        (await request("rpc/cpo_submit_for_payment", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_order_id: orderId, p_idempotency_key: idempotencyKey, p_fingerprint: fingerprint, p_worker_request_id: workerRequestId,
+        } })).body,
+      cancel: async ({ actorUserId, orderId, reason, idempotencyKey, fingerprint }) =>
+        (await request("rpc/cpo_cancel_order", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_order_id: orderId, p_reason: reason, p_idempotency_key: idempotencyKey, p_fingerprint: fingerprint,
+        } })).body,
+      confirmPrice: async ({ actorUserId, orderId, expectedVersion, idempotencyKey, fingerprint, workerRequestId = "" }) =>
+        (await request("rpc/cpo_confirm_customer_price", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_order_id: orderId, p_expected_version: expectedVersion, p_idempotency_key: idempotencyKey, p_fingerprint: fingerprint, p_worker_request_id: workerRequestId,
+        } })).body,
+      read: async ({ orderId }) =>
+        (await request("rpc/cpo_read_order", { method: "POST", body: { p_order_id: orderId } })).body,
+    },
     // AI tutor: settings and daily limits only (20261129100000_assistant_tutor.sql). No question or answer is stored.
     assistant: {
       claimQuestion: async ({ actorUserId }) =>
