@@ -5,10 +5,32 @@ import apiClient from './api';
 
 export const SITE_STATUS_LABELS = Object.freeze({
   new: 'جديد',
+  ready: 'جاهز',
   in_progress: 'قيد التنفيذ',
   installed: 'مركّب',
   cancelled: 'ملغى',
   closed: 'مغلق',
+});
+
+// The keys of 20270101121000_work_projects_readiness_commands.sql, in the order the screens show them.
+export const READINESS_LABELS = Object.freeze({
+  access_confirmed: 'الدخول مؤكد',
+  install_date_agreed: 'الموعد متفق عليه',
+  ac_delivered: 'التوريد كامل',
+  qty_available: 'الكمية المطلوبة متوفرة',
+  location_understood: 'مكان التركيب واضح',
+  removal_permitted: 'إذن فك القديم',
+  materials_available: 'المواد متوفرة',
+  no_blocking_issue: 'لا يوجد عائق',
+});
+export const READINESS_STATE_LABELS = Object.freeze({ not_checked: 'لم يُفحص', ok: 'متحقق', missing: 'ناقص', n_a: 'لا ينطبق' });
+export const DELIVERY_STATUS_LABELS = Object.freeze({
+  scheduled: 'مجدول',
+  in_transit: 'في الطريق',
+  delivered: 'تم التوريد',
+  partial: 'توريد جزئي',
+  problem: 'مشكلة',
+  cancelled: 'ملغى',
 });
 
 const ERROR_MESSAGES = Object.freeze({
@@ -22,9 +44,14 @@ const ERROR_MESSAGES = Object.freeze({
   WORK_QTY_BELOW_INSTALLED: 'لا يمكن أن تقل الكمية عن المركّب فعلاً',
   WORK_SITE_NOT_OPEN: 'الموقع ملغى أو مغلق، ولا يقبل هذا التعديل.',
   WORK_PROJECT_NOT_ACTIVE: 'لا يمكن تنفيذ الإجراء على هذا المشروع في حالته الحالية',
-  WORK_REQUEST_CONFLICT: 'عدّل شخص آخر هذا الموقع، حدّث الصفحة',
+  WORK_REQUEST_CONFLICT: 'عدّل شخص آخر هذه البيانات، وتم تحديثها',
+  WORK_TEAM_EXISTS: 'مدير الفنيين مضاف لهذا المشروع من قبل.',
+  WORK_DELIVERY_STATUS_INVALID: 'لا يمكن نقل التوريد إلى هذه الحالة.',
   WORK_UNAVAILABLE: 'الخدمة غير متاحة حاليًا. حاول بعد قليل.',
 });
+
+// WorkSiteForm keeps what was typed and does not reload after a conflict, so it asks for a refresh.
+export const SITE_FORM_CONFLICT_MESSAGE = 'عدّل شخص آخر هذا الموقع، حدّث الصفحة';
 
 // The server message is a code or English developer text, except for Arabic database details
 // (for example the number of unfinished sites), which are shown after the text.
@@ -55,6 +82,7 @@ const withTypedPhones = (site) => (Array.isArray(site?.contacts)
 export function createWorkProjectsApi(client = apiClient) {
   const projectPath = (projectId) => `/work-projects/${encodeURIComponent(projectId)}`;
   const sitePath = (siteId) => `/work-sites/${encodeURIComponent(siteId)}`;
+  const teamPath = (teamId) => `/work-teams/${encodeURIComponent(teamId)}`;
   const read = async (path) => (await client.get(path)).data;
   const write = async (verb, path, body, { clientRequestId } = {}) =>
     (await client[verb](path, { ...body, clientRequestId: clientRequestId || newRequestId() })).data;
@@ -85,6 +113,23 @@ export function createWorkProjectsApi(client = apiClient) {
       write('post', `${sitePath(siteId)}/lines`, { expectedVersion, equipmentTypeCode, plannedQty, reason }, options),
     cancelSite: (siteId, reason, options) => write('post', `${sitePath(siteId)}/cancel`, { reason }, options),
     restoreSite: (siteId, reason, options) => write('post', `${sitePath(siteId)}/restore`, { reason }, options),
+    setReadiness: (projectId, siteIds, conditions, note, options) =>
+      write('post', `${projectPath(projectId)}/readiness`, { siteIds, conditions, note }, options),
+    // A null reason clears the override.
+    setReadinessOverride: (siteId, reason, options) =>
+      write('post', `${sitePath(siteId)}/readiness-override`, { reason }, options),
+    updateSettings: (projectId, body, options) => write('patch', `${projectPath(projectId)}/settings`, body, options),
+    listTeams: (projectId) => read(`${projectPath(projectId)}/teams`),
+    teamCandidates: (projectId) => read(`${projectPath(projectId)}/team-candidates`),
+    addTeam: (projectId, body, options) => write('post', `${projectPath(projectId)}/teams`, body, options),
+    updateTeam: (teamId, body, options) => write('patch', teamPath(teamId), body, options),
+    setTeamActive: (teamId, body, options) => write('post', `${teamPath(teamId)}/active`, body, options),
+    listDeliveries: (projectId, status) => read(
+      `${projectPath(projectId)}/deliveries${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
+    addDelivery: (siteId, body, options) => write('post', `${sitePath(siteId)}/deliveries`, body, options),
+    updateDelivery: (deliveryId, body, options) =>
+      write('patch', `/work-deliveries/${encodeURIComponent(deliveryId)}`, body, options),
   };
 }
 

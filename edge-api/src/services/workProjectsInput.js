@@ -44,9 +44,21 @@ const CHANGE_KEYS = Object.freeze(SITE_KEYS.filter((key) => key !== "lines"));
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,100}$/;
 const EQUIPMENT_CODE = /^[a-z][a-z0-9_]{1,31}$/;
+// The values of 20270101121000_work_projects_readiness_commands.sql. ac_delivered and
+// no_blocking_issue are derived, never written.
+export const READINESS_KEYS = Object.freeze(["access_confirmed", "install_date_agreed", "ac_delivered", "qty_available",
+  "location_understood", "removal_permitted", "materials_available", "no_blocking_issue"]);
+export const MANUAL_READINESS_KEYS = Object.freeze(
+  READINESS_KEYS.filter((key) => key !== "ac_delivered" && key !== "no_blocking_issue"));
+export const READINESS_STATES = Object.freeze(["not_checked", "ok", "missing", "n_a"]);
+export const DELIVERY_STATUSES = Object.freeze(["scheduled", "in_transit", "delivered", "partial", "problem", "cancelled"]);
+const MAX_CAPACITY = 100;
+const MAX_DELIVERY_QTY = 10_000;
+// An instant with its offset: the database session is UTC, so a bare local time would shift.
+const INSTANT = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-](0\d|1[0-4]):[0-5]\d)$/;
 // The same check as work_site_contacts.phone_e164.
 const PHONE_E164 = /^\+966(5\d{8}|1\d{8})$|^\+(?!966)[1-9]\d{7,14}$/;
-// Site versions are Postgres integers.
+// Row versions are Postgres integers.
 const MAX_VERSION = 2_147_483_647;
 
 const invalid = (detail) => { throw new WorkProjectsError("WORK_INPUT_INVALID", 400, detail); };
@@ -94,17 +106,17 @@ function positiveInteger(value, field) {
 }
 
 function version(value, field) {
-  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_VERSION) invalid(`${field} must be a site version`);
+  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_VERSION) invalid(`${field} must be a version`);
   return value;
 }
 
-function quantity(value, field) {
+function quantity(value, field, min = 0, max = MAX_QTY) {
   let number = value;
   if (typeof value === "string") {
     const text = asciiDigits(stripMarks(value)).trim();
     number = /^\d+$/.test(text) ? Number(text) : NaN;
   }
-  if (!Number.isInteger(number) || number < 0 || number > MAX_QTY) invalid(`${field} must be a whole number from 0 to ${MAX_QTY}`);
+  if (!Number.isInteger(number) || number < min || number > max) invalid(`${field} must be a whole number from ${min} to ${max}`);
   return number;
 }
 
@@ -301,6 +313,126 @@ export function normalizeLineBody(body) {
     equipmentTypeCode: body.equipmentTypeCode,
     plannedQty: quantity(body.plannedQty, "plannedQty"),
     reason: requiredText(body.reason, WORK_LIMITS.reason, "reason", { multiline: true }),
+  };
+}
+
+export function normalizeReadinessBody(body) {
+  onlyKeys(body, ["siteIds", "conditions", "note", "clientRequestId"], "unknown fields");
+  const { siteIds, conditions } = body;
+  if (!Array.isArray(siteIds) || siteIds.length < 1 || siteIds.length > WORK_LIMITS.sitesPerCall) {
+    invalid(`siteIds must hold 1 to ${WORK_LIMITS.sitesPerCall} items`);
+  }
+  siteIds.forEach((id, index) => positiveInteger(id, `siteIds[${index}]`));
+  if (new Set(siteIds).size !== siteIds.length) invalid("a site id is repeated");
+  onlyKeys(conditions, MANUAL_READINESS_KEYS, "conditions has unknown or derived keys");
+  if (Object.keys(conditions).length === 0) invalid("conditions is empty");
+  for (const [key, state] of Object.entries(conditions)) oneOf(state, READINESS_STATES, `conditions.${key}`);
+  return { siteIds, conditions, note: optionalText(body.note, WORK_LIMITS.reason, "note", { multiline: true }) };
+}
+
+// A reason sets the override, an explicit null clears it.
+export function normalizeOverrideBody(body) {
+  onlyKeys(body, ["reason", "clientRequestId"], "unknown fields");
+  if (body.reason === null) return { reason: null };
+  return { reason: requiredText(body.reason, WORK_LIMITS.reason, "reason", { multiline: true }) };
+}
+
+// {code: 1-100}, null when absent. With `clearable`, a null value removes a team's override.
+function capacityMap(value, { clearable = false } = {}) {
+  if (value === undefined || value === null) return null;
+  if (!isObject(value) || Object.keys(value).length === 0) invalid("capacities must map equipment types to numbers");
+  return Object.fromEntries(Object.entries(value).map(([code, capacity]) => {
+    if (!EQUIPMENT_CODE.test(code)) invalid("capacities has an unknown equipment type");
+    if (capacity === null && clearable) return [code, null];
+    return [code, quantity(capacity, `capacities.${code}`, 1, MAX_CAPACITY)];
+  }));
+}
+
+export function normalizeSettingsBody(body) {
+  onlyKeys(body, ["expectedVersion", "readinessMandatory", "capacities", "clientRequestId"], "unknown fields");
+  const expectedVersion = version(body.expectedVersion, "expectedVersion");
+  const readinessMandatory = body.readinessMandatory ?? null;
+  if (readinessMandatory !== null) {
+    if (!Array.isArray(readinessMandatory)) invalid("readinessMandatory must be a list");
+    readinessMandatory.forEach((key) => oneOf(key, READINESS_KEYS, "readinessMandatory"));
+    if (new Set(readinessMandatory).size !== readinessMandatory.length) invalid("readinessMandatory repeats a condition");
+  }
+  const capacities = capacityMap(body.capacities);
+  if (readinessMandatory === null && capacities === null) invalid("nothing to change");
+  return { expectedVersion, readinessMandatory, capacities };
+}
+
+// A new team names its manager; an existing one (`update`) changes its capacities only.
+export function normalizeTeamBody(body, { update = false } = {}) {
+  onlyKeys(body, [update ? "expectedVersion" : "managerTechnicianId", "capacities", "clientRequestId"], "unknown fields");
+  if (!update) {
+    return {
+      managerTechnicianId: positiveInteger(body.managerTechnicianId, "managerTechnicianId"),
+      capacities: capacityMap(body.capacities),
+    };
+  }
+  const expectedVersion = version(body.expectedVersion, "expectedVersion");
+  const capacities = capacityMap(body.capacities, { clearable: true }) ?? invalid("capacities is required");
+  return { expectedVersion, capacities };
+}
+
+// Deactivating needs a reason; reactivating does not.
+export function normalizeTeamActiveBody(body) {
+  onlyKeys(body, ["expectedVersion", "active", "reason", "clientRequestId"], "unknown fields");
+  const expectedVersion = version(body.expectedVersion, "expectedVersion");
+  if (typeof body.active !== "boolean") invalid("active must be true or false");
+  const reason = optionalText(body.reason, WORK_LIMITS.reason, "reason", { multiline: true });
+  if (!body.active && reason === null) invalid("reason is required");
+  return { expectedVersion, active: body.active, reason };
+}
+
+function optionalInstant(value, field) {
+  if (isBlank(value)) return null;
+  const match = typeof value === "string" ? INSTANT.exec(value) : null;
+  if (!match) invalid(`${field} must be an ISO time with Z or an offset`);
+  optionalDate(match[1], field);
+  return value;
+}
+
+const textField = (max, options) => (value, field) => optionalText(value, max, field, options);
+
+// One reader per delivery field. What each status requires is the database's rule.
+const DELIVERY_FIELDS = Object.freeze({
+  qty: (value, field) => quantity(value, field, 1, MAX_DELIVERY_QTY),
+  receivedQty: (value, field) => (isBlank(value) ? null : quantity(value, field, 1, MAX_DELIVERY_QTY)),
+  status: (value, field) => oneOf(value, DELIVERY_STATUSES, field),
+  plannedDate: optionalDate,
+  deliveredAt: optionalInstant,
+  vehicle: textField(60),
+  driver: textField(120),
+  referenceNumber: textField(60),
+  receivingPerson: textField(120),
+  note: textField(1000, { multiline: true }),
+  reason: textField(WORK_LIMITS.reason, { multiline: true }),
+});
+
+// A new delivery, or with `partial` the changes to one. Only the keys sent are returned, so an
+// absent key stays unchanged and null clears it. Without equipmentCodes the database checks the type.
+export function normalizeDeliveryInput(raw, { equipmentCodes, partial }) {
+  const keys = Object.keys(DELIVERY_FIELDS);
+  onlyKeys(raw, partial ? keys : [...keys, "equipmentTypeCode"], "delivery has unknown fields");
+  if (partial && Object.keys(raw).length === 0) invalid("changes is empty");
+  if (!partial && !("equipmentTypeCode" in raw && "qty" in raw)) invalid("equipmentTypeCode and qty are required");
+  if (!partial && raw.status === "cancelled") invalid("a delivery cannot start as cancelled");
+
+  return Object.fromEntries(Object.entries(raw).map(([key, value]) => {
+    if (key !== "equipmentTypeCode") return [key, DELIVERY_FIELDS[key](value, key)];
+    const known = typeof value === "string" && (equipmentCodes ? equipmentCodes.includes(value) : EQUIPMENT_CODE.test(value));
+    if (!known) invalid("equipmentTypeCode is not allowed");
+    return [key, value];
+  }));
+}
+
+export function normalizeDeliveryUpdateBody(body) {
+  onlyKeys(body, ["expectedVersion", "changes", "clientRequestId"], "unknown fields");
+  return {
+    expectedVersion: version(body.expectedVersion, "expectedVersion"),
+    changes: normalizeDeliveryInput(body.changes, { partial: true }),
   };
 }
 

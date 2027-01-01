@@ -1,6 +1,8 @@
 // Work projects (design 2026-12-31): the HTTP side of the work_* database functions.
 //
-// Admins and operations managers only. The functions in 20261231121000_work_projects_site_commands.sql
+// Admins and operations managers only, except that technicians may reach the readiness write, where the
+// database admits only a manager of an active team in the project. The functions in
+// 20261231121000_work_projects_site_commands.sql and 20270101121000_work_projects_readiness_commands.sql
 // hold every rule (invariants, history, idempotency) and re-check the actor; this service checks the
 // flag, the role and the shape of the request, then calls them.
 //
@@ -12,9 +14,17 @@ import {
   normalizeAddSitesBody,
   normalizeAreaNames,
   normalizeCreateProject,
+  normalizeDeliveryInput,
+  normalizeDeliveryUpdateBody,
   normalizeLineBody,
+  normalizeOverrideBody,
+  normalizeReadinessBody,
   normalizeReasonBody,
+  normalizeSettingsBody,
   normalizeSiteChanges,
+  normalizeTeamActiveBody,
+  normalizeTeamBody,
+  DELIVERY_STATUSES,
   requestIdFrom,
   WORK_LIMITS,
   WorkProjectsError,
@@ -22,6 +32,7 @@ import {
 import { previewWorkSiteImport, workNormalizeName } from "./workSiteImport.js";
 
 export const WORK_PROJECT_ROLES = Object.freeze(["admin", "operations_manager"]);
+const READINESS_ROLES = Object.freeze([...WORK_PROJECT_ROLES, "technician"]);
 
 const STATUS_BY_CODE = Object.freeze({
   WORK_ACTOR_INVALID: 403,
@@ -32,6 +43,8 @@ const STATUS_BY_CODE = Object.freeze({
   WORK_SITE_NOT_OPEN: 409,
   WORK_PROJECT_NOT_ACTIVE: 409,
   WORK_REQUEST_CONFLICT: 409,
+  WORK_TEAM_EXISTS: 409,
+  WORK_DELIVERY_STATUS_INVALID: 409,
 });
 
 const workerRequestId = (request) => String(request.headers.get("x-request-id") || "").slice(0, 200);
@@ -99,18 +112,18 @@ function pathId(value) {
 }
 
 export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
-  async function authorize(request, env) {
-    const actor = await requireRoles(request, env, [...WORK_PROJECT_ROLES]);
+  async function authorize(request, env, roles = WORK_PROJECT_ROLES) {
+    const actor = await requireRoles(request, env, [...roles]);
     // requireRoles lets admin through some routes; keep the role list exact.
-    if (!actor || !WORK_PROJECT_ROLES.includes(actor.role)) throw new WorkProjectsError("WORK_ACTOR_INVALID", 403);
+    if (!actor || !roles.includes(actor.role)) throw new WorkProjectsError("WORK_ACTOR_INVALID", 403);
     const actorUserId = Number(actor.sub || actor.id);
     if (!Number.isSafeInteger(actorUserId) || actorUserId <= 0) throw new WorkProjectsError("WORK_ACTOR_INVALID", 403);
     return actorUserId;
   }
 
-  async function access(request, env) {
+  async function access(request, env, roles) {
     if (env?.WORK_PROJECTS_HTTP_ENABLED !== "true") throw new WorkProjectsError("WORK_DISABLED", 503);
-    const actorUserId = await authorize(request, env);
+    const actorUserId = await authorize(request, env, roles);
     const store = getDatabase(env)?.workProjects;
     if (!store) throw new WorkProjectsError("WORK_UNAVAILABLE", 503);
     return { actorUserId, store };
@@ -137,17 +150,20 @@ export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
   };
 
   // run(access, request, params) returns the store result, which is the response body.
-  const route = (status, run) => handle(async (request, params, env) => {
-    const a = await access(request, env);
+  const route = (status, run, roles) => handle(async (request, params, env) => {
+    const a = await access(request, env, roles);
     return json(await run(a, request, params), status, request, env);
   });
 
-  // Cancel a project, cancel a site and restore a site all take { reason, clientRequestId }.
-  const reasonCommand = (method, idKey) => route(200, async (a, request, params) => {
+  // A write on one row: the id from the path, the normalized body and the request id.
+  const command = (status, method, idKey, normalize, roles) => route(status, async (a, request, params) => {
     const id = pathId(params[idKey]);
     const { body, requestId } = await readCommand(request);
-    return a.store[method]({ actorUserId: a.actorUserId, [idKey]: id, ...normalizeReasonBody(body), requestId });
-  });
+    return a.store[method]({ actorUserId: a.actorUserId, [idKey]: id, ...normalize(body), requestId });
+  }, roles);
+
+  const projectRead = (method) => route(200, (a, _request, params) =>
+    a.store[method]({ actorUserId: a.actorUserId, projectId: pathId(params.projectId) }));
 
   return {
     workProjectsStatus: handle(async (request, _params, env) => {
@@ -165,7 +181,7 @@ export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
     workProjectRead: route(200, (a, _request, params) =>
       a.store.readWorkProject({ actorUserId: a.actorUserId, projectId: pathId(params.projectId) })),
 
-    workProjectCancel: reasonCommand("cancelWorkProject", "projectId"),
+    workProjectCancel: command(200, "cancelWorkProject", "projectId", normalizeReasonBody),
 
     workProjectComplete: route(200, async (a, request, params) => {
       const projectId = pathId(params.projectId);
@@ -225,7 +241,30 @@ export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
       return a.store.setWorkSiteLine({ actorUserId: a.actorUserId, siteId, ...normalizeLineBody(body), requestId });
     }),
 
-    workSiteCancel: reasonCommand("cancelWorkSite", "siteId"),
-    workSiteRestore: reasonCommand("restoreWorkSite", "siteId"),
+    workSiteCancel: command(200, "cancelWorkSite", "siteId", normalizeReasonBody),
+    workSiteRestore: command(200, "restoreWorkSite", "siteId", normalizeReasonBody),
+
+    workSitesReadinessSet: command(200, "setWorkSiteReadiness", "projectId", normalizeReadinessBody, READINESS_ROLES),
+    workSiteReadinessOverride: command(200, "setWorkSiteReadinessOverride", "siteId", normalizeOverrideBody),
+    workProjectSettingsUpdate: command(200, "updateWorkProjectSettings", "projectId", normalizeSettingsBody),
+
+    workTeamsList: projectRead("readWorkTeams"),
+    workTeamCandidates: projectRead("readWorkTeamCandidates"),
+    workTeamAdd: command(201, "addWorkTeam", "projectId", normalizeTeamBody),
+    workTeamUpdate: command(200, "updateWorkTeam", "teamId", (body) => normalizeTeamBody(body, { update: true })),
+    workTeamActive: command(200, "setWorkTeamActive", "teamId", normalizeTeamActiveBody),
+
+    workDeliveriesList: route(200, (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      const status = new URL(request.url).searchParams.get("status");
+      if (status !== null && !DELIVERY_STATUSES.includes(status)) {
+        throw new WorkProjectsError("WORK_INPUT_INVALID", 400, "status is not allowed");
+      }
+      return a.store.readWorkDeliveries({ actorUserId: a.actorUserId, projectId, status });
+    }),
+    // The body is the delivery itself plus clientRequestId.
+    workDeliveryAdd: command(201, "addWorkDelivery", "siteId", ({ clientRequestId: _id, ...delivery }) =>
+      ({ delivery: normalizeDeliveryInput(delivery, { partial: false }) })),
+    workDeliveryUpdate: command(200, "updateWorkDelivery", "deliveryId", normalizeDeliveryUpdateBody),
   };
 }

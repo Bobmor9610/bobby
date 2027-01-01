@@ -2516,6 +2516,51 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         (await request("rpc/read_work_site", { method: "POST", body: {
           p_actor_user_id: actorUserId, p_site_id: siteId,
         } })).body,
+      // Readiness, teams and deliveries (20270101121000_work_projects_readiness_commands.sql).
+      setWorkSiteReadiness: async ({ actorUserId, projectId, siteIds, conditions, note, requestId }) =>
+        (await request("rpc/set_work_site_readiness", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_site_ids: siteIds, p_conditions: conditions, p_note: note, p_request_id: requestId,
+        } })).body,
+      setWorkSiteReadinessOverride: async ({ actorUserId, siteId, reason, requestId }) =>
+        (await request("rpc/set_work_site_readiness_override", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      updateWorkProjectSettings: async ({ actorUserId, projectId, expectedVersion, readinessMandatory, capacities, requestId }) =>
+        (await request("rpc/update_work_project_settings", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_expected_version: expectedVersion, p_mandatory: readinessMandatory, p_capacities: capacities, p_request_id: requestId,
+        } })).body,
+      readWorkTeams: async ({ actorUserId, projectId }) =>
+        (await request("rpc/read_work_teams", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId,
+        } })).body,
+      readWorkTeamCandidates: async ({ actorUserId, projectId }) =>
+        (await request("rpc/read_work_team_candidates", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId,
+        } })).body,
+      addWorkTeam: async ({ actorUserId, projectId, managerTechnicianId, capacities, requestId }) =>
+        (await request("rpc/add_work_team", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_manager_technician_id: managerTechnicianId, p_capacities: capacities, p_request_id: requestId,
+        } })).body,
+      updateWorkTeam: async ({ actorUserId, teamId, expectedVersion, capacities, requestId }) =>
+        (await request("rpc/update_work_team", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_team_id: teamId, p_expected_version: expectedVersion, p_capacities: capacities, p_request_id: requestId,
+        } })).body,
+      setWorkTeamActive: async ({ actorUserId, teamId, expectedVersion, active, reason, requestId }) =>
+        (await request("rpc/set_work_team_active", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_team_id: teamId, p_expected_version: expectedVersion, p_active: active, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      readWorkDeliveries: async ({ actorUserId, projectId, status }) =>
+        (await request("rpc/read_work_deliveries", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_status: status,
+        } })).body,
+      addWorkDelivery: async ({ actorUserId, siteId, delivery, requestId }) =>
+        (await request("rpc/add_work_delivery", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_site_id: siteId, p_delivery: delivery, p_request_id: requestId,
+        } })).body,
+      updateWorkDelivery: async ({ actorUserId, deliveryId, expectedVersion, changes, requestId }) =>
+        (await request("rpc/update_work_delivery", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_delivery_id: deliveryId, p_expected_version: expectedVersion, p_changes: changes, p_request_id: requestId,
+        } })).body,
     },
     // AI tutor: settings and daily limits only (20261129100000_assistant_tutor.sql). No question or answer is stored.
     assistant: {

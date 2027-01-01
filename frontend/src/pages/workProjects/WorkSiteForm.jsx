@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { newRequestId, validateSiteDraft, workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
+import {
+  newRequestId, SITE_FORM_CONFLICT_MESSAGE, validateSiteDraft, workProjectsApi, workProjectsErrorMessage,
+} from '../../services/workProjectsApi';
 import { asciiDigits, PRECISION_LABELS, SITE_TYPE_LABELS } from './labels';
 import './workProjects.css';
 
@@ -125,7 +127,8 @@ export default function WorkSiteForm({ projectId, areas, equipmentTypes, detail 
     return { draft, found: [...new Set(found.map((problem) => problem.message))] };
   };
 
-  const fail = (failure) => setError(workProjectsErrorMessage(failure));
+  const fail = (failure) => setError(failure?.response?.data?.code === 'WORK_REQUEST_CONFLICT'
+    ? SITE_FORM_CONFLICT_MESSAGE : workProjectsErrorMessage(failure));
 
   const add = async (draft) => {
     const body = { sites: [draft], source: 'manual' };

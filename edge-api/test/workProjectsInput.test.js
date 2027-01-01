@@ -2,11 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  DELIVERY_STATUSES,
+  MANUAL_READINESS_KEYS,
+  READINESS_KEYS,
+  READINESS_STATES,
   WORK_LIMITS,
   WorkProjectsError,
   normalizeAddSitesBody,
   normalizeAreaNames,
   normalizeCreateProject,
+  normalizeDeliveryInput,
+  normalizeOverrideBody,
+  normalizeReadinessBody,
+  normalizeSettingsBody,
+  normalizeTeamActiveBody,
+  normalizeTeamBody,
   normalizeLineBody,
   normalizePhone,
   normalizeReasonBody,
@@ -200,4 +210,103 @@ test("work projects input: reason, line and request id", () => {
   for (const body of [{}, null, { clientRequestId: "short" }, { clientRequestId: "x".repeat(101) }, { clientRequestId: "has space 1" }, { clientRequestId: 12345678 }]) {
     invalid(() => requestIdFrom(request, body));
   }
+});
+
+const RID = "client-req-0001";
+
+test("work projects input: readiness constants follow the plan order", () => {
+  assert.deepEqual(READINESS_KEYS, ["access_confirmed", "install_date_agreed", "ac_delivered", "qty_available",
+    "location_understood", "removal_permitted", "materials_available", "no_blocking_issue"]);
+  assert.deepEqual(MANUAL_READINESS_KEYS, READINESS_KEYS.filter((key) => !["ac_delivered", "no_blocking_issue"].includes(key)));
+  assert.deepEqual(READINESS_STATES, ["not_checked", "ok", "missing", "n_a"]);
+  assert.deepEqual(DELIVERY_STATUSES, ["scheduled", "in_transit", "delivered", "partial", "problem", "cancelled"]);
+});
+
+test("work projects input: readiness body", () => {
+  const body = (extra) => ({ siteIds: [1, 2], conditions: { access_confirmed: "ok" }, clientRequestId: RID, ...extra });
+  assert.deepEqual(normalizeReadinessBody(body({ note: " ملاحظة " })),
+    { siteIds: [1, 2], conditions: { access_confirmed: "ok" }, note: "ملاحظة" });
+  assert.equal(normalizeReadinessBody(body({ siteIds: Array.from({ length: 500 }, (_, i) => i + 1) })).siteIds.length, 500);
+  for (const extra of [
+    { siteIds: [] }, { siteIds: Array.from({ length: 501 }, (_, i) => i + 1) }, { siteIds: [1, 1] }, { siteIds: ["1"] },
+    { siteIds: 1 }, { conditions: {} }, { conditions: null }, { conditions: { ac_delivered: "ok" } },
+    { conditions: { no_blocking_issue: "ok" } }, { conditions: { access_confirmed: "yes" } },
+    { note: "x".repeat(501) }, { extra: 1 },
+  ]) invalid(() => normalizeReadinessBody(body(extra)));
+});
+
+test("work projects input: override sets with a reason and clears with null", () => {
+  assert.deepEqual(normalizeOverrideBody({ reason: " سبب ", clientRequestId: RID }), { reason: "سبب" });
+  assert.deepEqual(normalizeOverrideBody({ reason: null, clientRequestId: RID }), { reason: null });
+  for (const bad of [{}, { reason: "  " }, { reason: 1 }, { reason: "x".repeat(501) }, { reason: null, x: 1 }]) {
+    invalid(() => normalizeOverrideBody(bad));
+  }
+});
+
+test("work projects input: settings body", () => {
+  assert.deepEqual(normalizeSettingsBody({ expectedVersion: 2, capacities: { split: "٥" }, clientRequestId: RID }),
+    { expectedVersion: 2, readinessMandatory: null, capacities: { split: 5 } });
+  assert.deepEqual(normalizeSettingsBody({ expectedVersion: 2, readinessMandatory: ["ac_delivered"] }),
+    { expectedVersion: 2, readinessMandatory: ["ac_delivered"], capacities: null });
+  for (const bad of [
+    { readinessMandatory: [] }, { expectedVersion: 1 }, { expectedVersion: 1, capacities: {} },
+    { expectedVersion: 1, capacities: { split: 0 } }, { expectedVersion: 1, capacities: { split: 101 } },
+    { expectedVersion: 1, capacities: { split: null } }, { expectedVersion: 1, capacities: { "Bad Code": 1 } },
+    { expectedVersion: 1, readinessMandatory: ["other"] },
+    { expectedVersion: 1, readinessMandatory: ["ac_delivered", "ac_delivered"] },
+  ]) invalid(() => normalizeSettingsBody(bad));
+});
+
+test("work projects input: team bodies", () => {
+  assert.deepEqual(normalizeTeamBody({ managerTechnicianId: 5, clientRequestId: RID }),
+    { managerTechnicianId: 5, capacities: null });
+  assert.deepEqual(normalizeTeamBody({ expectedVersion: 1, capacities: { split: "۷", window: null } }, { update: true }),
+    { expectedVersion: 1, capacities: { split: 7, window: null } });
+  invalid(() => normalizeTeamBody({}));
+  invalid(() => normalizeTeamBody({ managerTechnicianId: 5, expectedVersion: 1 }));
+  invalid(() => normalizeTeamBody({ expectedVersion: 1 }, { update: true }));
+  invalid(() => normalizeTeamBody({ expectedVersion: 1, capacities: {} }, { update: true }));
+  invalid(() => normalizeTeamBody({ capacities: { split: 1 } }, { update: true }));
+  assert.deepEqual(normalizeTeamActiveBody({ expectedVersion: 2, active: true }),
+    { expectedVersion: 2, active: true, reason: null });
+  assert.deepEqual(normalizeTeamActiveBody({ expectedVersion: 2, active: false, reason: "سبب" }),
+    { expectedVersion: 2, active: false, reason: "سبب" });
+  for (const bad of [{ active: true }, { expectedVersion: 1 }, { expectedVersion: 1, active: "no" },
+    { expectedVersion: 1, active: false }, { expectedVersion: 1, active: false, reason: " " }]) {
+    invalid(() => normalizeTeamActiveBody(bad));
+  }
+});
+
+test("work projects input: a new delivery", () => {
+  const add = (extra) => normalizeDeliveryInput({ equipmentTypeCode: "split", qty: 2, ...extra }, { ...codes, partial: false });
+  assert.deepEqual(add({}), { equipmentTypeCode: "split", qty: 2 });
+  // The database decides whether a delivered line needs a received quantity.
+  assert.deepEqual(add({ status: "delivered" }), { equipmentTypeCode: "split", qty: 2, status: "delivered" });
+  assert.deepEqual(add({ qty: "١٠٠٠٠", receivedQty: "۳", plannedDate: "2027-02-28", deliveredAt: "2027-02-28T09:30:00+03:00",
+    vehicle: " شاحنة ", driver: "", note: "سطر\nثان" }),
+  { equipmentTypeCode: "split", qty: 10000, receivedQty: 3, plannedDate: "2027-02-28",
+    deliveredAt: "2027-02-28T09:30:00+03:00", vehicle: "شاحنة", driver: null, note: "سطر\nثان" });
+  for (const deliveredAt of ["2027-02-28T09:30Z", "2027-02-28T09:30:15.123Z", "2027-02-28T23:59:59-05:30"]) {
+    assert.equal(add({ deliveredAt }).deliveredAt, deliveredAt);
+  }
+  for (const deliveredAt of ["2027-02-28", "2027-02-28T09:30:00", "2027-02-30T09:30:00Z", "2027-02-28 09:30:00Z",
+    "2027-02-28T24:00:00Z", "2027-02-28T09:60:00Z", "2027-02-28T09:30:00+25:00", 5]) {
+    invalid(() => add({ deliveredAt }), /deliveredAt/);
+  }
+  for (const extra of [
+    { qty: 0 }, { qty: 10001 }, { qty: 1.5 }, { qty: null }, { receivedQty: 0 }, { status: "cancelled" },
+    { status: "lost" }, { status: null }, { plannedDate: "2027-02-30" }, { equipmentTypeCode: "central" },
+    { vehicle: "x".repeat(61) }, { driver: "x".repeat(121) }, { referenceNumber: "x".repeat(61) },
+    { receivingPerson: "x".repeat(121) }, { note: "x".repeat(1001) }, { reason: "x".repeat(501) }, { statusReason: "x" },
+  ]) invalid(() => add(extra));
+  invalid(() => normalizeDeliveryInput({ qty: 1 }, { partial: false }));
+  invalid(() => normalizeDeliveryInput({ equipmentTypeCode: "split" }, { partial: false }));
+});
+
+test("work projects input: delivery changes keep only the keys sent", () => {
+  const change = (raw) => normalizeDeliveryInput(raw, { partial: true });
+  assert.deepEqual(change({ status: "cancelled", reason: "سبب" }), { status: "cancelled", reason: "سبب" });
+  assert.deepEqual(change({ plannedDate: null, deliveredAt: null, receivedQty: null, note: "" }),
+    { plannedDate: null, deliveredAt: null, receivedQty: null, note: null });
+  for (const bad of [{}, null, { equipmentTypeCode: "split" }, { qty: null }, { x: 1 }]) invalid(() => change(bad));
 });

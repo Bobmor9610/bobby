@@ -2,7 +2,7 @@ import React from 'react';
 import { Route, Routes } from 'react-router-dom';
 import WorkProjectShell, { projectDay, riyadhDate } from './WorkProjectShell';
 import { workProjectsApi } from '../../services/workProjectsApi';
-import { click, renderAt } from './testUtils';
+import { click, renderAt, type } from './testUtils';
 
 // CRA's Jest cannot resolve react-router-dom v7's `react-router/dom` export.
 jest.mock('react-router-dom', () => {
@@ -12,7 +12,8 @@ jest.mock('react-router-dom', () => {
 });
 jest.mock('../../services/workProjectsApi', () => ({
   ...jest.requireActual('../../services/workProjectsApi'),
-  workProjectsApi: { read: jest.fn(), listSites: jest.fn(), readSite: jest.fn() },
+  workProjectsApi: { read: jest.fn(), listSites: jest.fn(), readSite: jest.fn(), listDeliveries: jest.fn(),
+    listTeams: jest.fn(), updateSettings: jest.fn() },
 }));
 
 const DATA = {
@@ -33,7 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => { jest.useRealTimers(); document.body.innerHTML = ''; });
 
-it('shows the header, the totals and the mockup sidebar with only home and sites live', async () => {
+it('shows the header, the totals and the mockup sidebar with the shipped entries live', async () => {
   const { container, unmount } = await open('/admin/work-projects/7');
   expect(workProjectsApi.read).toHaveBeenCalledWith('7');
   expect(container.querySelector('h1').textContent).toBe('مشروع مدارس القطيف');
@@ -43,11 +44,13 @@ it('shows the header, the totals and the mockup sidebar with only home and sites
     .toEqual(['122المواقع', '820الوحدات المخططة', '312الوحدات المركبة']);
   const side = container.querySelector('.work-side');
   expect(Array.from(side.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]))
-    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites']]);
+    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites'],
+      ['التوريد', '/admin/work-projects/7/deliveries'], ['الفرق', '/admin/work-projects/7/teams'],
+      ['الإعدادات', '/admin/work-projects/7/settings']]);
   expect(side.querySelector('a.active').textContent).toBe('الرئيسية');
   expect(Array.from(side.querySelectorAll('.work-side-soon')).map((entry) => entry.firstChild.textContent))
-    .toEqual(['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'التوريد', 'الفحص والشهادات', 'الفرق', 'التقارير', 'الإعدادات']);
-  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(8);
+    .toEqual(['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'الفحص والشهادات', 'التقارير']);
+  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(5);
   await unmount();
 });
 
@@ -59,6 +62,51 @@ it('routes to the site pages without reading the project again', async () => {
   expect(workProjectsApi.listSites).toHaveBeenCalledWith(7);
   expect(container.querySelector('.work-kpi')).toBeNull();
   expect(workProjectsApi.read).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+it('opens the deliveries tab on its route with a link from a delivery to its site', async () => {
+  workProjectsApi.listDeliveries.mockReset().mockResolvedValue({
+    deliveries: [{ id: 5, siteId: 3, siteCode: '90001', siteName: 'مدرسة الجش', code: 'split', labelAr: 'سبليت', qty: 2,
+      status: 'scheduled', version: 1 }],
+    counts: { scheduled: 1 },
+  });
+  const { container, unmount } = await open('/admin/work-projects/7/deliveries');
+  expect(container.querySelector('.work-side a.active').textContent).toBe('التوريد');
+  expect(container.querySelector('tbody a').getAttribute('href')).toBe('/admin/work-projects/7/sites/3');
+  await unmount();
+});
+
+it('opens the teams tab on its route', async () => {
+  workProjectsApi.listTeams.mockReset().mockResolvedValue({ teams: [] });
+  const { container, unmount } = await open('/admin/work-projects/7/teams');
+  expect(container.querySelector('.work-side a.active').textContent).toBe('الفرق');
+  expect(container.querySelector('main h2').textContent).toBe('الفرق');
+  expect(workProjectsApi.listTeams).toHaveBeenCalledWith(7);
+  await unmount();
+});
+
+it('reads the project again after the settings are saved, and keeps it when that read fails', async () => {
+  const project = { ...DATA.project, version: 1, readinessMandatory: [] };
+  const equipmentTypes = [{ code: 'split', labelAr: 'سبليت', defaultDailyCapacity: 6 }];
+  workProjectsApi.read.mockResolvedValueOnce({ ...DATA, project, equipmentTypes })
+    .mockResolvedValueOnce({ ...DATA, project: { ...project, version: 2 }, equipmentTypes: [{ ...equipmentTypes[0], defaultDailyCapacity: 8 }] })
+    .mockRejectedValueOnce({ response: { data: { code: 'WORK_UNAVAILABLE' } } });
+  workProjectsApi.updateSettings.mockReset().mockResolvedValue({});
+  const { container, unmount } = await open('/admin/work-projects/7/settings');
+  const capacity = () => container.querySelector('[name="capacity-split"]');
+  const save = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'حفظ');
+  expect(container.querySelector('.work-side a.active').textContent).toBe('الإعدادات');
+  await type(capacity(), '8');
+  await click(save());
+  expect(workProjectsApi.read).toHaveBeenCalledTimes(2);
+  expect(capacity().value).toBe('8');
+  expect(save().disabled).toBe(true);
+  await type(capacity(), '9');
+  await click(save());
+  expect(workProjectsApi.updateSettings.mock.calls[1][1].expectedVersion).toBe(2);
+  expect(container.querySelector('h1').textContent).toBe(DATA.project.name);
+  expect(container.querySelector('main [role="alert"]').textContent).toContain('الخدمة غير متاحة');
   await unmount();
 });
 
