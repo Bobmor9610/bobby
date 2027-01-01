@@ -213,8 +213,9 @@ begin
   res := public.set_work_site_readiness(990102, p, array[s2, s1], '{"access_confirmed": "ok"}', ' by phone ', 'wp2-rd-0001');
   assert (select jsonb_agg((x->>'id')::bigint) from jsonb_array_elements(res->'sites') x) = jsonb_build_array(s1, s2),
     res::text;
-  assert res->'sites'->0->>'status' = 'new' and res->'sites'->0->'readiness'->'unchecked'
-    = '["install_date_agreed", "ac_delivered", "qty_available"]', res::text;
+  assert res->'sites'->0 = jsonb_build_object('id', s1, 'status', 'new', 'ready', false, 'blocked', false), res::text;
+  assert public.read_work_site(990102, s1)->'readiness'->'unchecked'
+    = '["install_date_agreed", "ac_delivered", "qty_available"]', 'unchecked after the first write';
   assert public.set_work_site_readiness(990102, p, array[s2, s1], '{"access_confirmed": "ok"}', ' by phone ',
     'wp2-rd-0001') = res, 'readiness replay';
   assert (select count(*) from public.work_site_events where site_id in (s1, s2) and action = 'readiness_set'
@@ -274,7 +275,8 @@ begin
 
   -- All manual mandatory ok: ready only once ac_delivered is not mandatory (or delivered).
   res := public.set_work_site_readiness(990102, p, array[s1], '{"qty_available": "ok"}', null, 'wp2-rd-0005');
-  assert res->'sites'->0->'readiness'->'unchecked' = '["ac_delivered"]' and res->'sites'->0->>'status' = 'new', res::text;
+  assert res->'sites'->0->>'status' = 'new' and res->'sites'->0->>'ready' = 'false'
+    and public.read_work_site(990102, s1)->'readiness'->'unchecked' = '["ac_delivered"]', res::text;
   v := (public.read_work_project(990102, p)->'project'->>'version')::int;
   res := public.update_work_project_settings(990102, p, v,
     array['no_blocking_issue', 'qty_available', 'access_confirmed', 'install_date_agreed'], null, 'wp2-set-0001');
@@ -293,7 +295,7 @@ begin
   -- n_a counts as satisfied.
   res := public.set_work_site_readiness(990102, p, array[s2], '{"install_date_agreed": "ok", "qty_available": "n_a"}',
     null, 'wp2-rd-0007');
-  assert res->'sites'->0->'readiness'->>'ready' = 'true' and res->'sites'->0->>'status' = 'ready', res::text;
+  assert res->'sites'->0 = jsonb_build_object('id', s2, 'status', 'ready', 'ready', true, 'blocked', false), res::text;
   assert (select count(*) from public.work_site_events where project_id = p and site_id is null and action = 'settings_changed'
     and before = '{"readinessMandatory": ["access_confirmed", "install_date_agreed", "ac_delivered", "qty_available",
       "no_blocking_issue"]}'
@@ -413,7 +415,7 @@ begin
   res := public.set_work_site_readiness(990106, p, array[s1], '{"qty_available": "ok"}', null, 'wp2-tm-0001');
   assert (select actor_user_id from public.work_site_events where site_id = s1 and action = 'readiness_set'
     order by id desc limit 1) = 990106, 'team manager event';
-  assert (select x->>'setByName' from jsonb_array_elements(res->'sites'->0->'readiness'->'conditions') x
+  assert (select x->>'setByName' from jsonb_array_elements(public.read_work_site(990102, s1)->'readiness'->'conditions') x
     where x->>'key' = 'qty_available') = 'Synthetic Team Manager', res::text;
   v := (public.read_work_project(990102, p)->'project'->>'version')::int;
   foreach q in array array[

@@ -251,8 +251,10 @@ begin
         after_values, clean_note);
     end if;
     readiness := public.work_site_readiness_json(current_site);
-    sites := array_append(sites, jsonb_build_object('id', current_site, 'readiness', readiness,
-      'status', public.work_site_status_with(current_site, (readiness->>'ready')::boolean)));
+    -- A summary only: up to 500 sites, and callers read the conditions from the site.
+    sites := array_append(sites, jsonb_build_object('id', current_site,
+      'status', public.work_site_status_with(current_site, (readiness->>'ready')::boolean),
+      'ready', readiness->'ready', 'blocked', readiness->'blocked'));
   end loop;
 
   result := jsonb_build_object('sites', to_jsonb(sites));

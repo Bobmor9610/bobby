@@ -341,8 +341,10 @@ test.describe('Work projects on Staging (operations manager)', () => {
     if (canWrite) {
       await signInAs(page, 'technician');
       const allowed = await expectOk(await write('ok'));
-      expect(allowed.sites[0].readiness.conditions.find((c) => c.key === 'location_understood')).toMatchObject({ state: 'ok' });
+      expect(allowed.sites[0]).toMatchObject({ id: site.id, ready: expect.any(Boolean), blocked: expect.any(Boolean) });
       await signInAs(page, 'operationsManager');
+      const { readiness } = await expectOk(await api(page, 'GET', `/work-sites/${site.id}`));
+      expect(readiness.conditions.find((c) => c.key === 'location_understood')).toMatchObject({ state: 'ok' });
       await page.goto(`${BASE}/${projectId}/teams`);
     }
 
