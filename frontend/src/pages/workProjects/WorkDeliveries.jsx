@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { DELIVERY_STATUS_LABELS, workProjectsApi } from '../../services/workProjectsApi';
 import { asciiDigits, riyadhTime } from './labels';
-import ReasonDialog from './ReasonDialog';
+import ReasonDialog, { closeOnEscape } from './ReasonDialog';
 import useWorkCommand from './useWorkCommand';
 import './workProjects.css';
 
@@ -35,6 +36,7 @@ const nextStatuses = ({ status, qty }) => {
 function PartialDialog({ delivery, busy, error, onConfirm, onClose }) {
   const [received, setReceived] = useState('');
   const [problem, setProblem] = useState('');
+  const title = `${DELIVERY_STATUS_LABELS.partial}: ${delivery.labelAr} ${delivery.qty}`;
   const confirm = () => {
     const number = whole(received);
     if (!(number >= 1 && number < delivery.qty)) { setProblem(`الكمية المستلمة من 1 إلى ${delivery.qty - 1}.`); return; }
@@ -42,14 +44,14 @@ function PartialDialog({ delivery, busy, error, onConfirm, onClose }) {
     onConfirm(number);
   };
   return (
-    <div aria-label="توريد جزئي" className="panel work-dialog" role="dialog">
-      <h3>توريد جزئي</h3>
+    <div aria-label={title} className="panel work-dialog" onKeyDown={closeOnEscape(onClose, busy)} role="dialog">
+      <h3>{title}</h3>
       <label className="work-file">
         الكمية المستلمة
-        <input inputMode="numeric" name="receivedQty" onChange={(event) => setReceived(event.target.value)} value={received} />
+        <input autoFocus inputMode="numeric" name="receivedQty" onChange={(event) => setReceived(event.target.value)} value={received} />
       </label>
-      {problem ? <p className="work-error">{problem}</p> : null}
-      {error ? <p className="work-error">{error}</p> : null}
+      {problem ? <p className="work-error" role="alert">{problem}</p> : null}
+      {error ? <p className="work-error" role="alert">{error}</p> : null}
       <div className="work-actions">
         <button className="btn-primary" disabled={busy} onClick={confirm} type="button">تأكيد</button>
         <button className="btn-light" disabled={busy} onClick={onClose} type="button">رجوع</button>
@@ -105,8 +107,11 @@ function AddForm({ equipmentTypes, busy, onSave, onClose }) {
   );
 }
 
-// AC deliveries (design §8), of one site (with siteId, which also offers «إضافة توريد») or of a project.
-export default function WorkDeliveries({ deliveries, equipmentTypes, siteId, readOnly = false, onChanged }) {
+// AC deliveries (design §8), of one site (with siteId, which also offers «إضافة توريد») or of a
+// project, where each row names its site and links to it.
+export default function WorkDeliveries({
+  deliveries, equipmentTypes, siteId, readOnly = false, emptyText = 'لا يوجد توريد بعد.', onChanged,
+}) {
   // null, { kind: 'add' } or { kind: a status that asks a question, delivery }.
   const [panel, setPanel] = useState(null);
   const [notice, setNotice] = useState('');
@@ -149,11 +154,13 @@ export default function WorkDeliveries({ deliveries, equipmentTypes, siteId, rea
 
   return (
     <section className="panel work-deliveries">
-      <div className="work-title-row">
-        <h3>التوريد</h3>
-        {siteId && !readOnly && panel?.kind !== 'add'
-          ? <button className="btn-light" onClick={() => open({ kind: 'add' })} type="button">إضافة توريد</button> : null}
-      </div>
+      {siteId ? (
+        <div className="work-title-row">
+          <h3>التوريد</h3>
+          {!readOnly && panel?.kind !== 'add'
+            ? <button className="btn-light" onClick={() => open({ kind: 'add' })} type="button">إضافة توريد</button> : null}
+        </div>
+      ) : null}
       {notice ? <p className="work-notice" role="status">{notice}</p> : null}
       {error && !dialog ? <p className="work-error" role="alert">{error}</p> : null}
       {panel?.kind === 'add' ? <AddForm busy={busy} equipmentTypes={equipmentTypes} onClose={() => open(null)} onSave={add} /> : null}
@@ -182,6 +189,7 @@ export default function WorkDeliveries({ deliveries, equipmentTypes, siteId, rea
           <table>
             <thead>
               <tr>
+                {siteId ? null : <th>الموقع</th>}
                 <th>النوع</th><th>الكمية</th><th>المستلم</th><th>التاريخ المخطط</th><th>الحالة</th><th>المركبة/السائق</th><th>المرجع</th>
                 {readOnly ? null : <th aria-label="الإجراءات" />}
               </tr>
@@ -189,8 +197,17 @@ export default function WorkDeliveries({ deliveries, equipmentTypes, siteId, rea
             <tbody>
               {deliveries.map((delivery) => {
                 const moves = nextStatuses(delivery);
+                // Tells the row actions of one delivery from another's for a screen reader.
+                const name = [`${delivery.labelAr} ${delivery.qty}`, delivery.plannedDate, !siteId && delivery.siteCode]
+                  .filter(Boolean).join('، ');
                 return (
                   <tr key={delivery.id}>
+                    {siteId ? null : (
+                      <td>
+                        <Link relative="route" to={`../sites/${delivery.siteId}`}>{delivery.siteName || delivery.siteCode}</Link>
+                        {delivery.siteCode ? <small>{delivery.siteCode}</small> : null}
+                      </td>
+                    )}
                     <td>{delivery.labelAr}</td>
                     <td>{delivery.qty}</td>
                     <td>
@@ -215,10 +232,17 @@ export default function WorkDeliveries({ deliveries, equipmentTypes, siteId, rea
                       <td>
                         {moves.length ? (
                           <details className="work-row-menu">
-                            <summary>تغيير الحالة</summary>
+                            <summary aria-label={`تغيير الحالة: ${name}`}>تغيير الحالة</summary>
                             <div className="work-actions">
                               {moves.map((status) => (
-                                <button className="btn-light" disabled={busy} key={status} onClick={() => choose(delivery, status)} type="button">
+                                <button
+                                  aria-label={`${DELIVERY_STATUS_LABELS[status]}: ${name}`}
+                                  className="btn-light"
+                                  disabled={busy}
+                                  key={status}
+                                  onClick={(event) => { event.currentTarget.closest('details').open = false; choose(delivery, status); }}
+                                  type="button"
+                                >
                                   {DELIVERY_STATUS_LABELS[status]}
                                 </button>
                               ))}
@@ -233,7 +257,7 @@ export default function WorkDeliveries({ deliveries, equipmentTypes, siteId, rea
             </tbody>
           </table>
         </div>
-      ) : <p className="work-muted">لا يوجد توريد بعد.</p>}
+      ) : <p className="work-muted">{emptyText}</p>}
     </section>
   );
 }

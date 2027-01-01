@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
 import { PROJECT_STATUS_LABELS } from './labels';
+import WorkDeliveriesPage from './WorkDeliveriesPage';
 import WorkSitePage from './WorkSitePage';
 import WorkSitesPage from './WorkSitesPage';
 import './workProjects.css';
 
-// Entries of the approved mockup (screen 1) whose plans have not shipped yet.
-const SOON = ['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'التوريد', 'الفحص والشهادات', 'الفرق', 'التقارير', 'الإعدادات'];
+// The entries of the approved mockup (screen 1) after «المواقع»; one without a route has not shipped yet.
+const NAV = [['لوحة التخطيط'], ['اليوم'], ['المشاكل والملاحظات'], ['التوريد', 'deliveries'], ['الفحص والشهادات'], ['الفرق'], ['التقارير'], ['الإعدادات']];
 const DAY_MS = 86_400_000;
 
 export const riyadhDate = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
@@ -86,13 +87,16 @@ export default function WorkProjectShell() {
         <h2>{project.name}</h2>
         <NavLink end to={root}>الرئيسية</NavLink>
         <NavLink to={`${root}/sites`}>المواقع<small>{totals.sites}</small></NavLink>
-        {SOON.map((label) => <span className="work-side-soon" key={label}>{label}<small>قريباً</small></span>)}
+        {NAV.map(([label, path]) => (path
+          ? <NavLink key={label} to={`${root}/${path}`}>{label}</NavLink>
+          : <span className="work-side-soon" key={label}>{label}<small>قريباً</small></span>))}
       </nav>
       <main className="work-main">
         <ProjectHeader project={project} />
         <Routes>
           <Route index element={<Totals totals={totals} />} />
           <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
+          <Route path="deliveries" element={<WorkDeliveriesPage equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="sites/:siteId" element={<WorkSitePage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
         </Routes>
       </main>

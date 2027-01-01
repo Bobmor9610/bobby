@@ -37,6 +37,10 @@ export const choose = async (field, value) => {
   });
 };
 
+export const press = async (element, key) => {
+  await act(async () => { element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+};
+
 export const pickFile = async (input, file) => {
   Object.defineProperty(input, 'files', { configurable: true, value: [file] });
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });

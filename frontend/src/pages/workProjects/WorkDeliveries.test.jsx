@@ -1,7 +1,7 @@
 import React from 'react';
 import WorkDeliveries from './WorkDeliveries';
 import { workProjectsApi } from '../../services/workProjectsApi';
-import { choose, click, renderAt, type } from './testUtils';
+import { choose, click, press, renderAt, type } from './testUtils';
 
 // CRA's Jest cannot resolve react-router-dom v7's `react-router/dom` export.
 jest.mock('react-router-dom', () => {
@@ -158,4 +158,50 @@ it('has no add form without a site and no writes when read only', async () => {
   const readOnly = await open({ readOnly: true });
   expect(readOnly.container.querySelectorAll('button')).toHaveLength(0);
   await readOnly.unmount();
+});
+
+it.each(['توريد جزئي', 'مشكلة'])('focuses the first field of the %s dialog, names the delivery and closes on Escape', async (label) => {
+  const view = await open();
+  await click(view.button(label));
+  expect(view.dialog().getAttribute('aria-label')).toBe(`${label}: سبليت 12`);
+  const first = view.dialog().querySelector('input, textarea');
+  expect(document.activeElement).toBe(first);
+  await click(view.button('تأكيد', view.dialog()));
+  expect(view.dialog().querySelector('[role="alert"]')).not.toBeNull();
+  await press(first, 'Escape');
+  expect(view.dialog()).toBeNull();
+  expect(workProjectsApi.updateDelivery).not.toHaveBeenCalled();
+  await view.unmount();
+});
+
+it('closes the row menu after an action', async () => {
+  const view = await open();
+  const menu = view.container.querySelector('.work-row-menu');
+  menu.open = true;
+  await click(view.button('مشكلة'));
+  expect(menu.open).toBe(false);
+  await view.unmount();
+});
+
+it('names the row actions after the delivery', async () => {
+  const view = await open({ deliveries: [row(), row({ id: 6, plannedDate: '2027-01-12' })] });
+  expect(Array.from(view.container.querySelectorAll('summary')).map((s) => s.getAttribute('aria-label')))
+    .toEqual(['تغيير الحالة: سبليت 12، 2027-01-10', 'تغيير الحالة: سبليت 12، 2027-01-12']);
+  expect(view.container.querySelector('.work-row-menu button').getAttribute('aria-label'))
+    .toBe('في الطريق: سبليت 12، 2027-01-10');
+  await view.unmount();
+});
+
+it('shows a site column linking to the site only without siteId', async () => {
+  const deliveries = [row({ siteCode: '53328', siteName: 'ثانوية القطيف' })];
+  const tab = await open({ siteId: undefined, deliveries });
+  expect(tab.container.querySelector('thead th').textContent).toBe('الموقع');
+  expect(tab.container.querySelector('tbody a').textContent).toBe('ثانوية القطيف');
+  expect(tab.container.querySelector('tbody a').getAttribute('href')).toBe('/sites/51');
+  expect(tab.container.querySelector('summary').getAttribute('aria-label')).toContain('53328');
+  await tab.unmount();
+  const page = await open({ deliveries });
+  expect(page.container.querySelector('thead th').textContent).toBe('النوع');
+  expect(page.container.querySelector('tbody a')).toBeNull();
+  await page.unmount();
 });

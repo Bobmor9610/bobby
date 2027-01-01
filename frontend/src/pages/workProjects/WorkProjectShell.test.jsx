@@ -12,7 +12,7 @@ jest.mock('react-router-dom', () => {
 });
 jest.mock('../../services/workProjectsApi', () => ({
   ...jest.requireActual('../../services/workProjectsApi'),
-  workProjectsApi: { read: jest.fn(), listSites: jest.fn(), readSite: jest.fn() },
+  workProjectsApi: { read: jest.fn(), listSites: jest.fn(), readSite: jest.fn(), listDeliveries: jest.fn() },
 }));
 
 const DATA = {
@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 afterEach(() => { jest.useRealTimers(); document.body.innerHTML = ''; });
 
-it('shows the header, the totals and the mockup sidebar with only home and sites live', async () => {
+it('shows the header, the totals and the mockup sidebar with home, sites and deliveries live', async () => {
   const { container, unmount } = await open('/admin/work-projects/7');
   expect(workProjectsApi.read).toHaveBeenCalledWith('7');
   expect(container.querySelector('h1').textContent).toBe('مشروع مدارس القطيف');
@@ -43,11 +43,12 @@ it('shows the header, the totals and the mockup sidebar with only home and sites
     .toEqual(['122المواقع', '820الوحدات المخططة', '312الوحدات المركبة']);
   const side = container.querySelector('.work-side');
   expect(Array.from(side.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]))
-    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites']]);
+    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites'],
+      ['التوريد', '/admin/work-projects/7/deliveries']]);
   expect(side.querySelector('a.active').textContent).toBe('الرئيسية');
   expect(Array.from(side.querySelectorAll('.work-side-soon')).map((entry) => entry.firstChild.textContent))
-    .toEqual(['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'التوريد', 'الفحص والشهادات', 'الفرق', 'التقارير', 'الإعدادات']);
-  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(8);
+    .toEqual(['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'الفحص والشهادات', 'الفرق', 'التقارير', 'الإعدادات']);
+  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(7);
   await unmount();
 });
 
@@ -59,6 +60,18 @@ it('routes to the site pages without reading the project again', async () => {
   expect(workProjectsApi.listSites).toHaveBeenCalledWith(7);
   expect(container.querySelector('.work-kpi')).toBeNull();
   expect(workProjectsApi.read).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+it('opens the deliveries tab on its route with a link from a delivery to its site', async () => {
+  workProjectsApi.listDeliveries.mockReset().mockResolvedValue({
+    deliveries: [{ id: 5, siteId: 3, siteCode: '90001', siteName: 'مدرسة الجش', code: 'split', labelAr: 'سبليت', qty: 2,
+      status: 'scheduled', version: 1 }],
+    counts: { scheduled: 1 },
+  });
+  const { container, unmount } = await open('/admin/work-projects/7/deliveries');
+  expect(container.querySelector('.work-side a.active').textContent).toBe('التوريد');
+  expect(container.querySelector('tbody a').getAttribute('href')).toBe('/admin/work-projects/7/sites/3');
   await unmount();
 });
 
