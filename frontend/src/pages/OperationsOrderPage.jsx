@@ -6,6 +6,7 @@ import AwOrderFinanceSummary from '../components/awFinance/AwOrderFinanceSummary
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
+import { orderNumberId } from '../services/customerPaidOrdersApi';
 import { getOrderDisplayStatus, getOrderSoId } from '../utils/internalOrders';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
@@ -75,7 +76,7 @@ export default function OperationsOrderPage() {
           orderId={orderId}
         />
       </section>
-      <CustomerPaidOrderPanel order={String(shownOrder?.id) === String(orderId) ? shownOrder : null} />
+      <CustomerPaidOrderPanel order={orderNumberId(shownOrder?.id) === orderNumberId(orderId) ? shownOrder : null} />
       {FINANCE_CHIP_ROLES.includes(user?.role) ? <AwOrderFinanceSummary orderId={orderId} lang={lang} /> : null}
     </section>
   );

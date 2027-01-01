@@ -19,7 +19,8 @@ jest.mock('../repositories/additionalWorksRepository', () => ({ __esModule: true
 global.IS_REACT_ACT_ENVIRONMENT = true;
 if (!global.crypto?.getRandomValues) Object.defineProperty(global, 'crypto', { value: require('crypto').webcrypto });
 
-const SOURCE = { id: '7', requestNumber: 'SO-7', status: 'completed', deliveryDate: '2026-12-20', acType: 'split', acCount: 2,
+// The orders API answers `ORD-<n>`; the customer-paid-orders API takes and returns numbers.
+const SOURCE = { id: 'ORD-7', requestNumber: 'SO-7', status: 'completed', deliveryDate: '2026-12-20', acType: 'split', acCount: 2,
   customerName: 'سالم', phone: '0500000000', secondaryPhone: '', city: 'الدمام', district: 'الفيصلية', addressText: 'شارع 1', mapLink: 'https://maps.example/x' };
 const item = (id, kind, acType, price, labelAr) => ({ id, kind, acType, referenceUnitPrice: price, labelAr, status: 'active', quantityKind: 'integer', maxQuantity: 10 });
 const CATALOG = { vatRate: 0.15, items: [item(1, 'installation', 'split', 150, 'تركيب سبليت'), item(2, 'installation', 'window', 100, 'تركيب شباك'), item(3, 'extra', null, 33.33, 'نحاس إضافي')] };
@@ -43,7 +44,7 @@ const type = async (name, value) => {
 const save = () => click(button('حفظ الطلب'));
 const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((el) => el.textContent).join(' ');
 const total = () => host.querySelector('[data-testid="cpo-total"]').textContent;
-const mount = async (search = '?source=7') => {
+const mount = async (search = '?source=ORD-7') => {
   await act(async () => {
     root.render(<MemoryRouter initialEntries={[`/customer-service/paid-installation/new${search}`]}><Where />
       <Routes><Route path="/customer-service/paid-installation/new" element={<CustomerPaidOrderCreate />} />
@@ -72,6 +73,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 test('prefills the customer from the source and offers only its AC type for installation', async () => {
   await mount();
   expect(field('name').value).toBe('سالم');
+  expect([...host.querySelectorAll('a')].find((a) => a.textContent === 'العودة إلى الطلب').getAttribute('href')).toBe('/customer-service/orders/ORD-7');
   expect(field('phone').value).toBe('0500000000');
   expect(field('address').value).toBe('شارع 1');
   expect(field('district').value).toBe('الفيصلية');
@@ -113,14 +115,14 @@ test('shows a live total with VAT and requires a reason for a discount or a cust
   await save();
   expect(apiClient.post).toHaveBeenCalledTimes(1);
   expect(apiClient.post.mock.calls[0][1]).toEqual({
-    sourceOrderId: '7', buyerKind: 'individual', preferredDate: SOON,
+    sourceOrderId: 7, buyerKind: 'individual', preferredDate: SOON,
     customer: { name: 'سالم', phone: '0500000000', city: 'الدمام', district: 'الفيصلية', address: 'شارع 1', mapLink: 'https://maps.example/x' },
     lines: [
       { catalogItemId: 1, quantity: '2', discountRequested: '100.00', discountReason: 'خصم متفق عليه' },
       { customLabel: 'كرسي خارجي', quantity: '1', unitPrice: '50.00', reason: 'طلب العميل' },
     ],
   });
-  expect(location.pathname).toBe('/customer-service/orders/50');
+  expect(location.pathname).toBe('/customer-service/orders/ORD-50');
 });
 
 test('reuses the idempotency key on retry and takes a new one after an edit', async () => {

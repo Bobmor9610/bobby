@@ -80,13 +80,13 @@ const TODAY_HTML = '<section class="page-shell operations-order-page" dir="ltr">
   + '<p class="eyebrow">Order details</p><h1>7</h1></div><a class="btn-light" href="/operations-manager/daily" data-discover="true">Back to tasks</a></div>'
   + '<section class="panel operations-order-page-content"><div></div></section></section>';
 const ALL_ON = { awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, isSystemOwner: false };
-const mountOrder = async (role) => {
+const mountOrder = async (role, orderId = '7') => {
   mockRole = role;
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={['/operations-manager/orders/7']}>
+    root.render(<MemoryRouter initialEntries={[`/operations-manager/orders/${orderId}`]}>
       <Routes><Route path="/operations-manager/orders/:orderId" element={<OperationsOrderPage />} /></Routes></MemoryRouter>);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -146,11 +146,13 @@ test('customer service never mounts the chip and never calls /api/aw/status', as
 });
 
 // Paid installation: the page hands the freshly loaded order to the panel.
-test.each([['7', true], ['8', false]])('a loaded order %s reaches the paid installation panel only when it is the page order', async (id, shown) => {
-  awRepository.status.mockResolvedValue({ awHttp: false, awWrites: false });
-  mockLoadedOrder = { id };
-  const { host, unmount } = await mountOrder('operations_manager');
-  mockLoadedOrder = null;
-  expect(Boolean(host.querySelector('[data-testid="cpo-panel"]'))).toBe(shown);
-  unmount();
-});
+// The loaded order's id is `ORD-<n>`; the route may carry it with or without the prefix.
+test.each([['50', 'ORD-50', true], ['ORD-50', 'ORD-50', true], ['ORD-7', 'ORD-7', true], ['50', 'ORD-8', false]])(
+  'route /orders/%s with loaded order %s: paid installation panel shown %s', async (route, id, shown) => {
+    awRepository.status.mockResolvedValue({ awHttp: false, awWrites: false });
+    mockLoadedOrder = { id };
+    const { host, unmount } = await mountOrder('operations_manager', route);
+    mockLoadedOrder = null;
+    expect(Boolean(host.querySelector('[data-testid="cpo-panel"]'))).toBe(shown);
+    unmount();
+  });

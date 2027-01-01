@@ -1,5 +1,6 @@
 import apiClient from './api';
 import { newAwIdempotencyKey } from '../utils/additionalWorks';
+import { getOperationsOrderRoute } from '../utils/operations/taskRoutes';
 
 // Customer-paid installation orders (Worker contract: API.md "customer-paid-orders").
 export const CUSTOMER_PAID_SOURCE = 'customer_paid';
@@ -11,9 +12,11 @@ export const customerPaidErrorMessage = (error) => error?.response?.data?.messag
 
 const workspaceOf = (role) => (role === 'operations_manager' ? '/operations-manager' : '/customer-service');
 
-export const customerPaidOrderPath = (role, orderId) => (role === 'admin'
-  ? `/admin/operations/orders/${orderId}`
-  : `${workspaceOf(role)}/orders/${orderId}`);
+// The orders API names an order `ORD-<n>`; the customer-paid-orders API takes and returns the number.
+export const orderNumberId = (id) => Number(String(id ?? '').trim().replace(/^ORD-/i, ''));
+
+// Links use the orders API form, like the rest of the app.
+export const customerPaidOrderPath = (role, orderId) => getOperationsOrderRoute(role, `ORD-${orderNumberId(orderId)}`);
 
 export const customerPaidCreatePath = (role, sourceId) => (
   `${role === 'admin' ? '/admin' : workspaceOf(role)}/paid-installation/new?source=${sourceId}`);
@@ -34,13 +37,13 @@ export function createCommandKeys() {
 
 export function createCustomerPaidOrdersApi(client) {
   const base = '/customer-paid-orders';
-  const path = (id) => `${base}/${encodeURIComponent(String(id).replace(/^ORD-/i, ''))}`;
+  const path = (id) => `${base}/${orderNumberId(id)}`;
   const post = async (url, body, key) => (await client.post(url, body, { headers: { 'Idempotency-Key': key } })).data;
   return {
     status: async () => (await client.get(`${base}/status`)).data,
     read: async (id) => (await client.get(path(id))).data,
     listBySource: async (sourceOrderId) => (await client.get(base, {
-      params: { sourceOrderId: String(sourceOrderId).replace(/^ORD-/i, '') },
+      params: { sourceOrderId: String(orderNumberId(sourceOrderId)) },
     })).data.orders || [],
     create: (body, key) => post(base, body, key),
     submit: (id, key) => post(`${path(id)}/submit`, {}, key),

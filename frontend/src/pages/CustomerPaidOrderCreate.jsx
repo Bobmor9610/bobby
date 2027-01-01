@@ -5,7 +5,7 @@ import coreRepository from '../repositories/coreRepository';
 import catalogRepository from '../repositories/additionalWorksRepository';
 import { isPaidInstallationSource } from '../components/CustomerPaidOrderPanel';
 import {
-  createCommandKeys, customerPaidErrorMessage, customerPaidOrderPath, customerPaidOrdersApi as api,
+  createCommandKeys, customerPaidErrorMessage, customerPaidOrderPath, customerPaidOrdersApi as api, orderNumberId,
 } from '../services/customerPaidOrdersApi';
 import {
   formatSar, fromHalalas, isMoneyText, isQuantityText, normalizeDecimalInput, normalizeMoneyInput, toHalalas, toHundredths,
@@ -104,7 +104,7 @@ function buildBody({ source, customer, preferredDate, lines, items }) {
   }
   return {
     body: {
-      ...(source ? { sourceOrderId: source.id } : {}), buyerKind: 'individual', customer: fields, preferredDate, lines: built,
+      ...(source ? { sourceOrderId: orderNumberId(source.id) } : {}), buyerKind: 'individual', customer: fields, preferredDate, lines: built,
     },
   };
 }

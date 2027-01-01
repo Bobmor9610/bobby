@@ -16,8 +16,9 @@ jest.mock('../services/api', () => ({ __esModule: true, default: { get: jest.fn(
 global.IS_REACT_ACT_ENVIRONMENT = true;
 if (!global.crypto?.getRandomValues) Object.defineProperty(global, 'crypto', { value: require('crypto').webcrypto });
 
-const DELIVERY = { id: '7', status: 'completed', deliveryDate: '2026-12-20', closurePolicy: 'provider_otp', phone: '0500000000', acType: 'split', acCount: 3 };
-const PAID = { id: '50', status: 'pending', orderSourceCode: 'customer_paid', source: 'customer_paid', technicianId: '4' };
+// Production id shapes: the orders API answers `ORD-<n>`, the customer-paid-orders API numbers.
+const DELIVERY = { id: 'ORD-7', status: 'completed', deliveryDate: '2026-12-20', closurePolicy: 'provider_otp', phone: '0500000000', acType: 'split', acCount: 3 };
+const PAID = { id: 'ORD-50', status: 'pending', orderSourceCode: 'customer_paid', source: 'customer_paid', technicianId: '4' };
 const read = (over = {}, order = {}) => ({
   order: { id: 50, requestNumber: 'CPO-2027-000001', status: 'pending', technicianId: 4, sourceOrderId: 7, ...order },
   source: { id: 7, requestNumber: 'SO-7' }, request: null, paymentCleared: false, needsPricing: false, customLineProposals: [],
@@ -67,7 +68,7 @@ test.each(['accountant', 'technician'])('%s sees nothing and nothing is read', a
 describe('completed delivery order', () => {
   test('shows the button to the create page when enabled', async () => {
     await mount(DELIVERY);
-    expect(link('طلب تركيب مدفوع').getAttribute('href')).toBe('/customer-service/paid-installation/new?source=7');
+    expect(link('طلب تركيب مدفوع').getAttribute('href')).toBe('/customer-service/paid-installation/new?source=ORD-7');
   });
 
   test('shows nothing when the feature is off', async () => {
@@ -94,7 +95,7 @@ describe('completed delivery order', () => {
     ];
     await mount(DELIVERY, 'operations_manager');
     expect(apiClient.get).toHaveBeenCalledWith('/customer-paid-orders', { params: { sourceOrderId: '7' } });
-    expect(link('CPO-2027-000001').getAttribute('href')).toBe('/operations-manager/orders/50');
+    expect(link('CPO-2027-000001').getAttribute('href')).toBe('/operations-manager/orders/ORD-50');
     expect([...host.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
       'CPO-2027-000002 · 57.50 ر.س · ملغي', 'CPO-2027-000001 · 345.00 ر.س · بانتظار الدفع',
     ]);
@@ -116,7 +117,7 @@ describe('paid order', () => {
     await mount(PAID);
     expect(host.textContent).toContain('بانتظار الدفع');
     expect(host.textContent).toContain('345.00');
-    expect(link('SO-7').getAttribute('href')).toBe('/customer-service/orders/7');
+    expect(link('SO-7').getAttribute('href')).toBe('/customer-service/orders/ORD-7');
     await click(button('إرسال للدفع'));
     expect(apiClient.post).toHaveBeenCalledWith('/customer-paid-orders/50/submit', {}, { headers: { 'Idempotency-Key': expect.any(String) } });
   });
@@ -173,6 +174,6 @@ describe('paid order', () => {
 
   test('links admins to their own source order page', async () => {
     await mount(PAID, 'admin');
-    expect(link('SO-7').getAttribute('href')).toBe('/admin/operations/orders/7');
+    expect(link('SO-7').getAttribute('href')).toBe('/admin/operations/orders/ORD-7');
   });
 });
