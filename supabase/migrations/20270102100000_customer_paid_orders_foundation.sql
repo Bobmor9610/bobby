@@ -3,10 +3,12 @@
 --   * the additional works catalog gains installation items (kind, ac_type);
 --   * the price quote of a paid order: snapshot lines, insert-only.
 
-insert into public.order_sources (code, name_ar, name_en, aliases, sort_order) values
-  ('customer_paid', 'تركيب مدفوع', 'Customer-paid installation', array['customer paid','تركيب مدفوع'], 50)
+-- Inactive so that no intake form offers it (a paid order is only created by its own command), and without
+-- aliases so that no imported row matches it. The foreign key on order_source_code does not need it active.
+insert into public.order_sources (code, name_ar, name_en, aliases, is_active, sort_order) values
+  ('customer_paid', 'تركيب مدفوع', 'Customer-paid installation', '{}', false, 50)
 on conflict (code) do update set name_ar = excluded.name_ar, name_en = excluded.name_en,
-  aliases = excluded.aliases, sort_order = excluded.sort_order;
+  aliases = excluded.aliases, is_active = excluded.is_active, sort_order = excluded.sort_order;
 
 alter table public.service_orders
   add column source_service_order_id bigint references public.service_orders(id) on delete restrict;

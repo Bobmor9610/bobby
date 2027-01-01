@@ -1069,7 +1069,7 @@ Local checks: `run_work_projects_checks.sh` (above) also applies these two migra
 
 `20270102100000_customer_paid_orders_foundation.sql`; design: `docs/superpowers/specs/2027-01-01-customer-paid-installation-orders-design.md`. Not applied to Staging or Production.
 
-- `order_sources` gains `customer_paid` («تركيب مدفوع»).
+- `order_sources` gains `customer_paid` («تركيب مدفوع»), inactive and without aliases: the intake form and source filters list active sources only, and no import matches it. Paid orders write the code directly.
 - `service_orders.source_service_order_id` (nullable, `on delete restrict`, partial index) links a paid order to its delivery order.
 - `additional_work_catalog_items` gains `kind` (`extra` default, or `installation`) and `ac_type` (text, 1-60; required for `installation`, null for `extra`). Existing rows are extras. `read_additional_work_catalog` returns `kind` and `acType`; `save_additional_work_catalog` accepts them (same signature, `ADDITIONAL_WORK_CATALOG_ITEM_INVALID` on a bad pair). A new item without `kind` is an extra; an update without `kind` keeps the stored kind and type. The Worker catalog route does not forward either field yet.
 - `customer_paid_order_lines`: the price quote of a paid order. Each line is either a `catalog_item_id` or a `custom_label`, with `kind`, `ac_type`, `quantity` (> 0), `unit_price` (excluding VAT, snapshot) and `discount` (≥ 0). A discounted or custom line needs a `reason` of 3-500 characters. RLS is enabled with no policies; `service_role` has `select, insert` only.

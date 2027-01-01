@@ -10,9 +10,11 @@ declare
 begin
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cpo', 'check.cpo@local.test', 'x', 'accountant', 'active') returning id into u;
 
-  -- Order source.
-  if not exists (select 1 from public.order_sources where code = 'customer_paid' and name_ar = 'تركيب مدفوع' and is_active) then
-    raise exception 'customer_paid order source missing';
+  -- Order source: present for the foreign key, but inactive (not offered by the intake form) and with no
+  -- aliases (no imported row matches it).
+  if not exists (select 1 from public.order_sources
+      where code = 'customer_paid' and name_ar = 'تركيب مدفوع' and not is_active and aliases = '{}') then
+    raise exception 'customer_paid order source must exist, inactive and without aliases';
   end if;
 
   -- Source link: optional, restricted on delete, indexed.
