@@ -196,7 +196,7 @@ test.describe('Work projects on Staging (operations manager)', () => {
     await signInAs(page, 'operationsManager');
     const table = await openSites(page);
     await page.getByRole('button', { name: 'رفع ملف', exact: true }).click();
-    const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'رفع ملف المواقع' }) });
+    const panel = page.locator('section.work-import').filter({ has: page.getByRole('heading', { name: 'رفع ملف المواقع' }) });
     await expect(panel).toBeVisible();
     await panel.getByLabel('اختر الملف').setInputFiles({
       name: `e2e-work-sites-${RUN}.xlsx`,
