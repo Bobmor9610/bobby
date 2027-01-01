@@ -1064,3 +1064,14 @@ Functions (`security definer`, `set search_path = ''`, executable by `service_ro
 Versioning: project settings compare and bump `work_projects.version`; teams and deliveries carry their own `version` and compare `expected_version` on change (`WORK_REQUEST_CONFLICT`). Readiness writes are per condition, last writer wins, and bump no version.
 
 Local checks: `run_work_projects_checks.sh` (above) also applies these two migrations and runs `supabase/tests/work_projects_plan2.sql` in the same rolled-back transaction.
+
+### Customer-paid installation orders, foundation (local candidate, 2027-01-01)
+
+`20270102100000_customer_paid_orders_foundation.sql`; design: `docs/superpowers/specs/2027-01-01-customer-paid-installation-orders-design.md`. Not applied to Staging or Production.
+
+- `order_sources` gains `customer_paid` («تركيب مدفوع»).
+- `service_orders.source_service_order_id` (nullable, `on delete restrict`, partial index) links a paid order to its delivery order.
+- `additional_work_catalog_items` gains `kind` (`extra` default, or `installation`) and `ac_type` (text, 1-60; required for `installation`, null for `extra`). Existing rows are extras. `read_additional_work_catalog` returns `kind` and `acType`; `save_additional_work_catalog` accepts them (same signature, `ADDITIONAL_WORK_CATALOG_ITEM_INVALID` on a bad pair). A new item without `kind` is an extra; an update without `kind` keeps the stored kind and type. The Worker catalog route does not forward either field yet.
+- `customer_paid_order_lines`: the price quote of a paid order. Each line is either a `catalog_item_id` or a `custom_label`, with `kind`, `ac_type`, `quantity` (> 0), `unit_price` (excluding VAT, snapshot) and `discount` (≥ 0). A discounted or custom line needs a `reason` of 3-500 characters. RLS is enabled with no policies; `service_role` has `select, insert` only.
+
+Check: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/customer_paid_orders_schema.sql`. That runner now applies the missing repository migrations and the accounting ones together in filename order: applying every other migration first failed once later migrations depended on `customer_accounts`.
