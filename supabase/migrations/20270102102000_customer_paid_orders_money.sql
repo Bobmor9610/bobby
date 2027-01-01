@@ -229,8 +229,8 @@ end;
 $$;
 
 -- A paid order's pay accrual is priced only after the accountant reviewed the execution of its quote request: before,
--- an installation shortfall could still refund units the accrual would pay. No current quote request (canceled): false,
--- the normal evaluation applies (quantity null, QUANTITY_INVALID).
+-- an installation shortfall could still refund units the accrual would pay. No current quote request (canceled): false;
+-- the quantity is then null and inst_capture_accruals blocks the accrual QUANTITY_INVALID whatever the rule basis.
 alter table public.installation_accruals drop constraint installation_accruals_block_reason_check,
   add constraint installation_accruals_block_reason_check check (block_reason is null or block_reason in (
     'ENTITY_UNMAPPED', 'CONTRACTOR_UNKNOWN', 'QUANTITY_INVALID', 'PRICE_MISSING', 'PRICE_CONFLICT', 'AWAITING_EXECUTION_REVIEW'));
@@ -243,8 +243,10 @@ $$;
 
 -- From 20261216100000_installation_claim_statements.sql. Changes, for order_source_code 'customer_paid' only:
 -- step 1 inserts side 'pay' only and does not select such an order for a missing claim; steps 1 and 3 take the
--- quantity from cpo_installation_quantity instead of ac_count, and keep the accrual blocked AWAITING_EXECUTION_REVIEW
--- while cpo_pay_awaiting_review.
+-- quantity from cpo_installation_quantity instead of ac_count, keep the accrual blocked QUANTITY_INVALID while that
+-- quantity is null or below 1 whatever the rule basis (inst_evaluate checks it for per_unit only, so a per_order rule
+-- would price an order whose units were all cut or whose quote request was canceled and refunded), and keep it blocked
+-- AWAITING_EXECUTION_REVIEW while cpo_pay_awaiting_review.
 create or replace function public.inst_capture_accruals(p_limit integer default 500)
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
 declare start_on date; lim integer := least(greatest(coalesce(p_limit, 500), 1), 2000);
@@ -281,6 +283,11 @@ begin
       e.closed_at := q.closed_at;
       e.execution_date := (q.closed_at at time zone 'Asia/Riyadh')::date;
       e := public.inst_evaluate(e);
+      -- Changed: a customer-paid pay accrual needs at least one installation unit, whatever the rule basis.
+      if o.order_source_code = 'customer_paid' and (e.quantity is null or e.quantity < 1) then
+        e.status := 'blocked'; e.block_reason := 'QUANTITY_INVALID'; e.price_rule_id := null; e.basis := null;
+        e.unit_amount := null; e.amount := null; e.pricing_source := null;
+      end if;
       -- Changed: a customer-paid pay accrual waits for the execution review of its quote request.
       if o.order_source_code = 'customer_paid' and public.cpo_pay_awaiting_review(o.id) then
         e.status := 'blocked'; e.block_reason := 'AWAITING_EXECUTION_REVIEW'; e.price_rule_id := null; e.basis := null;
@@ -340,6 +347,11 @@ begin
     e.execution_date := (q.closed_at at time zone 'Asia/Riyadh')::date; e.reversal_reason := '';
     if e.manual_reason <> '' then e.manual_reason := ''; end if;
     e := public.inst_evaluate(e);
+    -- Changed: a customer-paid pay accrual needs at least one installation unit, whatever the rule basis.
+    if o.order_source_code = 'customer_paid' and (e.quantity is null or e.quantity < 1) then
+      e.status := 'blocked'; e.block_reason := 'QUANTITY_INVALID'; e.price_rule_id := null; e.basis := null;
+      e.unit_amount := null; e.amount := null; e.pricing_source := null;
+    end if;
     -- Changed: a customer-paid pay accrual waits for the execution review of its quote request.
     if o.order_source_code = 'customer_paid' and public.cpo_pay_awaiting_review(o.id) then
       e.status := 'blocked'; e.block_reason := 'AWAITING_EXECUTION_REVIEW'; e.price_rule_id := null; e.basis := null;

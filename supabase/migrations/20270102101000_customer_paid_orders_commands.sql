@@ -426,12 +426,29 @@ begin
 end;
 $$;
 
+-- An ordinary cancel (legacy order update, order control) of a paid order whose quote request is live would start no
+-- refund and free its delivered units for a second paid order: the accountant cancels the request first
+-- (aw_cancel_request), as cpo_cancel_order requires.
+create or replace function public.cpo_guard_cancel()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if public.cpo_quote_request_id(new.id) is not null then
+    raise exception 'CPO_ALREADY_SUBMITTED' using errcode = 'PT409';
+  end if;
+  return new;
+end;
+$$;
+
 create trigger cpo_guard_reassign before update of technician_id on public.service_orders
   for each row when (new.order_source_code = 'customer_paid' and old.technician_id is distinct from new.technician_id)
   execute function public.cpo_guard_reassign();
 create trigger cpo_guard_completion before update of status on public.service_orders
   for each row when (new.order_source_code = 'customer_paid' and new.status = 'completed' and old.status is distinct from 'completed')
   execute function public.cpo_guard_completion();
+create trigger cpo_guard_cancel before update of status on public.service_orders
+  for each row when (new.order_source_code = 'customer_paid' and new.status in ('canceled', 'cancelled')
+    and old.status is distinct from new.status)
+  execute function public.cpo_guard_cancel();
 create trigger cpo_guard_completion_insert before insert on public.service_orders
   for each row when (new.order_source_code = 'customer_paid' and new.status = 'completed')
   execute function public.cpo_guard_completion();
@@ -444,7 +461,7 @@ declare fn regprocedure;
 begin
   for fn in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('cpo_payment_cleared', 'cpo_quote_json', 'cpo_read_order', 'cpo_create_order',
-      'cpo_submit_for_payment', 'cpo_cancel_order', 'cpo_guard_reassign', 'cpo_guard_completion', 'cpo_quote_request_id',
+      'cpo_submit_for_payment', 'cpo_cancel_order', 'cpo_guard_reassign', 'cpo_guard_completion', 'cpo_guard_cancel', 'cpo_quote_request_id',
       'cpo_custom_line_proposals', 'cpo_confirm_customer_price', 'cpo_guard_quote_request', 'cpo_list_by_source')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);

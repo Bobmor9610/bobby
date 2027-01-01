@@ -367,6 +367,116 @@ begin
 end;
 $$;
 
+-- A per-order pay rule prices a paid order's pay accrual only while it still has installation units: all units cut at
+-- the review (quantity 0) or the quote request canceled_refunded after completion (quantity null) keeps it blocked
+-- QUANTITY_INVALID whatever the basis, and never approved. With units left it is priced once at the per-order amount.
+do $$
+declare u1 bigint; u2 bigint; tm3 bigint; t3 bigint; rid bigint; oid_ bigint; a public.installation_accruals%rowtype;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tm3', 'chk.cpom.tm3@local.test', 'x', 'technician', 'active') returning id into u1;
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] tech3', 'chk.cpom.tech3@local.test', 'x', 'technician', 'active') returning id into u2;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] tm3', u1, 'manager', '0500000000', 'E2E') returning id into tm3;
+  insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] tech3', u2, 'member', tm3, '0500000000', 'E2E') returning id into t3;
+  insert into fx values ('tm3', tm3), ('tech3', t3);
+  perform public.inst_create_price_rule(jsonb_build_object('side', 'pay', 'workType', 'Installation', 'contractorTechnicianId', tm3,
+    'basis', 'per_order', 'amount', '250.00', 'effectiveFrom', '2026-12-01', 'sourceReference', '[CHECK] cpo pay per order', 'autoApprove', true),
+    gen_random_uuid(), pg_temp.fp('rule-per-order'), pg_temp.fx('acc'));
+
+  -- Every installation unit cut at the review (the bracket stays): quantity 0.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'p1', 'tech3');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'p1');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  if (pg_temp.accrual(oid_, 'pay')).block_reason <> 'AWAITING_EXECUTION_REVIEW' then raise exception 'p1 before review %', to_jsonb(pg_temp.accrual(oid_, 'pay')); end if;
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '0'), 'p1');
+  if public.cpo_installation_quantity(oid_) <> 0 then raise exception 'p1 quantity %', public.cpo_installation_quantity(oid_); end if;
+  perform public.inst_capture_accruals();
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'blocked' or a.block_reason is distinct from 'QUANTITY_INVALID' or a.quantity <> 0 or a.amount is not null
+     or a.price_rule_id is not null or a.basis is not null or a.unit_amount is not null or a.pricing_source is not null then
+    raise exception 'p1 all units cut %', to_jsonb(a);
+  end if;
+  if exists (select 1 from public.installation_accrual_events where accrual_id = a.id and to_status = 'approved') then
+    raise exception 'p1 approved';
+  end if;
+
+  -- The quote request canceled_refunded after completion: no current quote request, quantity null.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'p2', 'tech3');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_transfer(rid, 'p2');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  perform pg_temp.cancel_refunded(rid, 'p2');
+  perform public.inst_capture_accruals();
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'blocked' or a.block_reason is distinct from 'QUANTITY_INVALID' or a.quantity is not null or a.amount is not null
+     or a.price_rule_id is not null then
+    raise exception 'p2 canceled_refunded %', to_jsonb(a);
+  end if;
+  if exists (select 1 from public.installation_accrual_events where accrual_id = a.id and to_status = 'approved') then
+    raise exception 'p2 approved';
+  end if;
+
+  -- Units left after the review: priced once at the per-order amount, not per unit.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2')), 'p3', 'tech3');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'p3');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  perform pg_temp.execute(rid, '{}', 'p3');
+  perform public.inst_capture_accruals();
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'approved' or a.quantity <> 2 or a.basis <> 'per_order' or a.amount <> 250.00 or a.approved_by_user_id is not null then
+    raise exception 'p3 per order %', to_jsonb(a);
+  end if;
+  if (select count(*) from public.installation_accrual_events where accrual_id = a.id and kind = 'auto_approved') <> 1
+     or (select count(*) from public.installation_accruals where service_order_id = oid_) <> 1 then
+    raise exception 'p3 approved more than once';
+  end if;
+  raise notice 'cpo per-order pay rule needs installation units: ok';
+end;
+$$;
+
+-- An ordinary cancel of a paid order is refused while its paid quote request is live (no refund would start and the
+-- delivered units would be freed for a second paid order); once the accountant canceled the request and the refund
+-- was executed, the order can be canceled.
+do $$
+declare rid bigint; oid_ bigint; r public.aw_requests%rowtype; f public.finance_refunds%rowtype; txn bigint; caught text;
+begin
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1')), 'c1');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_transfer(rid, 'c1');
+  begin
+    update public.service_orders set status = 'canceled' where id = oid_;
+    caught := 'no error';
+  exception when others then caught := sqlerrm; end;
+  if caught <> 'CPO_ALREADY_SUBMITTED' then raise exception 'c1 paid cancel: %', caught; end if;
+  select * into r from public.aw_requests where id = rid;
+  perform public.aw_cancel_request(r.id, r.version, 'العميل ألغى بعد الدفع', gen_random_uuid(), pg_temp.fp('c1-cancel'), pg_temp.fx('acc'));
+  if (select status from public.aw_requests where id = rid) <> 'canceled_refunded' then
+    begin
+      update public.service_orders set status = 'canceled' where id = oid_;
+      caught := 'no error';
+    exception when others then caught := sqlerrm; end;
+    if caught <> 'CPO_ALREADY_SUBMITTED' then raise exception 'c1 cancel before refund executed: %', caught; end if;
+  end if;
+  select * into f from public.finance_refunds where request_id = rid;
+  txn := (public.fin_record_bank_transaction('out', pg_temp.today(), pg_temp.money(f.amount), 'CPO-RF-c1', 'customer',
+    'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('c1-rtxn'), pg_temp.fx('acc'))->>'id')::bigint;
+  perform public.fin_execute_company_refund(f.id, f.version, txn, gen_random_uuid(), pg_temp.fp('c1-refund'), pg_temp.fx('acc'));
+  if (select status from public.aw_requests where id = rid) <> 'canceled_refunded' then raise exception 'c1 not refunded'; end if;
+  update public.service_orders set status = 'canceled' where id = oid_;
+  if (select status from public.service_orders where id = oid_) <> 'canceled' then raise exception 'c1 order not canceled'; end if;
+  raise notice 'cpo ordinary cancel refused while paid: ok';
+end;
+$$;
+
 -- Settlement readiness: a paid order is 'collected' once its quote request has a verified receipt. Cash not yet
 -- remitted is not ready; after the remittance match the approved pay flows through inst_pay_status / inst_settlement_plan.
 -- A transfer-verified order is ready; a fully refunded one is not.

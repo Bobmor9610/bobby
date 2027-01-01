@@ -5,6 +5,8 @@
 --   * aw_submit_request (root requests and increases) refuses an installation item with AW_ITEM_NOT_ALLOWED.
 --     cpo_submit_for_payment writes its request lines itself, so the office quote is not affected.
 
+set lock_timeout = '5s';
+
 create or replace function public.aw_request_list_item(r public.aw_requests)
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select jsonb_build_object('id', r.id, 'requestNumber', r.request_number, 'status', r.status, 'version', r.version, 'buyerKind', r.buyer_kind,
@@ -106,6 +108,9 @@ begin
       select * into item from public.additional_work_catalog_items where id = (line->>'catalogItemId')::bigint and status = 'active' for share;
       if not found then raise exception 'AW_CATALOG_ITEM_UNAVAILABLE' using errcode = 'P0001'; end if;
       -- Installation is billed by the office quote only; as an extra it would be charged twice.
+      -- The rentit.cpo_quote_submit exemption exists for a quote submit that would build its lines through this
+      -- function. Nothing does so today: cpo_submit_for_payment sets the setting only around its own aw_requests
+      -- insert (for cpo_guard_quote_request) and writes the request lines itself, so here it is always unset.
       if item.kind = 'installation' and current_setting('rentit.cpo_quote_submit', true) is distinct from o.id::text then
         raise exception 'AW_ITEM_NOT_ALLOWED' using errcode = 'P0001'; end if;
       if item.id = any(seen) then raise exception 'AW_CATALOG_ITEM_DUPLICATE' using errcode = 'P0001'; end if;

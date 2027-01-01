@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import repository from '../../repositories/additionalWorksRepository';
+import { customerPaidOrdersApi } from '../../services/customerPaidOrdersApi';
 import { awMessage, awMoney, parseAwNumber } from '../../utils/additionalWorks';
 import { AC_TYPES, getAcTypeLabel } from '../../utils/internalOrders';
 
@@ -10,6 +11,14 @@ export default function AdditionalWorkCatalog({ lang = 'ar' }) {
   const [catalog, setCatalog] = useState(null); const [draft, setDraft] = useState(null);
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
   const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const generation = useRef(0);
+  // Installation items serve customer-paid orders only: the kind selector shows once that feature is on. Off (or
+  // unknown), the screen saves without kind and acType, so a new item is an extra and a stored item keeps its kind.
+  const [kindsEnabled, setKindsEnabled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    customerPaidOrdersApi.status().then(status => { if (live) setKindsEnabled(status?.enabled === true); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   const load = async () => {
     const current = ++generation.current; setLoading(true); setError('');
     try { const value = await repository.catalog(true); if (current === generation.current) setCatalog(value); }
@@ -29,9 +38,9 @@ export default function AdditionalWorkCatalog({ lang = 'ar' }) {
       if (price > 1000000) throw new Error(ar ? 'السعر المرجعي يتجاوز الحد المسموح.' : 'The reference price exceeds the allowed maximum.');
       if (!(max > 0) || (draft.quantityKind === 'integer' && !Number.isInteger(max))) throw new Error(ar ? 'الحد الأعلى يجب أن يطابق نوع الكمية ويزيد على صفر.' : 'Maximum quantity must be positive and match the quantity type.');
       if (!/^-?\d+$/.test(String(draft.sortOrder)) || Math.abs(Number(draft.sortOrder)) > 100000) throw new Error(ar ? 'ترتيب العرض غير صالح.' : 'Invalid sort order.');
-      if (draft.kind === 'installation' && !draft.acType) throw new Error(ar ? 'اختر نوع المكيف لبند التركيب.' : 'Choose the AC type of the installation item.');
-      const { acType, ...fields } = draft;
-      item = { ...fields, ...(draft.kind === 'installation' ? { acType } : {}), referenceUnitPrice: price, maxQuantity: max, sortOrder: Number(draft.sortOrder) };
+      if (kindsEnabled && draft.kind === 'installation' && !draft.acType) throw new Error(ar ? 'اختر نوع المكيف لبند التركيب.' : 'Choose the AC type of the installation item.');
+      const { acType, kind, ...fields } = draft;
+      item = { ...fields, ...(kindsEnabled ? { kind, ...(kind === 'installation' ? { acType } : {}) } : {}), referenceUnitPrice: price, maxQuantity: max, sortOrder: Number(draft.sortOrder) };
       for (const key of ['code', 'labelAr', 'labelEn', 'unitAr', 'unitEn', 'reason']) item[key] = item[key].trim();
     } catch (validationError) { setError(validationError.code ? awMessage(validationError, lang) : validationError.message); return; }
     setBusy(true); setError(''); setNotice('');
@@ -50,8 +59,8 @@ export default function AdditionalWorkCatalog({ lang = 'ar' }) {
     <div className="aw-catalog-list">{(catalog?.items || []).map(item => <article className="aw-list-row" key={item.id}><div><strong>{ar ? item.labelAr : item.labelEn}</strong><p>{item.code} · {item.kind === 'installation' ? `${ar ? 'تركيب' : 'Installation'} · ${getAcTypeLabel(item.acType, lang)} · ` : ''}{awMoney(item.referenceUnitPrice, lang)} / {ar ? item.unitAr : item.unitEn} · {item.status === 'active' ? (ar ? 'نشط' : 'Active') : (ar ? 'متوقف' : 'Inactive')}</p></div><button className="btn-light" disabled={busy} type="button" onClick={() => { setDraft({ id: item.id, code: item.code, labelAr: item.labelAr, labelEn: item.labelEn, unitAr: item.unitAr, unitEn: item.unitEn, referenceUnitPrice: String(item.referenceUnitPrice), quantityKind: item.quantityKind, maxQuantity: String(item.maxQuantity), requiresPhoto: item.requiresPhoto, status: item.status, sortOrder: String(item.sortOrder), reason: '', kind: item.kind || 'extra', acType: item.acType || '' }); setError(''); }}>{ar ? 'تعديل البند' : 'Edit item'}</button></article>)}</div>
     {draft ? <form className="aw-catalog-form" onSubmit={save} data-aw-catalog-form><h3>{draft.id ? (ar ? 'تعديل بند' : 'Edit item') : (ar ? 'بند جديد' : 'New item')}</h3><div className="aw-form-grid">
       {field('code', ar ? 'رمز ثابت بالإنجليزية' : 'Stable code', 64)}{field('labelAr', ar ? 'الوصف بالعربية' : 'Arabic label', 300)}{field('labelEn', ar ? 'الوصف بالإنجليزية' : 'English label', 300)}{field('unitAr', ar ? 'الوحدة بالعربية' : 'Arabic unit', 60)}{field('unitEn', ar ? 'الوحدة بالإنجليزية' : 'English unit', 60)}
-      <label>{ar ? 'نوع البند' : 'Item kind'}<select className="input" name="kind" value={draft.kind} disabled={busy} onChange={event => change('kind', event.target.value)}><option value="extra">{ar ? 'عمل إضافي' : 'Extra work'}</option><option value="installation">{ar ? 'تركيب' : 'Installation'}</option></select></label>
-      {draft.kind === 'installation' ? <label>{ar ? 'نوع المكيف' : 'AC type'}<select className="input" name="acType" value={draft.acType} disabled={busy} onChange={event => change('acType', event.target.value)}><option value="">{ar ? 'اختر' : 'Choose'}</option>{[...new Set([...AC_TYPES, ...(draft.acType ? [draft.acType] : [])])].map(value => <option key={value} value={value}>{getAcTypeLabel(value, lang)}</option>)}</select></label> : null}
+      {kindsEnabled ? <label>{ar ? 'نوع البند' : 'Item kind'}<select className="input" name="kind" value={draft.kind} disabled={busy} onChange={event => change('kind', event.target.value)}><option value="extra">{ar ? 'عمل إضافي' : 'Extra work'}</option><option value="installation">{ar ? 'تركيب' : 'Installation'}</option></select></label> : null}
+      {kindsEnabled && draft.kind === 'installation' ? <label>{ar ? 'نوع المكيف' : 'AC type'}<select className="input" name="acType" value={draft.acType} disabled={busy} onChange={event => change('acType', event.target.value)}><option value="">{ar ? 'اختر' : 'Choose'}</option>{[...new Set([...AC_TYPES, ...(draft.acType ? [draft.acType] : [])])].map(value => <option key={value} value={value}>{getAcTypeLabel(value, lang)}</option>)}</select></label> : null}
       <label>{ar ? 'السعر المرجعي دون الضريبة' : 'Reference price excluding VAT'}<input className="input" name="referenceUnitPrice" inputMode="decimal" value={draft.referenceUnitPrice} disabled={busy} onChange={event => change('referenceUnitPrice', event.target.value)} /></label>
       <label>{ar ? 'نوع الكمية' : 'Quantity type'}<select className="input" name="quantityKind" value={draft.quantityKind} disabled={busy} onChange={event => change('quantityKind', event.target.value)}><option value="integer">{ar ? 'عدد صحيح' : 'Whole units'}</option><option value="decimal">{ar ? 'عدد عشري' : 'Decimal units'}</option></select></label>
       <label>{ar ? 'الحد الأعلى للكمية' : 'Maximum quantity'}<input className="input" name="maxQuantity" inputMode="decimal" disabled={busy} value={draft.maxQuantity} onChange={event => change('maxQuantity', event.target.value)} /></label>

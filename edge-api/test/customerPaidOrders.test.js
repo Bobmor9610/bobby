@@ -293,6 +293,13 @@ describe("guards raised under the ordinary order routes", () => {
     assert.equal(orderGuardFailure(dbError("CPO_INVALID_STATE")), null);
   });
 
+  it("answers 409 when an ordinary cancel hits a paid order whose payment request is live", async () => {
+    const response = await throughWorker(async () => { throw dbError("CPO_ALREADY_SUBMITTED"); });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { code: "CPO_ALREADY_SUBMITTED", message: "أُرسل الطلب للدفع من قبل. ألغِ طلب الدفع أولاً." });
+    assert.equal((await throughWorker(async () => { throw dbError("CPO_ALREADY_SUBMITTED", "XX000"); })).status, 500);
+  });
+
   it("detects the reserved source on ordinary order bodies", () => {
     for (const body of [{ orderSourceCode: "customer_paid" }, { source: " Customer_Paid " }, { sourceChannel: "customer_paid" }]) {
       assert.equal(setsCustomerPaidSource(body), true);
@@ -370,5 +377,17 @@ describe("technician additional works on a paid order", () => {
       post({ buyerKind: "individual", lines: [{ catalogItemId: 1, quantity: "1" }] }), { orderId: "41" }, env);
     assert.equal(response.status, 409);
     assert.deepEqual(await response.json(), { code: "CPO_QUOTE_REQUEST_ONLY", message: CPO_ERRORS.CPO_QUOTE_REQUEST_ONLY.message });
+  });
+});
+
+describe("customer-paid order migrations", () => {
+  const names = ["100000_customer_paid_orders_foundation", "101000_customer_paid_orders_commands",
+    "102000_customer_paid_orders_money", "103000_customer_paid_orders_reads"];
+  it("each sets a lock timeout before its first statement", () => {
+    for (const name of names) {
+      const sql = readFileSync(new URL(`../../supabase/migrations/20270102${name}.sql`, import.meta.url), "utf8");
+      assert.ok(/^set lock_timeout = '5s';$/m.test(sql), `${name}: set lock_timeout`);
+      assert.ok(sql.indexOf("set lock_timeout") < sql.search(/^(insert|alter|create|update|delete|drop|do)\b/m), `${name}: lock_timeout first`);
+    }
   });
 });

@@ -18,7 +18,7 @@ export const CPO_ERRORS = Object.freeze({
   CPO_SOURCE_NOT_ELIGIBLE: error(422, "طلب التوصيل غير مؤهل لطلب تركيب مدفوع."),
   CPO_SOURCE_RESERVED: error(422, "مصدر «تركيب مدفوع» لا يُنشأ إلا من طلب التركيب المدفوع."),
   CPO_QUANTITY_EXCEEDS_DELIVERED: error(409, "عدد وحدات التركيب أكبر من الوحدات المسلمة المتبقية."),
-  CPO_ALREADY_SUBMITTED: error(409, "أُرسل الطلب للدفع من قبل."),
+  CPO_ALREADY_SUBMITTED: error(409, "أُرسل الطلب للدفع من قبل. ألغِ طلب الدفع أولاً."),
   CPO_INVALID_STATE: error(409, "حالة الطلب لا تسمح بهذا الإجراء."),
   CPO_TECHNICIAN_REQUIRED: error(409, "أسند الطلب إلى فني قبل إرساله للدفع."),
   CPO_PAYMENT_REQUIRED: error(409, "لا يمكن إنهاء الطلب قبل الدفع."),
@@ -50,8 +50,8 @@ export class CustomerPaidError extends Error {
   }
 }
 
-// The two service_orders triggers can fire under any order route (completion, status change, assignment).
-const ORDER_GUARD_CODES = /\bCPO_(?:PAYMENT_REQUIRED|REASSIGN_AFTER_SUBMIT)\b/;
+// The service_orders triggers can fire under any order route (completion, cancel or other status change, assignment).
+const ORDER_GUARD_CODES = /\bCPO_(?:PAYMENT_REQUIRED|REASSIGN_AFTER_SUBMIT|ALREADY_SUBMITTED)\b/;
 export function orderGuardFailure(dbError) {
   if (dbError?.code !== "PT409") return null;
   const code = String(dbError.message || "").match(ORDER_GUARD_CODES)?.[0];

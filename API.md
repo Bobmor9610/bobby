@@ -915,7 +915,7 @@ Source: `edge-api/src/services/customerPaidOrdersService.js` (error codes and in
 
 Effects on other routes:
 
-- Completing a paid order before payment, from any order route, answers `409 CPO_PAYMENT_REQUIRED`; changing its technician after submit answers `409 CPO_REASSIGN_AFTER_SUBMIT`. Automatic assignment and unassignment skip such orders and report them.
+- Completing a paid order before payment, from any order route, answers `409 CPO_PAYMENT_REQUIRED`; changing its technician after submit answers `409 CPO_REASSIGN_AFTER_SUBMIT`; canceling it while its payment request is current answers `409 CPO_ALREADY_SUBMITTED` (cancel the payment request first). Automatic assignment and unassignment skip such orders and report them.
 - `customer_paid` is written only by `cpo_create_order`: the manual order create and update routes answer `422 CPO_SOURCE_RESERVED`, and an imported row that carries it is skipped.
 - A technician's additional works submit on a paid order answers `409 CPO_QUOTE_REQUEST_ONLY` (extras go as an increase on the paid request).
 - The installation accounting `reason` filter accepts `AWAITING_EXECUTION_REVIEW`.

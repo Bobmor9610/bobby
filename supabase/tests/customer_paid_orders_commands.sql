@@ -237,6 +237,9 @@ begin
   if res->>'replayed' <> 'true' or (res->>'id')::bigint <> r.id then raise exception 'submit replay %', res; end if;
   perform pg_temp.expect(format('select public.cpo_submit_for_payment(%s, %s, gen_random_uuid(), %L)', cs, oid_, pg_temp.fp('s2')), 'CPO_ALREADY_SUBMITTED');
   perform pg_temp.expect(format('select public.cpo_cancel_order(%s, %s, %L, gen_random_uuid(), %L)', cs, oid_, 'reason', pg_temp.fp('s3')), 'CPO_ALREADY_SUBMITTED');
+  -- Nor through any other order writer (legacy update route, order control): the payment request is canceled first.
+  perform pg_temp.expect(format('update public.service_orders set status = %L where id = %s', 'canceled', oid_), 'CPO_ALREADY_SUBMITTED');
+  perform pg_temp.expect(format('update public.service_orders set status = %L where id = %s', 'cancelled', oid_), 'CPO_ALREADY_SUBMITTED');
 
   -- Unpaid: the technician may travel, not complete, and cannot be replaced.
   if public.cpo_payment_cleared(oid_) then raise exception 'cleared before collection'; end if;
@@ -255,6 +258,7 @@ begin
     to_char(r.gross_total, 'FM9999999990.00'), now(), gen_random_uuid(), pg_temp.fp('collect'), pg_temp.fx('techu'));
   if res->>'status' <> 'ready_to_execute' or not public.cpo_payment_cleared(oid_) then raise exception 'collection %', res; end if;
   if not (public.cpo_read_order(oid_)->>'paymentCleared')::boolean then raise exception 'read after payment'; end if;
+  perform pg_temp.expect(format('update public.service_orders set status = %L where id = %s', 'canceled', oid_), 'CPO_ALREADY_SUBMITTED');
   update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
   perform pg_temp.expect(format('update public.service_orders set technician_id = %s where id = %s', tech2, oid_), 'CPO_REASSIGN_AFTER_SUBMIT');
 
@@ -267,6 +271,12 @@ begin
   res := public.aw_cancel_request((res->>'id')::bigint, (res->>'version')::int, 'تغيير الفني', gen_random_uuid(), pg_temp.fp('re-cancel'), pg_temp.fx('acc'));
   if res->>'status' <> 'canceled_before_payment' then raise exception 'aw cancel %', res; end if;
   update public.service_orders set technician_id = tech2 where id = oid_;
+  -- No current quote request: an ordinary cancel is allowed again (rolled back, the order is resubmitted below).
+  begin
+    update public.service_orders set status = 'canceled' where id = oid_;
+    if (select status from public.service_orders where id = oid_) <> 'canceled' then raise exception 'cancel after aw cancel'; end if;
+    raise exception 'rollback-probe';
+  exception when others then if sqlerrm <> 'rollback-probe' then raise; end if; end;
   res := public.cpo_submit_for_payment(pg_temp.fx('adm'), oid_, gen_random_uuid(), pg_temp.fp('re-s2'));
   if (select technician_id from public.aw_requests where id = (res->>'id')::bigint) <> tech2 then raise exception 'resubmit technician'; end if;
 

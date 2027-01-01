@@ -2,8 +2,10 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import AdditionalWorkCatalog from './AdditionalWorkCatalog';
 import repository from '../../repositories/additionalWorksRepository';
+import { customerPaidOrdersApi } from '../../services/customerPaidOrdersApi';
 
 jest.mock('../../repositories/additionalWorksRepository', () => ({ __esModule: true, default: { catalog: jest.fn(), saveCatalog: jest.fn() } }));
+jest.mock('../../services/customerPaidOrdersApi', () => ({ __esModule: true, customerPaidOrdersApi: { status: jest.fn() } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let host; let root;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -17,7 +19,7 @@ const fillItem = () => {
   for (const [key, value] of Object.entries({ code: 'extra_work', labelAr: 'عمل إضافي', labelEn: 'Extra work', unitAr: 'وحدة', unitEn: 'unit', referenceUnitPrice: '١٠٠٫٥٠', maxQuantity: '20' })) setValue(host.querySelector(`[name="${key}"]`), value);
 };
 const submit = async () => { await act(async () => { host.querySelector('[data-aw-catalog-form]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush(); }); };
-beforeEach(() => { jest.clearAllMocks(); repository.catalog.mockResolvedValue({ catalogVersion: 4, vatRate: 0.15, items: [] }); repository.saveCatalog.mockResolvedValue({ catalogVersion: 5, vatRate: 0.15, items: [] }); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
+beforeEach(() => { jest.clearAllMocks(); customerPaidOrdersApi.status.mockResolvedValue({ enabled: true }); repository.catalog.mockResolvedValue({ catalogVersion: 4, vatRate: 0.15, items: [] }); repository.saveCatalog.mockResolvedValue({ catalogVersion: 5, vatRate: 0.15, items: [] }); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
 test('normalizes the entered price and submits the observed catalog version without seeding defaults', async () => {
@@ -70,4 +72,39 @@ test('Arabic kind labels', async () => {
   await act(async () => { root.render(<AdditionalWorkCatalog lang="ar" />); await flush(); });
   act(() => Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'إضافة بند').click());
   expect(Array.from(host.querySelector('select[name="kind"]').options).map(option => option.textContent)).toEqual(['عمل إضافي', 'تركيب']);
+});
+
+describe('customer-paid orders switched off', () => {
+  test('hides the kind and AC type selectors and saves a new item without kind', async () => {
+    customerPaidOrdersApi.status.mockResolvedValue({ enabled: false });
+    await render(); fillItem();
+    expect(host.querySelector('select[name="kind"]')).toBeNull();
+    expect(host.querySelector('select[name="acType"]')).toBeNull();
+    await submit();
+    const saved = repository.saveCatalog.mock.calls[0][0].items[0];
+    expect(saved).not.toHaveProperty('kind');
+    expect(saved).not.toHaveProperty('acType');
+    expect(saved).toMatchObject({ code: 'extra_work', referenceUnitPrice: 100.5 });
+  });
+
+  test('editing a stored installation item keeps its kind by not sending kind or acType', async () => {
+    customerPaidOrdersApi.status.mockResolvedValue({ enabled: false });
+    repository.catalog.mockResolvedValue({ catalogVersion: 4, items: [STORED] });
+    await render();
+    act(() => Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Edit item').click());
+    expect(host.querySelector('select[name="kind"]')).toBeNull();
+    await submit();
+    const saved = repository.saveCatalog.mock.calls[0][0].items[0];
+    expect(saved).toMatchObject({ id: 3, code: 'install_split' });
+    expect(saved).not.toHaveProperty('kind');
+    expect(saved).not.toHaveProperty('acType');
+  });
+
+  test('a failed status read behaves as switched off', async () => {
+    customerPaidOrdersApi.status.mockRejectedValue(new Error('offline'));
+    await render(); fillItem();
+    expect(host.querySelector('select[name="kind"]')).toBeNull();
+    await submit();
+    expect(repository.saveCatalog.mock.calls[0][0].items[0]).not.toHaveProperty('kind');
+  });
 });
