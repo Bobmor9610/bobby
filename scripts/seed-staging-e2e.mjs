@@ -616,6 +616,85 @@ export async function seedStagingAwFixtures(client, { adminUserId, accountantUse
   return { orders, catalogCreated, companyCreated, ...stagingAwFixturesSummary() };
 }
 
+// Customer-paid installation fixtures (tests/staging-customer-paid-orders.spec.js): one [E2E] installation item and one
+// [E2E] extra, plus a completed delivery-only order to create paid orders from. The source is an ordinary internal order
+// (source 'e2e_staging', no provider), so no Zamil sync or export reads it. Its scheduled and preferred dates are sent as
+// explicit nulls (both columns default to current_date): on an internal_direct order either one counts as an
+// installation date and the source would not be delivery-only.
+export const STAGING_CPO_SOURCE_REFERENCE = 'E2E-CPO-SOURCE';
+export const STAGING_CPO_SOURCE_PHONE = '0500990005';
+// Each paid order takes one delivered unit of its source; a fresh source replaces a used-up one.
+const STAGING_CPO_SOURCE_UNITS = 10;
+// Sort orders stay above e2e_aw_item (9999): the AW specs use the first [E2E] extra item by sort order.
+export const STAGING_CPO_CATALOG_ITEMS = Object.freeze([
+  Object.freeze({ code: 'e2e_cpo_install_split', labelAr: '[E2E] تركيب سبليت', labelEn: '[E2E] Split installation', unitAr: 'وحدة', unitEn: 'unit',
+    referenceUnitPrice: 150, quantityKind: 'integer', maxQuantity: 10, requiresPhoto: false, status: 'active', sortOrder: 10000,
+    kind: 'installation', acType: 'split' }),
+  Object.freeze({ code: 'e2e_cpo_bracket', labelAr: '[E2E] قاعدة تركيب', labelEn: '[E2E] Installation bracket', unitAr: 'عدد', unitEn: 'pc',
+    referenceUnitPrice: 40, quantityKind: 'integer', maxQuantity: 10, requiresPhoto: false, status: 'active', sortOrder: 10001,
+    kind: 'extra', acType: null }),
+]);
+
+export function stagingCustomerPaidFixturesSummary() {
+  return {
+    sourceRequestNumber: STAGING_CPO_SOURCE_REFERENCE,
+    sourcePhone: STAGING_CPO_SOURCE_PHONE,
+    catalogCodes: STAGING_CPO_CATALOG_ITEMS.map((item) => item.code),
+  };
+}
+
+export async function seedStagingCustomerPaidFixtures(client, { adminUserId, accountantUserId }) {
+  assertStagingTarget(client?.supabaseUrl);
+  const actorId = Number(adminUserId);
+  const accountantId = Number(accountantUserId);
+  for (const [label, value] of [['admin', actorId], ['accountant', accountantId]]) {
+    if (!Number.isInteger(value) || value <= 0) throw new Error(`Customer-paid fixtures require a valid ${label} id.`);
+  }
+
+  const { data: catalog, error: catalogError } = await client.rpc('read_additional_work_catalog', { p_include_inactive: true });
+  failOn(catalogError, 'read AW catalog for customer-paid fixtures');
+  // Only these two codes are ever written; an item that already matches is left alone.
+  const changed = STAGING_CPO_CATALOG_ITEMS.flatMap((item) => {
+    const existing = (catalog?.items || []).find((row) => row.code === item.code);
+    const matches = existing && existing.status === item.status && existing.kind === item.kind
+      && (existing.acType ?? null) === item.acType && Number(existing.referenceUnitPrice) === item.referenceUnitPrice;
+    return matches ? [] : [{ ...(existing ? { id: Number(existing.id) } : {}), ...item, reason: 'Staging E2E fixture' }];
+  });
+  if (changed.length) {
+    const { error } = await client.rpc('save_additional_work_catalog', {
+      p_expected_catalog_version: catalog?.catalogVersion, p_actor_user_id: accountantId, p_actor_role: 'accountant',
+      p_worker_request_id: 'seed-staging-e2e', p_items: changed,
+    });
+    failOn(error, 'save [E2E] customer-paid catalog items');
+  }
+
+  // Paid orders reference their source with on delete restrict, so sources are reused or added, never deleted.
+  const { data: sources, error: sourceError } = await client.from('service_orders').select('id, ac_count')
+    .eq('request_number', STAGING_CPO_SOURCE_REFERENCE).eq('status', 'completed').order('id', { ascending: false }).limit(1);
+  failOn(sourceError, `read ${STAGING_CPO_SOURCE_REFERENCE}`);
+  const latest = sources?.[0];
+  if (latest) {
+    const { data: children, error: childError } = await client.from('service_orders').select('id, status')
+      .eq('source_service_order_id', latest.id);
+    failOn(childError, `read paid orders of ${STAGING_CPO_SOURCE_REFERENCE}`);
+    const used = (children || []).filter((row) => !['canceled', 'cancelled'].includes(row.status)).length;
+    if (used < Number(latest.ac_count)) {
+      return { sourceOrderId: Number(latest.id), sourceCreated: false, ...stagingCustomerPaidFixturesSummary() };
+    }
+  }
+  const { data, error } = await client.from('service_orders').insert({
+    customer_name: '[E2E] Customer-paid source', request_number: STAGING_CPO_SOURCE_REFERENCE, phone: STAGING_CPO_SOURCE_PHONE,
+    address: 'Isolated Staging E2E fixture', address_text: 'Isolated Staging E2E fixture', ac_type: 'split', service_category: 'internal_request',
+    status: 'completed', completed_at: '2026-12-01T09:00:00Z', source: 'e2e_staging', closure_policy: 'internal_direct',
+    city: 'Riyadh', city_code: 'riyadh', district: 'E2E Riyadh', ac_count: STAGING_CPO_SOURCE_UNITS, scheduled_date: null, preferred_date: null,
+    notes: 'Delivery date: 2026-12-01\nManaged only by scripts/seed-staging-e2e.mjs (customer-paid source)', created_by_user_id: actorId,
+  }).select('id').single();
+  failOn(error, `create ${STAGING_CPO_SOURCE_REFERENCE}`);
+  const sourceOrderId = Number(data?.id);
+  if (!Number.isInteger(sourceOrderId) || sourceOrderId <= 0) throw new Error(`${STAGING_CPO_SOURCE_REFERENCE} did not return a valid order id.`);
+  return { sourceOrderId, sourceCreated: true, ...stagingCustomerPaidFixturesSummary() };
+}
+
 // Pre-assigned arrivals (imports, the assignment engine) must pass the Staging
 // assignment write guard, which needs exactly one enabled area policy whose pool
 // holds the order's top-level manager. This policy covers only the isolated
@@ -2404,6 +2483,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
         geographyFixtures: stagingGeographyFixtureSummary(),
         operationsOrder: stagingOperationsOrderSummary(),
         awFixtures: stagingAwFixturesSummary(),
+        customerPaidFixtures: stagingCustomerPaidFixturesSummary(),
       }),
     };
   }
@@ -2454,6 +2534,10 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     accountantUserId: seeded.find((account) => account.key === 'accountant')?.id,
     technicianManagerId: managerProfileId,
   });
+  const customerPaidFixtures = await seedStagingCustomerPaidFixtures(client, {
+    adminUserId: adminAccount?.id,
+    accountantUserId: seeded.find((account) => account.key === 'accountant')?.id,
+  });
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   const projectDomain = await seedStagingProjectDomain(client, seeded);
@@ -2471,6 +2555,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     geographyFixtures,
     operationsOrder,
     awFixtures,
+    customerPaidFixtures,
     assignmentPolicy,
   };
 }

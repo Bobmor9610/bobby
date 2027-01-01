@@ -246,3 +246,11 @@ test('the discount panel stays mounted so aria-controls always resolves', async 
   const toggle = q('button[data-action="toggle-discount"]');
   expect(container.querySelector(`#${toggle.getAttribute('aria-controls')}`).hidden).toBe(true);
 });
+
+test('installation items are not offered as extra work', async () => {
+  repository.quoteContext.mockResolvedValue({ items: [...ITEMS, { id: 7, labelAr: 'تركيب سبليت', unitAr: 'وحدة', unitPrice: '150.00', quantityKind: 'integer', maxQuantity: '5', kind: 'installation' }], requests: [], openRootRequestId: null });
+  await render();
+  const labels = Array.from(q('select[name="catalogItemId"]').options).map((option) => option.textContent);
+  expect(labels).toContain('تمديد نحاس');
+  expect(labels).not.toContain('تركيب سبليت');
+});

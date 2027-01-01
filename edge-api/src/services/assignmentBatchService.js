@@ -1,4 +1,5 @@
 import { getDatabase } from "../db/index.js";
+import { orderGuardFailure } from "./customerPaidOrdersInput.js";
 
 const MAX_OUTBOX_DISPATCH = 500;
 const QUEUE_BATCH_SIZE = 100;
@@ -14,6 +15,36 @@ export function buildAssignmentRequestContext(request) {
   };
 }
 
+const isPaidReassignLock = (error) => orderGuardFailure(error)?.code === "CPO_REASSIGN_AFTER_SUBMIT";
+
+// A paid order with a live payment request cannot change technician, and the database refuses the whole batch
+// for one such row. Then apply the items one by one and report the locked ones as skipped.
+export async function applySkippingPaidOrders(apply, batch, itemsKey = "assignments") {
+  try {
+    return await apply(batch);
+  } catch (error) {
+    if (!isPaidReassignLock(error)) throw error;
+  }
+  const withoutReviews = batch.reviews ? { reviews: [] } : {};
+  const parts = batch[itemsKey].map((item) => ({ ...batch, ...withoutReviews, [itemsKey]: [item] }));
+  if (batch.reviews?.length) parts.push({ ...batch, [itemsKey]: [] });
+  const merged = { [itemsKey]: [], ...withoutReviews, skipped: [] };
+  for (const part of parts) {
+    try {
+      const result = await apply(part);
+      for (const key of Object.keys(merged)) merged[key].push(...(result?.[key] || []));
+    } catch (error) {
+      if (!isPaidReassignLock(error)) throw error;
+      merged.skipped.push({
+        orderId: Number(part[itemsKey][0].orderId),
+        operation: itemsKey === "unassignments" ? "unassignment" : "assignment",
+        reason: "CPO_REASSIGN_AFTER_SUBMIT",
+      });
+    }
+  }
+  return merged;
+}
+
 export async function applyAutoAssignmentMutationPage(
   env,
   { assignments = [], reviews = [], actor = {}, requestContext = {} } = {},
@@ -25,7 +56,10 @@ export async function applyAutoAssignmentMutationPage(
 
   let batchResult;
   try {
-    batchResult = await database.operations.applyAutoAssignmentBatch({ assignments, reviews, actor, requestContext });
+    batchResult = await applySkippingPaidOrders(
+      (batch) => database.operations.applyAutoAssignmentBatch(batch),
+      { assignments, reviews, actor, requestContext },
+    );
   } catch (error) {
     if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
       error.status = 503;

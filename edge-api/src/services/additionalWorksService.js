@@ -19,7 +19,8 @@ const AMOUNT_PATTERN = /^\d{1,10}(\.\d{1,2})?$/;
 const PHOTO_EXTENSIONS = Object.freeze({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" });
 const STATUSES = Object.freeze(["submitted", "returned_for_correction", "approved", "rejected", "voided"]);
 const LINE_KEYS = Object.freeze(["catalogItemId", "quantity", "proposedUnitPrice", "overrideReason", "labelAr", "labelEn", "unitAr", "unitEn"]);
-const CATALOG_KEYS = Object.freeze(["id", "code", "labelAr", "labelEn", "unitAr", "unitEn", "referenceUnitPrice", "quantityKind", "maxQuantity", "requiresPhoto", "status", "sortOrder", "reason"]);
+const CATALOG_KEYS = Object.freeze(["id", "code", "labelAr", "labelEn", "unitAr", "unitEn", "referenceUnitPrice", "quantityKind", "maxQuantity", "requiresPhoto", "status", "sortOrder", "reason", "kind", "acType"]);
+const CATALOG_KINDS = Object.freeze(["installation", "extra"]);
 
 export const ADDITIONAL_WORK_ROLES = Object.freeze({
   submit: Object.freeze(["technician"]),
@@ -27,7 +28,7 @@ export const ADDITIONAL_WORK_ROLES = Object.freeze({
   void: Object.freeze(["admin"]),
   catalogWrite: Object.freeze(["accountant", "admin"]),
   readAll: Object.freeze(["accountant", "admin", "operations_manager"]),
-  catalogRead: Object.freeze(["technician", "accountant", "admin", "operations_manager"]),
+  catalogRead: Object.freeze(["technician", "accountant", "admin", "operations_manager", "customer_service"]),
 });
 
 // Stable database codes -> HTTP status. Anything unknown is treated as an
@@ -172,6 +173,21 @@ export function normalizeVoidBody(body) {
   return { expectedVersion: version(body.expectedVersion), reason };
 }
 
+// Mirrors save_additional_work_catalog: acType (any text of 1..60) belongs to installation items only. A new
+// item without kind is an extra; an update without kind sends none, so the database keeps the stored one.
+function catalogKind(item) {
+  const isNew = item.id === undefined || item.id === null;
+  const kind = item.kind === undefined ? (isNew ? "extra" : undefined) : item.kind;
+  if (kind !== undefined && !CATALOG_KINDS.includes(kind)) invalid("ADDITIONAL_WORK_CATALOG_ITEM_INVALID");
+  if (kind !== "installation") {
+    if (item.acType !== undefined && item.acType !== null) invalid("ADDITIONAL_WORK_CATALOG_ITEM_INVALID");
+    return kind === undefined ? {} : { kind };
+  }
+  const acType = typeof item.acType === "string" ? item.acType.trim() : "";
+  if (!acType || acType.length > 60) invalid("ADDITIONAL_WORK_CATALOG_ITEM_INVALID");
+  return { kind, acType };
+}
+
 export function normalizeCatalogBody(body) {
   onlyKeys(body, ["expectedCatalogVersion", "items"]);
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) invalid("ADDITIONAL_WORK_CATALOG_ITEM_INVALID");
@@ -195,6 +211,7 @@ export function normalizeCatalogBody(body) {
       status: item.status,
       sortOrder: item.sortOrder,
       reason: text(item.reason, 1000),
+      ...catalogKind(item),
     };
     if (item.id !== undefined && item.id !== null) normalized.id = positiveId(item.id, "ADDITIONAL_WORK_CATALOG_ITEM_INVALID");
     return normalized;

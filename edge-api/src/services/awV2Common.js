@@ -3,6 +3,7 @@
 // workspace role, body size and shape, then forwards to service-role RPCs that re-check everything
 // in one transaction. Money and quantities are strings; amounts are never computed here.
 import { MONEY_PATTERN, QUANTITY_PATTERN } from "./awMoney.js";
+import { CPO_ERRORS } from "./customerPaidOrdersInput.js";
 
 export const MAX_JSON_BYTES = 16 * 1024;
 export const MAX_PROOF_BYTES = 10 * 1024 * 1024;
@@ -35,7 +36,7 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "AW_EXECUTED_CANNOT_CANCEL", "AW_CANCELLATION_REQUESTED", "AW_QUANTITY_ALREADY_CORRECTED", "AW_EXTERNAL_INVOICE_EXISTS",
     "AW_EXTERNAL_NUMBER_EXISTS", "AW_EXTERNAL_INVOICE_REQUIRED", "AW_EXTERNAL_INVOICE_TOTAL_MISMATCH", "AW_RECEIPT_NOT_VERIFIED",
     "AW_REFUND_PENDING", "AW_INVOICE_UNPAID", "AW_REQUEST_BUSY", "AW_CONFLICT", "AW_BUYER_ROOT_MISMATCH", "AW_CONTRACTOR_UNRESOLVED",
-    "AW_EXTERNAL_CREDIT_NOTE_EXISTS", "AW_INVOICE_ACCOUNT_MISMATCH", "AW_NOTHING_TO_REFUND", "AW_OPEN_INCREASE_EXISTS", "AW_RECEIPT_EXISTS",
+    "CPO_QUOTE_REQUEST_ONLY", "AW_EXTERNAL_CREDIT_NOTE_EXISTS", "AW_INVOICE_ACCOUNT_MISMATCH", "AW_NOTHING_TO_REFUND", "AW_OPEN_INCREASE_EXISTS", "AW_RECEIPT_EXISTS",
     "FIN_CUSTOMER_ACCOUNT_EXISTS", "FIN_ACCOUNT_NEEDS_REVIEW", "FIN_BRANCH_DUPLICATE", "FIN_BRANCH_COMPANY_ONLY", "FIN_FILE_EXISTS",
     "FIN_FILE_ALREADY_USED", "FIN_BANK_TRANSACTION_EXISTS", "FIN_SOURCE_ALREADY_USED", "FIN_REMITTANCE_AMOUNT_MISMATCH",
     "FIN_REMITTANCE_CONTRACTOR_MISMATCH", "FIN_REMITTANCE_DATE_MISMATCH", "FIN_REFUND_DATE_MISMATCH", "FIN_REFUND_PENDING",
@@ -57,7 +58,7 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "AW_DECISION_INCOMPLETE", "AW_DUE_DATE_REQUIRED", "AW_EXTERNAL_INVOICE_AMOUNT_MISMATCH", "AW_RECEIVED_AT_INVALID",
     "AW_SUPPLY_DATE_INVALID", "AW_ISSUE_DATE_INVALID", "FIN_AMOUNT_MISMATCH", "FIN_ALLOCATION_UNBALANCED", "FIN_ALLOCATION_PARTIAL_INVOICE",
     "FIN_BATCH_TOTAL_MISMATCH", "FIN_BATCH_TOTAL_INVALID", "FIN_VALUE_DATE_INVALID", "AW_TOTAL_INVALID", "AW_CORRECTION_ZERO",
-    "AW_DISCOUNT_REASON_REQUIRED", "AW_REASON_REQUIRED", "AW_CATALOG_ITEM_UNAVAILABLE", "FIN_BANK_TRANSACTION_INVALID",
+    "AW_DISCOUNT_REASON_REQUIRED", "AW_REASON_REQUIRED", "AW_CATALOG_ITEM_UNAVAILABLE", "AW_ITEM_NOT_ALLOWED", "FIN_BANK_TRANSACTION_INVALID",
     "FIN_CONTRACTOR_INVALID", "FIN_REDUCTION_INVALID",
     "FIN_IDENTITY_INVALID", "FIN_EVIDENCE_INVALID", "FIN_BRANCH_INVALID", "DAFTRA_DUPLICATE_INVALID", "DAFTRA_BEFORE_REQUIRED"]),
   ...codes(503, ["DAFTRA_DISABLED", "DAFTRA_NOT_CONFIGURED", "DAFTRA_UNREACHABLE", "INSTALLATION_DISABLED", "INSTALLATION_COPPER_DISABLED", "AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE",
@@ -76,7 +77,7 @@ export class AwV2Error extends Error {
 }
 export const invalid = (code = "AW_PAYLOAD_INVALID") => { throw new AwV2Error(code, STATUS_BY_CODE[code] || 400); };
 export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-export const databaseErrorCode = (error) => String(error?.message || "").match(/\b(?:AW|FIN|INST|DAFTRA)_[A-Z0-9_]+\b/)?.[0] || "";
+export const databaseErrorCode = (error) => String(error?.message || "").match(/\b(?:AW|FIN|INST|DAFTRA|CPO)_[A-Z0-9_]+\b/)?.[0] || "";
 
 export function onlyKeys(body, allowed, code = "AW_PAYLOAD_INVALID") {
   if (!isObject(body) || Object.keys(body).some((key) => !allowed.includes(key))) invalid(code);
@@ -210,7 +211,7 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     // other SQLSTATEs (e.g. 22P02) can echo user text.
     const code = sqlstate === "P0001" || sqlstate === "PT409" ? databaseErrorCode(error) : "";
     const status = code ? statusForCode(code, sqlstate) : 0;
-    if (code && status < 500) return json({ code, message: code }, status, request, env);
+    if (code && status < 500) return json({ code, message: code.startsWith("CPO_") ? CPO_ERRORS[code]?.message || code : code }, status, request, env);
     if (!code && (sqlstate === "PT409" || CONFLICT_SQLSTATES.has(sqlstate))) return json({ code: "AW_CONFLICT", message: "AW_CONFLICT" }, 409, request, env);
     // Data exceptions (class 22: impossible dates, bad text representation) and check violations are bad input,
     // not an outage. Fixed code, nothing from the message; not retryable.

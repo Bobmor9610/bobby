@@ -59,6 +59,7 @@ export const BASIS_WORDS = { per_unit: ['لكل وحدة', 'Per unit'], per_orde
 export const REASON_WORDS = {
   ENTITY_UNMAPPED: ['جهة غير مربوطة', 'Unmapped entity'], CONTRACTOR_UNKNOWN: ['مقاول غير معروف', 'Unknown contractor'],
   QUANTITY_INVALID: ['كمية غير صالحة', 'Invalid quantity'], PRICE_MISSING: ['لا يوجد سعر', 'No price'], PRICE_CONFLICT: ['تعارض أسعار', 'Price conflict'],
+  AWAITING_EXECUTION_REVIEW: ['بانتظار مراجعة التنفيذ', 'Awaiting execution review'],
 };
 export const word = (map, key, lang = 'ar') => (map[key] ? map[key][lang === 'ar' ? 0 : 1] : key ?? '—');
 

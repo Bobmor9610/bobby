@@ -16,6 +16,7 @@ import { applyRequestBodyLimit, isRequestBodyLimitExceeded, requestBodyLimitErro
 import { hasUnverifiedBearer } from "./middleware/authRequest.js";
 import { createSupabaseSqlCompatBinding } from "./db/supabaseAdapter.js";
 import { classifyMonitoringIncident, recordMonitoringIncident } from "./services/monitoringService.js";
+import { orderGuardFailure } from "./services/customerPaidOrdersInput.js";
 import {
   buildRequestCompletionEvent,
   createRequestObservation,
@@ -210,6 +211,11 @@ export function createWorkerFetchHandler(options = {}) {
       if (archiveConflict) {
         const response = jsonResponse({message:'Restore the order before changing archived records',code:archiveConflict[1]},409,request,runtimeEnv);
         return observeResponse(response,request,runtimeEnv,executionContext,null,observation);
+      }
+      const guard = orderGuardFailure(error);
+      if (guard) {
+        const response = jsonResponse({ code: guard.code, message: guard.message }, guard.status, request, runtimeEnv);
+        return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
       }
       const clientError = Number(error?.status) === 400;
       const publicMessage = clientError ? readPublicBadRequestMessage(error) : "Internal error";

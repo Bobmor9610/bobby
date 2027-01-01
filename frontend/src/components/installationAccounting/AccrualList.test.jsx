@@ -108,3 +108,10 @@ test('creating a rule from the list shows the same repriceAt notice as the rules
   await click(container.querySelector('[data-action="rule-save"]'));
   expect(container.querySelector('[role="status"]').textContent).toContain('تُطبّق في الدورة القادمة');
 });
+
+test('an accrual waiting for the execution review is labelled in Arabic', async () => {
+  repository.accruals.mockResolvedValue({ items: [row(1, { blockReason: 'AWAITING_EXECUTION_REVIEW' })], nextCursor: null });
+  await show({ group: { ...GROUP, reason: 'AWAITING_EXECUTION_REVIEW' } });
+  expect(container.querySelector('[data-testid="accrual-row-1"]').textContent).toContain('بانتظار مراجعة التنفيذ');
+  expect(container.textContent).not.toContain('AWAITING_EXECUTION_REVIEW');
+});

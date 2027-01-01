@@ -28,6 +28,7 @@ const acTypeLabels = {
   package: { ar: 'دولابي / باكيج', en: 'Package' },
   other: { ar: 'أخرى', en: 'Other' },
 };
+export const AC_TYPES = Object.freeze(Object.keys(acTypeLabels));
 
 const inferAcTypeFromDeviceName = (value) => {
   const text = String(value || '').trim().toLowerCase();
@@ -435,6 +436,10 @@ export const formatOrderSourceLabel = (orderOrSource = {}, lang = 'ar') => {
   const source = String(rawSource || '').trim();
   const normalized = source.toLowerCase();
 
+  // Hard-coded: the customer_paid row of the order source catalog is inactive.
+  if (orderOrSource?.orderSourceCode === 'customer_paid' || normalized === 'customer_paid') {
+    return lang === 'ar' ? 'تركيب مدفوع' : 'Paid installation';
+  }
   if (!source) {
     return lang === 'ar' ? 'غير محدد' : 'Unspecified';
   }

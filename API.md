@@ -591,7 +591,7 @@ All routes are served by `edge-api/src/services/additionalWorksService.js` over 
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| GET | `/api/additional-works/catalog` | technician, accountant, admin, operations_manager | Active items; `?includeInactive=1` for accountant/admin. Returns `catalogVersion` and `vatRate`. |
+| GET | `/api/additional-works/catalog` | technician, accountant, admin, operations_manager, customer_service (read only) | Active items; `?includeInactive=1` for accountant/admin. Returns `catalogVersion` and `vatRate`. |
 | GET | `/api/technician/additional-works` | technician | Own and direct-team requests. Filters below. |
 | GET | `/api/technician/additional-works/:id` | technician | Detail with lines, files (without object keys), events. |
 | POST | `/api/technician/orders/:orderId/additional-works` | technician | UUID `Idempotency-Key` required. Body `{ lines, collectedAmount, technicianNote? }`. Line: `{ catalogItemId, quantity, proposedUnitPrice?, overrideReason? }` or custom `{ labelAr, unitAr, labelEn?, unitEn?, quantity, proposedUnitPrice, overrideReason? }`. `201` on create, `200` on an exact replay. |
@@ -602,7 +602,7 @@ All routes are served by `edge-api/src/services/additionalWorksService.js` over 
 | GET | `/api/accounting/additional-works/:id` | accountant, admin, operations_manager | Detail including `canDecide`. |
 | POST | `/api/accounting/additional-works/:id/decision` | accountant, admin | Body `{ expectedVersion, action: approve|reject|return, note?, linePrices? }`; `note` required for reject/return; `linePrices: [{ lineId, approvedUnitPrice, reason }]` only for approve, reason required when the price differs. |
 | POST | `/api/accounting/additional-works/:id/void` | admin | Body `{ expectedVersion, reason }`, approved requests only. |
-| PUT | `/api/accounting/additional-works/catalog` | accountant, admin | Body `{ expectedCatalogVersion, items }`; upsert without deletes. |
+| PUT | `/api/accounting/additional-works/catalog` | accountant, admin | Body `{ expectedCatalogVersion, items }`; upsert without deletes. Items carry `kind` (`installation` or `extra`; a new item without it is `extra`, an update without it keeps the stored kind) and, for installation items only, `acType` (1-60 characters). The read returns both. |
 
 List filters: `status`, `technicianId`, `from`/`to` (`YYYY-MM-DD`, Asia/Riyadh), `limit` (1-100, default 50), and the keyset pair `cursorSubmittedAt` + `cursorId` taken from `nextCursor`. Unknown parameters return `400 ADDITIONAL_WORK_QUERY_INVALID`.
 
@@ -675,9 +675,9 @@ Role lists are exact (the Worker re-checks `actor.role` after `requireRoles`, so
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| GET | `/api/technician/orders/:orderId/aw-quote-context` | technician | Catalog, VAT rate, existing requests and the open root request for an order in the technician's team scope. |
-| POST | `/api/technician/orders/:orderId/aw-requests` | technician | Body `{ buyerKind: individual|company, lines, parentRequestId? }`. Catalog line `{ catalogItemId, quantity, discountRequested?, discountReason? }` (a reason is required with a non-zero discount); custom line `{ labelAr, unitAr, quantity, labelEn?, unitEn? }`. No price field is accepted. `201` on create, `200` on replay. Result includes `nextAction`. |
-| GET | `/api/technician/aw-requests` | technician | Own queue `mine`; `cursor`, `limit`. |
+| GET | `/api/technician/orders/:orderId/aw-quote-context` | technician | Catalog (`extra` items only), VAT rate, existing requests and the open root request for an order in the technician's team scope. |
+| POST | `/api/technician/orders/:orderId/aw-requests` | technician | Body `{ buyerKind: individual|company, lines, parentRequestId? }`. Catalog line `{ catalogItemId, quantity, discountRequested?, discountReason? }` (a reason is required with a non-zero discount); custom line `{ labelAr, unitAr, quantity, labelEn?, unitEn? }`. No price field is accepted. An `installation` catalog item is refused (`422 AW_ITEM_NOT_ALLOWED`). A custom line is not checked for installation work: only the accountant's pricing decision controls it. `201` on create, `200` on replay. Result includes `nextAction`. |
+| GET | `/api/technician/aw-requests` | technician | Own queue `mine`; `cursor`, `limit`. List items (here and in the accounting queues) carry `orderSourceCode`. |
 | GET | `/api/technician/aw-requests/:id` | technician | Detail within the technician's team scope (`404 AW_REQUEST_NOT_FOUND` otherwise). |
 | GET | `/api/technician/aw-requests/:id/receipt` | technician | Payment receipt PDF (below). |
 | POST | `/api/technician/aw-requests/:id/customer-confirmation` | technician | Body `{ expectedVersion }`; confirms the customer accepted the approved price. |
@@ -893,6 +893,32 @@ Source: `edge-api/src/services/customerIdentityRoutes.js` (uses `customerIdentit
 | POST | `/api/accounting/customer-accounts/:id/identity/outbox/:outboxId/retry` | accountant | Body `{ expectedVersion, acceptCurrentDaftra }`. With `acceptCurrentDaftra` the Worker reads Daftra and passes the record as the new baseline. Calls `daftra_outbox_retry`; returns the outbox row. |
 
 Errors: `422 FIN_IDENTITY_INVALID`, `FIN_EVIDENCE_INVALID`, `FIN_BRANCH_INVALID`, `AW_REASON_REQUIRED`, `DAFTRA_DUPLICATE_INVALID`, `DAFTRA_BEFORE_REQUIRED`; `409 FIN_NOT_COMPANY`, `FIN_SOURCE_KEY_TAKEN`, `FIN_CUSTOMER_ACCOUNT_EXISTS`, `AW_VERSION_CONFLICT`, `DAFTRA_NOT_LINKED`, `DAFTRA_WRITE_IN_PROGRESS`, `DAFTRA_CHANGED_SINCE_PREVIEW`, `DAFTRA_OUTBOX_NOT_RETRYABLE`, `DAFTRA_OUTBOX_NOT_SENDING`, `DAFTRA_CLIENT_GONE`; `404 DAFTRA_OUTBOX_NOT_FOUND`, `FIN_ACCOUNT_NOT_FOUND`; `503 DAFTRA_DISABLED`, `DAFTRA_NOT_CONFIGURED`, `DAFTRA_UNREACHABLE`. The evidence file is uploaded with the finance file purpose `identity_evidence`.
+
+### Customer-paid installation orders (2027-01-01)
+
+Source: `edge-api/src/services/customerPaidOrdersService.js` (error codes and input shape in `customerPaidOrdersInput.js`), store `customerPaidOrders` in `edge-api/src/db/supabaseAdapter.js`; SQL in `supabase/migrations/20270102101000_customer_paid_orders_commands.sql`; design in `docs/superpowers/specs/2027-01-01-customer-paid-installation-orders-design.md`.
+
+- Flag: every route answers `404 CPO_DISABLED` unless `CUSTOMER_PAID_ORDERS_HTTP_ENABLED` is exactly `"true"`, except `GET /api/customer-paid-orders/status`, which answers `{ enabled }` either way. The flag is `"false"` in the default `[vars]` (Production) and `"true"` in `[env.staging.vars]`.
+- Roles: writes need `customer_service`, `operations_manager` or `admin`; `status` and the read also admit `accountant`. Technicians are refused.
+- Every write needs an `Idempotency-Key` header (a UUID) and a JSON body of at most 16 KiB. Money and quantities are strings. A new order answers `201`, a replay `200`.
+- Errors are `{ code, message }` with an Arabic message: invalid input `422`, state conflict `409`, `CPO_ORDER_NOT_FOUND` `404`, `AW_ACTOR_INVALID` `403`, lock timeout or deadlock `409 CPO_BUSY`.
+
+| Method | Path | Call and result |
+|---|---|---|
+| GET | `/api/customer-paid-orders/status` | `{ enabled }`. |
+| POST | `/api/customer-paid-orders` | `cpo_create_order`. Body `{ sourceOrderId?, buyerKind? ("individual"), customer: { name, phone, secondaryPhone?, city, district, address, mapLink? }, preferredDate, lines: 1-20 of { catalogItemId, quantity, discountRequested?, discountReason? } or { customLabel, quantity, unitPrice, reason } }`. A `sourceOrderId` must name a delivery-only order (the rule of `isDeliveryOnlyTaskOrder`), else `422 CPO_SOURCE_NOT_ELIGIBLE`; the database also refuses an uncompleted or paid source (`409`). |
+| GET | `/api/customer-paid-orders?sourceOrderId=<id>` | `cpo_list_by_source`: `{ orders: [{ orderId, orderNumber, status, preferredDate, requestStatus, paymentCleared, totals }] }`, the paid orders of that source order, newest first. Read roles; a missing or bad id is `422 CPO_PAYLOAD_INVALID`. |
+| GET | `/api/customer-paid-orders/:id` | `cpo_read_order`: `{ order, source, request, lines, totals, needsPricing, customLineProposals, paymentCleared, invoice }`. `invoice` is `{ number, issueDate }` of the request's external invoice, else `null` (none recorded, or fully credited). |
+| POST | `/api/customer-paid-orders/:id/submit` | `cpo_submit_for_payment`, body `{}`: the additional works request. |
+| POST | `/api/customer-paid-orders/:id/cancel` | `cpo_cancel_order`, body `{ reason }`; before submit only. |
+| POST | `/api/customer-paid-orders/:id/confirm-price` | `cpo_confirm_customer_price`, body `{ expectedVersion }`: the customer accepted the accountant's price. |
+
+Effects on other routes:
+
+- Completing a paid order before payment, from any order route, answers `409 CPO_PAYMENT_REQUIRED`; changing its technician after submit answers `409 CPO_REASSIGN_AFTER_SUBMIT`; canceling it while its payment request is current answers `409 CPO_ALREADY_SUBMITTED` (cancel the payment request first). Automatic assignment and unassignment skip such orders and report them.
+- `customer_paid` is written only by `cpo_create_order`: the manual order create and update routes answer `422 CPO_SOURCE_RESERVED`, and an imported row that carries it is skipped.
+- A technician's additional works submit on a paid order answers `409 CPO_QUOTE_REQUEST_ONLY` (extras go as an increase on the paid request).
+- The installation accounting `reason` filter accepts `AWAITING_EXECUTION_REVIEW`.
 
 ### Work projects, foundation (plan 1, 2026-12-31)
 

@@ -13,7 +13,7 @@ const SIDES = Object.freeze(["claim", "pay"]);
 const WORK_TYPES = Object.freeze(["Installation", "Delivery"]);
 const BASES = Object.freeze(["per_unit", "per_order"]);
 const OPEN = Object.freeze(["blocked", "suggested"]);
-const REASONS = Object.freeze(["ENTITY_UNMAPPED", "CONTRACTOR_UNKNOWN", "QUANTITY_INVALID", "PRICE_MISSING", "PRICE_CONFLICT"]);
+const REASONS = Object.freeze(["ENTITY_UNMAPPED", "CONTRACTOR_UNKNOWN", "QUANTITY_INVALID", "PRICE_MISSING", "PRICE_CONFLICT", "AWAITING_EXECUTION_REVIEW"]);
 const CYCLES = Object.freeze(["weekly", "semimonthly", "monthly"]);
 const RULE_ACTIONS = Object.freeze(["retire", "auto_approve_on", "auto_approve_off"]);
 // Values copied from the SQL commands (the SQL is the real limit).

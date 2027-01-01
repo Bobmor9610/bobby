@@ -15,7 +15,13 @@ jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, ro
 jest.mock('../repositories/awV2Repository', () => ({ __esModule: true, newCommandKey: () => 'k', default: { status: jest.fn(), orderSummary: jest.fn() } }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en', isRTL: false }) }));
 jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { operations: { getOrderById: jest.fn() } } }));
-jest.mock('../components/operations/Tasks/OperationsOrderPageView', () => ({ __esModule: true, default: () => <div /> }));
+let mockLoadedOrder = null;
+jest.mock('../components/operations/Tasks/OperationsOrderPageView', () => ({ __esModule: true, default: function MockOrderView({ onOrderUpdated }) {
+  const { useEffect } = jest.requireActual('react');
+  useEffect(() => { if (mockLoadedOrder) onOrderUpdated(mockLoadedOrder); }, [onOrderUpdated]);
+  return <div />;
+} }));
+jest.mock('../components/CustomerPaidOrderPanel', () => ({ __esModule: true, default: ({ order }) => (order ? <div data-testid="cpo-panel" /> : null) }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => { mockRole = 'operations_manager'; resetAwStatusCache(); });
@@ -74,13 +80,13 @@ const TODAY_HTML = '<section class="page-shell operations-order-page" dir="ltr">
   + '<p class="eyebrow">Order details</p><h1>7</h1></div><a class="btn-light" href="/operations-manager/daily" data-discover="true">Back to tasks</a></div>'
   + '<section class="panel operations-order-page-content"><div></div></section></section>';
 const ALL_ON = { awHttp: true, awWrites: true, financeHttp: true, financeWrites: true, isSystemOwner: false };
-const mountOrder = async (role) => {
+const mountOrder = async (role, orderId = '7') => {
   mockRole = role;
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={['/operations-manager/orders/7']}>
+    root.render(<MemoryRouter initialEntries={[`/operations-manager/orders/${orderId}`]}>
       <Routes><Route path="/operations-manager/orders/:orderId" element={<OperationsOrderPage />} /></Routes></MemoryRouter>);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -138,3 +144,15 @@ test('customer service never mounts the chip and never calls /api/aw/status', as
   expect(host.querySelector('[data-section="finance"]')).toBeNull();
   unmount();
 });
+
+// Paid installation: the page hands the freshly loaded order to the panel.
+// The loaded order's id is `ORD-<n>`; the route may carry it with or without the prefix.
+test.each([['50', 'ORD-50', true], ['ORD-50', 'ORD-50', true], ['ORD-7', 'ORD-7', true], ['50', 'ORD-8', false]])(
+  'route /orders/%s with loaded order %s: paid installation panel shown %s', async (route, id, shown) => {
+    awRepository.status.mockResolvedValue({ awHttp: false, awWrites: false });
+    mockLoadedOrder = { id };
+    const { host, unmount } = await mountOrder('operations_manager', route);
+    mockLoadedOrder = null;
+    expect(Boolean(host.querySelector('[data-testid="cpo-panel"]'))).toBe(shown);
+    unmount();
+  });

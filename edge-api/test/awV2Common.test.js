@@ -215,3 +215,8 @@ test("INST_ codes from SQL pass through with their status", async () => {
   assert.equal(statusForCode("INSTALLATION_DISABLED"), 503);
   assert.equal(statusForCode("INST_STATEMENT_TOO_LARGE"), 413);
 });
+
+test("AW_ITEM_NOT_ALLOWED (an installation item as an extra) is a 422", async () => {
+  assert.equal(STATUS_BY_CODE.AW_ITEM_NOT_ALLOWED, 422);
+  for (const outcome of await run(dbError("Supabase rpc failed: AW_ITEM_NOT_ALLOWED", "P0001"))) assert.deepEqual(outcome, [422, "AW_ITEM_NOT_ALLOWED"]);
+});

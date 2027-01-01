@@ -71,3 +71,11 @@ test('counts are refreshed when the queue reloads', async () => {
   await act(async () => { container.querySelector('button[data-queue="refunds"]').click(); await flush(); });
   expect(repository.counts).toHaveBeenCalledTimes(2);
 });
+
+test('requests on customer-paid orders are labelled «تركيب مدفوع»', async () => {
+  repository.listAccounting.mockResolvedValue({ items: [row(9, { orderSourceCode: 'customer_paid' }), row(8, { orderSourceCode: 'zamil' })], nextCursor: null });
+  await render();
+  const rows = container.querySelectorAll('tbody tr');
+  expect(rows[0].textContent).toContain('تركيب مدفوع');
+  expect(rows[1].textContent).not.toContain('تركيب مدفوع');
+});

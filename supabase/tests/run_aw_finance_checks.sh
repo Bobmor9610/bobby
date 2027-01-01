@@ -6,7 +6,7 @@
 #
 # A local stack can lag behind the repository. Inside the same rolled-back transaction, every repository
 # migration whose version is missing from the local supabase_migrations.schema_migrations (and is not one of
-# the accounting MIGRATIONS below) is applied first, in filename order. Nothing is ever committed.
+# the accounting MIGRATIONS below) is applied too, everything in filename order. Nothing is ever committed.
 # Prerequisite handling: "concurrently" is stripped from index statements (not allowed in a transaction).
 # 20261119120000 (recovery-branch message migration) must never be applied and is hard-excluded.
 set -e
@@ -56,7 +56,7 @@ count_before="$(docker exec "$container" psql -U postgres -d postgres -At -c "$c
 applied="$(docker exec "$container" psql -U postgres -d postgres -At -c "select version from supabase_migrations.schema_migrations")"
 {
   echo "begin;"
-  # Prerequisites: repository migrations the local stack has not applied yet.
+  # One pass in filename order: a repository migration newer than the accounting ones may depend on them.
   for path in "$root"/supabase/migrations/*.sql; do
     name="$(basename "$path")"
     version="${name%%_*}"
@@ -64,16 +64,16 @@ applied="$(docker exec "$container" psql -U postgres -d postgres -At -c "select 
     case "
 $MIGRATIONS" in *"
 $name
-"*) continue ;; esac
+"*)
+      echo "do \$skip\$ begin if exists (select 1 from supabase_migrations.schema_migrations where version = '$version') then raise exception 'local stack already has $version; run on a stack reset to the previous migration'; end if; end \$skip\$;"
+      cat "$path"
+      continue ;;
+    esac
+    # Prerequisites: repository migrations the local stack has not applied yet.
     if printf '%s\n' "$applied" | grep -qx "$version"; then continue; fi
     if grep -qiE '^[[:space:]]*(commit|rollback)[[:space:]]*;' "$path"; then echo "prerequisite $name ends the transaction" >&2; exit 2; fi
     sed -E -e '/^[[:space:]]*begin;[[:space:]]*$/Id' -e 's/create (unique )?index concurrently/create \1index/Ig' "$path"
     echo
-  done
-  for name in $MIGRATIONS; do
-    version="${name%%_*}"
-    echo "do \$skip\$ begin if exists (select 1 from supabase_migrations.schema_migrations where version = '$version') then raise exception 'local stack already has $version; run on a stack reset to the previous migration'; end if; end \$skip\$;"
-    cat "$root/supabase/migrations/$name"
   done
   sed -e '/^begin;$/d' -e '/^rollback;$/d' "$check_file"
   echo "rollback;"

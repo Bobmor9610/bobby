@@ -66,6 +66,7 @@ const MESSAGES = Object.freeze({
   AW_QUANTITY_INVALID: ['الكمية غير صحيحة. استخدم رقمًا بحد أقصى منزلتين عشريتين.', 'Invalid quantity. Use at most two decimals.'],
   AW_MONEY_FORMAT_INVALID: ['صيغة المبلغ غير صحيحة. اكتب مثل 115.00.', 'Invalid amount format. Write like 115.00.'],
   AW_CATALOG_ITEM_UNAVAILABLE: ['أحد البنود أُوقف أو تغيّر. اختر بندًا متاحًا.', 'An item is unavailable. Choose an active item.'],
+  AW_ITEM_NOT_ALLOWED: ['هذا البند للتركيب المدفوع فقط ولا يُضاف كعمل إضافي.', 'This item is for paid installation only and cannot be added as extra work.'],
   AW_CATALOG_ITEM_DUPLICATE: ['لا تكرر بند القائمة في الطلب نفسه.', 'Do not repeat a catalog item in one request.'],
   AW_DISCOUNT_REASON_REQUIRED: ['اكتب سبب الخصم.', 'Give a reason for the discount.'],
   AW_TOTAL_INVALID: ['إجمالي الطلب غير صالح. راجع البنود.', 'The request total is invalid. Check the lines.'],

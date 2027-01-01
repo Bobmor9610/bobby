@@ -131,3 +131,7 @@ test('a read passes its own fallback: an unknown read failure never speaks of sa
   // A known code keeps its own text.
   expect(awV2Message(withCode('INST_COPPER_NOT_FOUND', 404), 'ar', { fallback: AW_READ_FAILED_TEXT })).not.toBe(AW_READ_FAILED_TEXT[0]);
 });
+
+test('an installation item refused as extra work is explained in Arabic', () => {
+  expect(awV2Message({ response: { status: 422, data: { code: 'AW_ITEM_NOT_ALLOWED' } } }, 'ar')).toBe('هذا البند للتركيب المدفوع فقط ولا يُضاف كعمل إضافي.');
+});
