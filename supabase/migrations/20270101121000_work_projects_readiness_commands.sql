@@ -40,65 +40,83 @@ as $$
   where d.site_id = p_site_id and d.equipment_type_id = p_equipment_type_id and d.status in ('delivered', 'partial');
 $$;
 
+-- plpgsql, not sql: a security definer sql function is never inlined and would be planned again
+-- on every call; plpgsql keeps its plans for the session. A few indexed lookups, then the eight
+-- conditions are assembled here (this runs once per site in the sites list).
 create function public.work_site_readiness_json(p_site_id bigint)
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
-  with site as (
-    select s.id, s.readiness_override_reason, s.readiness_override_at, o.name as override_by_name,
-      p.readiness_mandatory
-    from public.work_sites s
-    join public.work_projects p on p.id = s.project_id
-    left join public.users o on o.id = s.readiness_override_by
-    where s.id = p_site_id
-  ), delivered as (
-    select case
-      when not exists (select 1 from public.work_deliveries d where d.site_id = p_site_id and d.status <> 'cancelled')
-        then 'not_checked'
-      when exists (select 1 from public.work_site_lines l where l.site_id = p_site_id
-        and public.work_line_delivered_qty(l.site_id, l.equipment_type_id) < l.planned_qty - l.cancelled_qty)
-        then 'missing'
-      else 'ok'
-    end as state
-  ), conditions as (
-    select k.key, k.ord, k.key = any(site.readiness_mandatory) as mandatory,
-      case k.key
-        when 'ac_delivered' then (select state from delivered)
-        when 'no_blocking_issue' then 'ok'
-        else coalesce(r.state, 'not_checked')
-      end as state,
-      case when k.key in ('ac_delivered', 'no_blocking_issue') then 'derived' else 'manual' end as source,
-      r.note, r.set_at, u.name as set_by_name
-    from site
-    cross join unnest(array['access_confirmed', 'install_date_agreed', 'ac_delivered', 'qty_available',
-      'location_understood', 'removal_permitted', 'materials_available', 'no_blocking_issue'])
-      with ordinality as k(key, ord)
-    left join public.work_site_readiness r on r.site_id = site.id and r.condition_key = k.key
-    left join public.users u on u.id = r.set_by
-  )
-  select jsonb_build_object(
-    'conditions', (select jsonb_agg(jsonb_build_object('key', c.key, 'state', c.state, 'source', c.source,
-      'mandatory', c.mandatory, 'note', c.note, 'setAt', c.set_at, 'setByName', c.set_by_name) order by c.ord)
-      from conditions c),
-    'ready', site.readiness_override_reason is not null
-      or not exists (select 1 from conditions c where c.mandatory and c.state not in ('ok', 'n_a')),
-    'blocked', site.readiness_override_reason is null
-      and exists (select 1 from conditions c where c.mandatory and c.state = 'missing'),
-    'missing', coalesce((select jsonb_agg(c.key order by c.ord) from conditions c
-      where c.mandatory and c.state = 'missing'), '[]'::jsonb),
-    'unchecked', coalesce((select jsonb_agg(c.key order by c.ord) from conditions c
-      where c.mandatory and c.state = 'not_checked'), '[]'::jsonb),
-    'override', case when site.readiness_override_reason is not null then jsonb_build_object(
-      'reason', site.readiness_override_reason, 'byName', site.override_by_name, 'at', site.readiness_override_at) end
-  )
-  from site;
+declare
+  keys constant text[] := array['access_confirmed', 'install_date_agreed', 'ac_delivered', 'qty_available',
+    'location_understood', 'removal_permitted', 'materials_available', 'no_blocking_issue'];
+  site public.work_sites;
+  mandatory_keys text[];
+  stored jsonb;
+  delivered_state text;
+  key text;
+  row_json jsonb;
+  state text;
+  is_mandatory boolean;
+  conditions jsonb := '[]'::jsonb;
+  missing jsonb := '[]'::jsonb;
+  unchecked jsonb := '[]'::jsonb;
+  override jsonb;
+begin
+  select * into site from public.work_sites s where s.id = p_site_id;
+  if not found then
+    return null;
+  end if;
+  select p.readiness_mandatory into mandatory_keys from public.work_projects p where p.id = site.project_id;
+  select jsonb_object_agg(r.condition_key, jsonb_build_object('state', r.state, 'note', r.note, 'setAt', r.set_at,
+    'setByName', u.name))
+  into stored
+  from public.work_site_readiness r left join public.users u on u.id = r.set_by
+  where r.site_id = p_site_id;
+
+  if not exists (select 1 from public.work_deliveries d where d.site_id = p_site_id and d.status <> 'cancelled') then
+    delivered_state := 'not_checked';
+  elsif exists (select 1 from public.work_site_lines l where l.site_id = p_site_id
+      and public.work_line_delivered_qty(l.site_id, l.equipment_type_id) < l.planned_qty - l.cancelled_qty) then
+    delivered_state := 'missing';
+  else
+    delivered_state := 'ok';
+  end if;
+
+  foreach key in array keys loop
+    row_json := stored->key;
+    state := case key when 'ac_delivered' then delivered_state when 'no_blocking_issue' then 'ok'
+      else coalesce(row_json->>'state', 'not_checked') end;
+    is_mandatory := key = any (mandatory_keys);
+    conditions := conditions || jsonb_build_object('key', key, 'state', state,
+      'source', case when key in ('ac_delivered', 'no_blocking_issue') then 'derived' else 'manual' end,
+      'mandatory', is_mandatory, 'note', row_json->'note', 'setAt', row_json->'setAt',
+      'setByName', row_json->'setByName');
+    if is_mandatory and state = 'missing' then
+      missing := missing || to_jsonb(key);
+    elsif is_mandatory and state = 'not_checked' then
+      unchecked := unchecked || to_jsonb(key);
+    end if;
+  end loop;
+
+  if site.readiness_override_reason is not null then
+    override := jsonb_build_object('reason', site.readiness_override_reason,
+      'byName', (select u.name from public.users u where u.id = site.readiness_override_by),
+      'at', site.readiness_override_at);
+  end if;
+  return jsonb_build_object('conditions', conditions,
+    'ready', override is not null or (missing = '[]'::jsonb and unchecked = '[]'::jsonb),
+    'blocked', override is null and missing <> '[]'::jsonb,
+    'missing', missing, 'unchecked', unchecked, 'override', override);
+end;
 $$;
 
--- Lifecycle, then installed, in progress, ready, new.
-create or replace function public.work_site_status(p_site_id bigint)
+-- Lifecycle, then installed, in progress, ready, new. p_ready is the site's readiness 'ready', so a
+-- caller that already has the readiness does not compute it twice.
+create function public.work_site_status_with(p_site_id bigint, p_ready boolean)
 returns text
 language sql
 stable
@@ -114,10 +132,22 @@ as $$
       ) then 'installed'
     when exists (select 1 from public.work_install_records r where r.site_id = s.id and r.voided_at is null)
       then 'in_progress'
-    when (public.work_site_readiness_json(s.id)->>'ready')::boolean then 'ready'
+    when p_ready then 'ready'
     else 'new'
   end
   from public.work_sites s where s.id = p_site_id;
+$$;
+
+create or replace function public.work_site_status(p_site_id bigint)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  return public.work_site_status_with(p_site_id, (public.work_site_readiness_json(p_site_id)->>'ready')::boolean);
+end;
 $$;
 
 create or replace function public.work_site_lines_json(p_site_id bigint)
@@ -153,7 +183,9 @@ declare
   current_site bigint;
   before_values jsonb;
   after_values jsonb;
-  sites jsonb := '[]'::jsonb;
+  -- An array, not a jsonb: appending to a jsonb copies it each time, quadratic over 500 sites.
+  sites jsonb[] := '{}';
+  readiness jsonb;
 begin
   if not public.work_actor_is_manager(p_actor_user_id)
     and public.work_actor_team_manager(p_actor_user_id, p_project_id) is null then
@@ -215,12 +247,12 @@ begin
       values (p_project_id, current_site, p_actor_user_id, 'readiness_set', before_values,
         after_values, clean_note);
     end if;
-    sites := sites || jsonb_build_object('id', current_site,
-      'readiness', public.work_site_readiness_json(current_site),
-      'status', public.work_site_status(current_site));
+    readiness := public.work_site_readiness_json(current_site);
+    sites := array_append(sites, jsonb_build_object('id', current_site, 'readiness', readiness,
+      'status', public.work_site_status_with(current_site, (readiness->>'ready')::boolean)));
   end loop;
 
-  result := jsonb_build_object('sites', sites);
+  result := jsonb_build_object('sites', to_jsonb(sites));
   insert into public.work_command_receipts (request_id, actor_user_id, command, body_hash, result)
   values (p_request_id, p_actor_user_id, 'set_work_site_readiness', hash, result);
   return result;
@@ -433,14 +465,17 @@ begin
   end if;
   return jsonb_build_object('sites', coalesce((
     select jsonb_agg(jsonb_build_object('id', s.id, 'siteCode', s.site_code, 'name', s.name, 'siteType', s.site_type,
-      'areaId', s.area_id, 'lifecycle', s.lifecycle, 'status', public.work_site_status(s.id),
+      'areaId', s.area_id, 'lifecycle', s.lifecycle,
+      'status', public.work_site_status_with(s.id, (r.readiness->>'ready')::boolean),
       'lines', public.work_site_lines_json(s.id), 'latitude', s.latitude, 'longitude', s.longitude,
       'version', s.version,
+      -- The list shows an override as «تجاوز: <reason>».
       'readiness', jsonb_build_object('ready', r.readiness->'ready', 'blocked', r.readiness->'blocked',
         'missing', r.readiness->'missing', 'unchecked', r.readiness->'unchecked',
-        'override', r.readiness->'override' <> 'null'::jsonb)) order by s.id)
+        'override', s.readiness_override_reason)) order by s.id)
     from public.work_sites s
-    cross join lateral (select public.work_site_readiness_json(s.id) as readiness) r
+    -- offset 0 keeps the subquery whole: flattened, the function would run once per reference.
+    cross join lateral (select public.work_site_readiness_json(s.id) as readiness offset 0) r
     where s.project_id = p_project_id
   ), '[]'::jsonb));
 end;
@@ -488,7 +523,8 @@ begin
   for fn in
     select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in (
-      'work_actor_team_manager', 'work_line_delivered_qty', 'work_site_readiness_json', 'work_site_status',
+      'work_actor_team_manager', 'work_line_delivered_qty', 'work_site_readiness_json', 'work_site_status_with',
+      'work_site_status',
       'work_site_lines_json', 'set_work_site_readiness', 'set_work_site_readiness_override',
       'update_work_project_settings', 'read_work_project', 'read_work_sites', 'read_work_site'
     )

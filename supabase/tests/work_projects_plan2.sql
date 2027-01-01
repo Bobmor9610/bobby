@@ -206,7 +206,7 @@ begin
     "qty_available", "no_blocking_issue"]', r->>'project';
   r := public.read_work_sites(990102, p);
   assert r->'sites'->0->'readiness' = jsonb_build_object('ready', false, 'blocked', false, 'missing', '[]'::jsonb,
-    'unchecked', defaults, 'override', false), r->'sites'->0->>'readiness';
+    'unchecked', defaults, 'override', null), r->'sites'->0->>'readiness';
   assert r->'sites'->0->'lines'->0->'deliveredQty' = '0', r->'sites'->0->>'lines';
 
   -- One event per site, holding only the changed key; an unchanged value writes nothing.
@@ -290,6 +290,10 @@ begin
   r := public.read_work_sites(990102, p);
   assert (select x->>'status' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s1) = 'ready', 'list ready';
   assert (select x->>'status' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s2) = 'new', 'list new';
+  -- n_a counts as satisfied.
+  res := public.set_work_site_readiness(990102, p, array[s2], '{"install_date_agreed": "ok", "qty_available": "n_a"}',
+    null, 'wp2-rd-0007');
+  assert res->'sites'->0->'readiness'->>'ready' = 'true' and res->'sites'->0->>'status' = 'ready', res::text;
   assert (select count(*) from public.work_site_events where project_id = p and site_id is null and action = 'settings_changed'
     and before = '{"readinessMandatory": ["access_confirmed", "install_date_agreed", "ac_delivered", "qty_available",
       "no_blocking_issue"]}'
@@ -334,7 +338,9 @@ begin
     and (res->'site'->>'id')::bigint = s1, res::text;
   assert public.set_work_site_readiness_override(990102, s1, ' urgent start ', 'wp2-ov-0001') = res, 'override replay';
   assert (select x->'readiness'->>'override' from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') x
-    where (x->>'id')::bigint = s1) = 'true', 'list override';
+    where (x->>'id')::bigint = s1) = 'urgent start', 'list override is the reason';
+  assert (select x->>'status' from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') x
+    where (x->>'id')::bigint = s1) = 'ready', 'list status with override';
   assert public.read_work_site(990102, s1)->'site'->>'status' = 'ready', 'override status';
   res := public.set_work_site_readiness_override(990101, s1, null, 'wp2-ov-0002');
   assert res->'readiness'->>'blocked' = 'true' and res->'readiness'->'override' = 'null'
@@ -491,12 +497,12 @@ begin
   for f in
     select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
     where ns.nspname = 'public' and p.proname in ('work_actor_team_manager', 'work_line_delivered_qty',
-      'work_site_readiness_json', 'work_site_status', 'work_site_lines_json')
+      'work_site_readiness_json', 'work_site_status_with', 'work_site_status', 'work_site_lines_json')
   loop
     n := n + 1;
     assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = f), format('unsafe: %s', f);
     assert not has_function_privilege('service_role', f, 'execute'), format('service_role runs helper %s', f);
     assert not has_function_privilege('anon', f, 'execute'), format('anon runs helper %s', f);
   end loop;
-  assert n = 5, format('expected 5 helpers, found %s', n);
+  assert n = 6, format('expected 6 helpers, found %s', n);
 end $$;
