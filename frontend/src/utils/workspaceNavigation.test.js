@@ -384,4 +384,18 @@ describe('field projects navigation', () => {
       expect(found(role, { workProjectsEnabled: true })).toEqual([]);
     });
   });
+
+  it('hides the old school project group once field projects are on, except inside an old project', () => {
+    const hasOld = (role, navigation) => getWorkspaceNavSections(role, labels, `/${role.replace('_', '-')}`, {}, navigation)
+      .some((section) => section.id === 'school-project');
+    ['admin', 'operations_manager'].forEach((role) => {
+      const base = `/${role.replace('_', '-')}`;
+      expect(hasOld(role, { workProjectsEnabled: false, pathname: base })).toBe(true);
+      expect(hasOld(role, { workProjectsEnabled: true, pathname: base })).toBe(false);
+      expect(hasOld(role, { workProjectsEnabled: true, pathname: `${base}/work-projects` })).toBe(false);
+      expect(hasOld(role, { workProjectsEnabled: true, pathname: `${base}/projects` })).toBe(true);
+      expect(hasOld(role, { workProjectsEnabled: true, pathname: `${base}/projects/12` })).toBe(true);
+    });
+    expect(hasOld('excel_uploader', { workProjectsEnabled: true, pathname: '/excel-uploader' })).toBe(true);
+  });
 });
