@@ -1,6 +1,9 @@
 import {
   createWorkProjectsApi,
+  DELIVERY_STATUS_LABELS,
   newRequestId,
+  READINESS_LABELS,
+  READINESS_STATE_LABELS,
   SITE_STATUS_LABELS,
   validateSiteDraft,
   workProjectsErrorMessage,
@@ -31,6 +34,10 @@ describe('work projects client reads', () => {
     ['read', [7], '/work-projects/7'],
     ['listSites', [7], '/work-projects/7/sites'],
     ['readSite', [9], '/work-sites/9'],
+    ['listTeams', [7], '/work-projects/7/teams'],
+    ['teamCandidates', [7], '/work-projects/7/team-candidates'],
+    ['listDeliveries', [7], '/work-projects/7/deliveries'],
+    ['listDeliveries', [7, 'problem'], '/work-projects/7/deliveries?status=problem'],
   ])('%s gets %s and returns the body', async (method, args, path) => {
     const client = fakeClient();
     await expect(createWorkProjectsApi(client)[method](...args)).resolves.toEqual({ ok: true });
@@ -60,6 +67,22 @@ const writes = [
   ['setLine', [9, 4, 'split', 5, 'سبب'], 'post', '/work-sites/9/lines', { expectedVersion: 4, equipmentTypeCode: 'split', plannedQty: 5, reason: 'سبب' }],
   ['cancelSite', [9, 'سبب'], 'post', '/work-sites/9/cancel', { reason: 'سبب' }],
   ['restoreSite', [9, 'سبب'], 'post', '/work-sites/9/restore', { reason: 'سبب' }],
+  ['setReadiness', [7, [9, 10], { access_confirmed: 'ok' }, ''], 'post', '/work-projects/7/readiness',
+    { siteIds: [9, 10], conditions: { access_confirmed: 'ok' }, note: '' }],
+  ['setReadinessOverride', [9, 'سبب'], 'post', '/work-sites/9/readiness-override', { reason: 'سبب' }],
+  ['setReadinessOverride', [9, null], 'post', '/work-sites/9/readiness-override', { reason: null }],
+  ['updateSettings', [7, { expectedVersion: 2, readinessMandatory: [] }], 'patch', '/work-projects/7/settings',
+    { expectedVersion: 2, readinessMandatory: [] }],
+  ['addTeam', [7, { managerTechnicianId: 4, capacities: { split: 5 } }], 'post', '/work-projects/7/teams',
+    { managerTechnicianId: 4, capacities: { split: 5 } }],
+  ['updateTeam', [3, { expectedVersion: 1, capacities: { split: null } }], 'patch', '/work-teams/3',
+    { expectedVersion: 1, capacities: { split: null } }],
+  ['setTeamActive', [3, { expectedVersion: 1, active: false, reason: 'سبب' }], 'post', '/work-teams/3/active',
+    { expectedVersion: 1, active: false, reason: 'سبب' }],
+  ['addDelivery', [9, { equipmentTypeCode: 'split', qty: 2 }], 'post', '/work-sites/9/deliveries',
+    { equipmentTypeCode: 'split', qty: 2 }],
+  ['updateDelivery', [5, { expectedVersion: 2, changes: { status: 'in_transit' } }], 'patch', '/work-deliveries/5',
+    { expectedVersion: 2, changes: { status: 'in_transit' } }],
 ];
 
 describe('work projects client writes', () => {
@@ -213,5 +236,23 @@ describe('site draft validation', () => {
 });
 
 it('labels every site status', () => {
-  expect(SITE_STATUS_LABELS).toEqual({ new: 'جديد', in_progress: 'قيد التنفيذ', installed: 'مركّب', cancelled: 'ملغى', closed: 'مغلق' });
+  expect(SITE_STATUS_LABELS).toEqual({ new: 'جديد', ready: 'جاهز', in_progress: 'قيد التنفيذ', installed: 'مركّب', cancelled: 'ملغى', closed: 'مغلق' });
+});
+
+describe('work projects plan 2 texts', () => {
+  it('labels readiness, delivery statuses, the ready site status and the new codes in Arabic', () => {
+    expect(SITE_STATUS_LABELS.ready).toBe('جاهز');
+    expect(Object.entries(READINESS_LABELS)).toEqual([
+      ['access_confirmed', 'الدخول مؤكد'], ['install_date_agreed', 'الموعد متفق عليه'], ['ac_delivered', 'التوريد كامل'],
+      ['qty_available', 'الكمية المطلوبة متوفرة'], ['location_understood', 'مكان التركيب واضح'],
+      ['removal_permitted', 'إذن فك القديم'], ['materials_available', 'المواد متوفرة'], ['no_blocking_issue', 'لا يوجد عائق'],
+    ]);
+    expect(READINESS_STATE_LABELS).toEqual({ not_checked: 'لم يُفحص', ok: 'متحقق', missing: 'ناقص', n_a: 'لا ينطبق' });
+    expect(DELIVERY_STATUS_LABELS).toEqual({ scheduled: 'مجدول', in_transit: 'في الطريق', delivered: 'تم التوريد',
+      partial: 'توريد جزئي', problem: 'مشكلة', cancelled: 'ملغى' });
+    expect(workProjectsErrorMessage({ response: { data: { code: 'WORK_TEAM_EXISTS' } } }))
+      .toBe('مدير الفنيين مضاف لهذا المشروع من قبل.');
+    expect(workProjectsErrorMessage({ response: { data: { code: 'WORK_DELIVERY_STATUS_INVALID' } } }))
+      .toBe('لا يمكن نقل التوريد إلى هذه الحالة.');
+  });
 });

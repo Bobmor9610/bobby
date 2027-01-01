@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { newRequestId, SITE_STATUS_LABELS, workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
-import { PRECISION_LABELS, SITE_TYPE_LABELS } from './labels';
+import { PRECISION_LABELS, riyadhTime, SITE_STATUS_TONES, SITE_TYPE_LABELS } from './labels';
+import ReasonDialog from './ReasonDialog';
+import WorkDeliveries from './WorkDeliveries';
 import WorkSiteForm from './WorkSiteForm';
+import WorkSiteReadiness from './WorkSiteReadiness';
 import './workProjects.css';
 
-// Mockup screen 3, the parts Plan 1 has data for. Delivered (Plan 2) and inspected (Plan 6) show «—».
-const STATUS_TONES = Object.freeze({ new: 'is-info', in_progress: 'is-warn', installed: 'is-ok', cancelled: 'is-bad', closed: 'is-muted' });
-const REASON_MAX = 500;
+// Mockup screen 3. Inspected (Plan 6) shows «—».
 
 // work_site_events.action values written by 20261231121000_work_projects_site_commands.sql.
 const ACTION_LABELS = Object.freeze({
@@ -17,6 +18,11 @@ const ACTION_LABELS = Object.freeze({
   site_cancelled: 'إلغاء الموقع',
   site_closed: 'إغلاق الموقع',
   site_restored: 'استرجاع الموقع',
+  readiness_set: 'تحديث الجاهزية',
+  readiness_override_set: 'تجاوز الجاهزية',
+  readiness_override_cleared: 'إلغاء تجاوز الجاهزية',
+  delivery_added: 'إضافة توريد',
+  delivery_updated: 'تعديل توريد',
 });
 const FIELD_LABELS = Object.freeze({
   areaId: 'المنطقة',
@@ -32,46 +38,7 @@ const FIELD_LABELS = Object.freeze({
   contacts: 'جهات الاتصال',
 });
 
-const TIME_FORMAT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-// YYYY-MM-DD HH:mm in Riyadh.
-export const riyadhTime = (instant) => {
-  const date = new Date(instant);
-  if (Number.isNaN(date.getTime())) return '';
-  const part = Object.fromEntries(TIME_FORMAT.formatToParts(date).map(({ type, value }) => [type, value]));
-  return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
-};
-
 const hasValue = (value) => value !== null && value !== undefined && value !== '';
-
-function Dialog({ title, intro, busy, error, onConfirm, onClose }) {
-  const [reason, setReason] = useState('');
-  const [problem, setProblem] = useState('');
-  const confirm = () => {
-    const trimmed = reason.trim();
-    if (!trimmed) { setProblem('السبب مطلوب.'); return; }
-    if ([...trimmed].length > REASON_MAX) { setProblem(`السبب: الحد الأقصى ${REASON_MAX} حرف.`); return; }
-    setProblem('');
-    onConfirm(trimmed);
-  };
-  return (
-    <div aria-label={title} className="panel work-dialog" role="dialog">
-      <h3>{title}</h3>
-      {intro}
-      <label className="work-file">
-        السبب
-        <textarea name="reason" onChange={(event) => setReason(event.target.value)} rows={3} value={reason} />
-      </label>
-      {problem ? <p className="work-error">{problem}</p> : null}
-      {error ? <p className="work-error">{error}</p> : null}
-      <div className="work-actions">
-        <button className="btn-primary" disabled={busy} onClick={confirm} type="button">تأكيد</button>
-        <button className="btn-light" disabled={busy} onClick={onClose} type="button">رجوع</button>
-      </div>
-    </div>
-  );
-}
 
 export default function WorkSitePage({ project, areas, equipmentTypes }) {
   const { siteId } = useParams();
@@ -131,8 +98,9 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
   if (error && !detail) return <p className="panel work-error" role="alert">{error}</p>;
   if (!detail) return <p className="panel work-muted" role="status">جارٍ التحميل...</p>;
 
-  const { site, contacts = [], lines = [], events = [] } = detail;
+  const { site, contacts = [], lines = [], events = [], readiness, deliveries = [] } = detail;
   const active = project.status === 'active';
+  const writable = active && site.lifecycle === 'open';
   const areaName = areas.find((area) => area.id === site.areaId)?.name || '—';
   const hasMap = hasValue(site.latitude) && hasValue(site.longitude);
   const installedLines = lines.filter((line) => line.installedQty > 0);
@@ -154,7 +122,7 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
         <h2>
           {site.name}
           {' '}
-          <span className={`work-pill ${STATUS_TONES[site.status] || ''}`}>{SITE_STATUS_LABELS[site.status] || site.status}</span>
+          <span className={`work-pill ${SITE_STATUS_TONES[site.status] || ''}`}>{SITE_STATUS_LABELS[site.status] || site.status}</span>
         </h2>
         <p className="work-muted">
           {[SITE_TYPE_LABELS[site.siteType] || site.siteType, `${site.siteType === 'school' ? 'الرقم الوزاري' : 'رمز الموقع'} ${site.siteCode}`, areaName].join(' · ')}
@@ -188,7 +156,7 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
         />
       ) : null}
       {panel === 'cancel' ? (
-        <Dialog
+        <ReasonDialog
           busy={busy}
           error={dialogError}
           intro={(
@@ -208,7 +176,7 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
         />
       ) : null}
       {panel === 'restore' ? (
-        <Dialog
+        <ReasonDialog
           busy={busy}
           error={dialogError}
           intro={<p>يعود الموقع مفتوحاً بكمياته السابقة.</p>}
@@ -229,7 +197,7 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
                 <tr key={line.code}>
                   <td>{typeLabel(line.code)}</td>
                   <td>{line.plannedQty - line.cancelledQty}</td>
-                  <td>—</td>
+                  <td>{line.deliveredQty ?? 0}</td>
                   <td>{line.installedQty}</td>
                   <td>—</td>
                 </tr>
@@ -270,6 +238,25 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
           </section>
         </div>
       </div>
+
+      {readiness ? (
+        // Only admins and operations managers reach this page in Plan 2, and both may override.
+        <WorkSiteReadiness
+          canOverride
+          onChanged={load}
+          projectId={project.id}
+          readiness={readiness}
+          readOnly={!writable}
+          site={site}
+        />
+      ) : null}
+      <WorkDeliveries
+        deliveries={deliveries}
+        equipmentTypes={equipmentTypes}
+        onChanged={load}
+        readOnly={!writable}
+        siteId={site.id}
+      />
 
       <section className="panel">
         <h3>السجل</h3>

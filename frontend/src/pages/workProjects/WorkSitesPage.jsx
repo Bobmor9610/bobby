@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SITE_STATUS_LABELS, workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
-import { asciiDigits, SITE_TYPE_LABELS } from './labels';
+import { asciiDigits, SITE_TYPE_LABELS, SITE_STATUS_TONES } from './labels';
 import WorkSiteForm from './WorkSiteForm';
 import WorkSiteImport from './WorkSiteImport';
 import './workProjects.css';
 
-const STATUS_TONES = Object.freeze({ new: 'is-info', in_progress: 'is-warn', installed: 'is-ok', cancelled: 'is-bad', closed: 'is-muted' });
 
 const searchKey = (value) => asciiDigits(value).toLowerCase();
 
@@ -124,7 +123,7 @@ export default function WorkSitesPage({ project, areas, equipmentTypes }) {
                     <td>{SITE_TYPE_LABELS[site.siteType] || site.siteType}</td>
                     <td>{areaName(site.areaId)}</td>
                     {equipmentTypes.map((type) => <td key={type.code}>{lineCell(site, type.code)}</td>)}
-                    <td><span className={`work-pill ${STATUS_TONES[site.status] || ''}`}>{SITE_STATUS_LABELS[site.status] || site.status}</span></td>
+                    <td><span className={`work-pill ${SITE_STATUS_TONES[site.status] || ''}`}>{SITE_STATUS_LABELS[site.status] || site.status}</span></td>
                     <td>
                       {active && site.lifecycle === 'open'
                         ? <button className="btn-light" onClick={() => edit(site.id)} type="button">تعديل</button> : null}

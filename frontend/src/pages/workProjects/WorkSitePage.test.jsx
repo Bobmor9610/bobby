@@ -12,7 +12,8 @@ jest.mock('react-router-dom', () => {
 });
 jest.mock('../../services/workProjectsApi', () => ({
   ...jest.requireActual('../../services/workProjectsApi'),
-  workProjectsApi: { readSite: jest.fn(), cancelSite: jest.fn(), restoreSite: jest.fn(), updateSite: jest.fn(), setLine: jest.fn() },
+  workProjectsApi: { readSite: jest.fn(), cancelSite: jest.fn(), restoreSite: jest.fn(), updateSite: jest.fn(), setLine: jest.fn(),
+    setReadiness: jest.fn(), setReadinessOverride: jest.fn(), addDelivery: jest.fn(), updateDelivery: jest.fn() },
 }));
 
 const PROJECT = { id: 7, name: 'مشروع مدارس القطيف', status: 'active' };
@@ -25,13 +26,18 @@ const SITE = {
 };
 const DETAIL = {
   site: SITE,
+  readiness: {
+    conditions: [{ key: 'removal_permitted', state: 'not_checked', source: 'manual', mandatory: false }],
+    ready: false, blocked: false, missing: [], unchecked: ['access_confirmed'], override: null,
+  },
+  deliveries: [],
   contacts: [
     { roleLabel: 'مدير المدرسة', name: 'أ. خالد', phoneE164: '+966501234567', phoneDisplay: '0501234567' },
     { roleLabel: 'الحارس', name: null, phoneE164: null, phoneDisplay: null },
   ],
   lines: [
-    { code: 'split', plannedQty: 12, cancelledQty: 0, installedQty: 4 },
-    { code: 'window', plannedQty: 6, cancelledQty: 0, installedQty: 0 },
+    { code: 'split', plannedQty: 12, cancelledQty: 0, installedQty: 4, deliveredQty: 12 },
+    { code: 'window', plannedQty: 6, cancelledQty: 0, installedQty: 0, deliveredQty: 0 },
   ],
   events: [
     { id: 2, action: 'qty_changed', before: { equipmentTypeCode: 'split', plannedQty: 10 }, after: { equipmentTypeCode: 'split', plannedQty: 12 },
@@ -87,7 +93,7 @@ it('shows the header, the equipment table, contacts with tel links, the map and 
 
   const rows = Array.from(container.querySelectorAll('.work-site-lines tbody tr'))
     .map((row) => Array.from(row.cells).map((cell) => cell.textContent));
-  expect(rows).toEqual([['سبليت', '12', '—', '4', '—'], ['شباك', '6', '—', '0', '—']]);
+  expect(rows).toEqual([['سبليت', '12', '12', '4', '—'], ['شباك', '6', '0', '0', '—']]);
 
   const tel = container.querySelector('a[href^="tel:"]');
   expect(tel.getAttribute('href')).toBe('tel:+966501234567');
@@ -205,5 +211,28 @@ it('shows the Arabic message when the site cannot be read', async () => {
   workProjectsApi.readSite.mockRejectedValue({ response: { data: { code: 'WORK_NOT_FOUND' } } });
   const view = await open();
   expect(view.container.querySelector('[role="alert"]').textContent).toBe('العنصر المطلوب غير موجود.');
+  await view.unmount();
+});
+
+it('reads the site again after a readiness write and names the new history actions', async () => {
+  workProjectsApi.readSite.mockResolvedValue({ ...DETAIL, events: [
+    { id: 3, action: 'delivery_added', before: null, after: {}, reason: null, actorName: 'سامي', createdAt: '2027-01-06T06:00:00Z' },
+  ] });
+  workProjectsApi.setReadiness.mockResolvedValue({ sites: [] });
+  const view = await open();
+  expect(view.container.querySelector('.work-history').textContent).toContain('إضافة توريد');
+  expect(view.container.querySelector('.work-deliveries')).toBeTruthy();
+  await click(view.button('ناقص', view.container.querySelector('.work-readiness')));
+  expect(workProjectsApi.setReadiness).toHaveBeenCalledWith(7, [51], { removal_permitted: 'missing' }, '', expect.anything());
+  expect(workProjectsApi.readSite).toHaveBeenCalledTimes(2);
+  await view.unmount();
+});
+
+it('offers no readiness or delivery writes on a completed project', async () => {
+  workProjectsApi.readSite.mockResolvedValue(DETAIL);
+  const view = await open({ ...PROJECT, status: 'completed' });
+  expect(view.button('ناقص')).toBeUndefined();
+  expect(view.button('تجاوز بسبب')).toBeUndefined();
+  expect(view.button('إضافة توريد')).toBeUndefined();
   await view.unmount();
 });
