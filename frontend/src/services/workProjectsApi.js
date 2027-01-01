@@ -44,7 +44,7 @@ const ERROR_MESSAGES = Object.freeze({
   WORK_QTY_BELOW_INSTALLED: 'لا يمكن أن تقل الكمية عن المركّب فعلاً',
   WORK_SITE_NOT_OPEN: 'الموقع ملغى أو مغلق، ولا يقبل هذا التعديل.',
   WORK_PROJECT_NOT_ACTIVE: 'لا يمكن تنفيذ الإجراء على هذا المشروع في حالته الحالية',
-  WORK_REQUEST_CONFLICT: 'عدّل شخص آخر هذا الموقع، حدّث الصفحة',
+  WORK_REQUEST_CONFLICT: 'عدّل شخص آخر هذه البيانات، وتم تحديثها',
   WORK_TEAM_EXISTS: 'مدير الفنيين مضاف لهذا المشروع من قبل.',
   WORK_DELIVERY_STATUS_INVALID: 'لا يمكن نقل التوريد إلى هذه الحالة.',
   WORK_UNAVAILABLE: 'الخدمة غير متاحة حاليًا. حاول بعد قليل.',

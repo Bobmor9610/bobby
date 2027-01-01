@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
 import { PROJECT_STATUS_LABELS } from './labels';
 import WorkDeliveriesPage from './WorkDeliveriesPage';
 import WorkSitePage from './WorkSitePage';
+import WorkProjectSettings from './WorkProjectSettings';
 import WorkSitesPage from './WorkSitesPage';
+import WorkTeamsPage from './WorkTeamsPage';
 import './workProjects.css';
 
 // The entries of the approved mockup (screen 1) after «المواقع»; one without a route has not shipped yet.
-const NAV = [['لوحة التخطيط'], ['اليوم'], ['المشاكل والملاحظات'], ['التوريد', 'deliveries'], ['الفحص والشهادات'], ['الفرق'], ['التقارير'], ['الإعدادات']];
+const NAV = [['لوحة التخطيط'], ['اليوم'], ['المشاكل والملاحظات'], ['التوريد', 'deliveries'], ['الفحص والشهادات'], ['الفرق', 'teams'], ['التقارير'], ['الإعدادات', 'settings']];
 const DAY_MS = 86_400_000;
 
 export const riyadhDate = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
@@ -72,6 +74,18 @@ export default function WorkProjectShell() {
     return () => { active = false; };
   }, [projectId]);
 
+  // Re-reads the open project without unmounting its pages. A failure keeps what is on screen.
+  const reload = useCallback(async () => {
+    let next;
+    try {
+      const data = await workProjectsApi.read(projectId);
+      next = { data, reloadError: '' };
+    } catch (failure) {
+      next = { reloadError: workProjectsErrorMessage(failure) };
+    }
+    setState((previous) => (previous.id === projectId ? { ...previous, ...next } : previous));
+  }, [projectId]);
+
   const current = state.id === projectId ? state : { data: null, error: '' };
   if (current.error) {
     return <section className="page-shell work-projects" dir="rtl"><p className="work-error" role="alert">{current.error}</p></section>;
@@ -93,10 +107,13 @@ export default function WorkProjectShell() {
       </nav>
       <main className="work-main">
         <ProjectHeader project={project} />
+        {current.reloadError ? <p className="work-error" role="alert">{current.reloadError}</p> : null}
         <Routes>
           <Route index element={<Totals totals={totals} />} />
           <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="deliveries" element={<WorkDeliveriesPage equipmentTypes={equipmentTypes} project={project} />} />
+          <Route path="teams" element={<WorkTeamsPage equipmentTypes={equipmentTypes} project={project} />} />
+          <Route path="settings" element={<WorkProjectSettings equipmentTypes={equipmentTypes} onProjectChanged={reload} project={project} />} />
           <Route path="sites/:siteId" element={<WorkSitePage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
         </Routes>
       </main>

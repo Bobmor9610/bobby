@@ -154,7 +154,7 @@ describe('error messages', () => {
     texts.forEach((text) => expect(text).toMatch(/^[^A-Za-z_]*[\u0600-\u06FF][^_]*$/));
     expect(new Set(texts).size).toBe(all.length);
     expect(workProjectsErrorMessage(failure('WORK_QTY_BELOW_INSTALLED'))).toBe('لا يمكن أن تقل الكمية عن المركّب فعلاً');
-    expect(workProjectsErrorMessage(failure('WORK_REQUEST_CONFLICT'))).toBe('عدّل شخص آخر هذا الموقع، حدّث الصفحة');
+    expect(workProjectsErrorMessage(failure('WORK_REQUEST_CONFLICT'))).toBe('عدّل شخص آخر هذه البيانات، وتم تحديثها');
   });
 
   it('adds an Arabic database detail and hides an English one', () => {

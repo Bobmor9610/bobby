@@ -19,3 +19,11 @@ export const riyadhTime = (instant) => {
   const part = Object.fromEntries(TIME_FORMAT.formatToParts(date).map(({ type, value }) => [type, value]));
   return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
 };
+
+export const CAPACITY_PROBLEM = 'السعة رقم صحيح من 1 إلى 100.';
+// Units per day as typed (Arabic digits too); undefined when the server would refuse it.
+export const capacityOf = (text) => {
+  const digits = asciiDigits(text).trim();
+  const value = /^\d+$/.test(digits) ? Number(digits) : 0;
+  return value >= 1 && value <= 100 ? value : undefined;
+};
