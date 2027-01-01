@@ -176,6 +176,7 @@ begin
   rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
     jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o2');
   oid_ := (select service_order_id from public.aw_requests where id = rid);
+  insert into fx values ('o2', oid_);
   perform pg_temp.collect_transfer(rid, 'o2');
   p := pg_temp.payable(rid);
   if p.amount <> 40.00 or p.original_amount <> 40.00 or p.status <> 'ready' or p.ready_at is null then raise exception 'o2 payable %', to_jsonb(p); end if;
@@ -219,6 +220,7 @@ begin
   rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
     jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o3');
   oid_ := (select service_order_id from public.aw_requests where id = rid);
+  insert into fx values ('o3', oid_);
   gross := (select gross_total from public.aw_requests where id = rid);
   perform pg_temp.collect_transfer(rid, 'o3');
   update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
@@ -286,6 +288,79 @@ begin
 end;
 $$;
 
+-- Settlement readiness: a paid order is 'collected' once its quote request has a verified receipt. Cash not yet
+-- remitted is not ready; after the remittance match the approved pay flows through inst_pay_status / inst_settlement_plan.
+-- A transfer-verified order is ready; a fully refunded one is not.
+do $$
+declare rid bigint; oid_ bigint; a public.installation_accruals%rowtype; txn bigint; tm bigint := pg_temp.fx('tm');
+begin
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o6');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  perform pg_temp.collect_cash(rid, 'o6');
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+  perform public.inst_capture_accruals();
+  a := pg_temp.accrual(oid_, 'pay');
+  perform public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', a.id, 'version', a.version)), pg_temp.fx('acc'));
+  if public.inst_order_collection_status(oid_) <> 'not_billed' or public.inst_pay_status(a.id) <> 'awaiting_collection'
+     or exists (select 1 from public.inst_pay_ready(tm, pg_temp.today()) x where x.accrual_id = a.id)
+     or exists (select 1 from public.inst_settlement_plan(tm, pg_temp.today()) x where x.accrual_id = a.id) then
+    raise exception 'o6 ready before remittance: % %', public.inst_order_collection_status(oid_), public.inst_pay_status(a.id);
+  end if;
+  txn := (public.fin_record_bank_transaction('in', pg_temp.today(), pg_temp.money(public.aw_custody_balance(rid)), 'CPO-RMT-o6', 'tm',
+    'contractor_remittance', null, tm, null, gen_random_uuid(), pg_temp.fp('o6-rtxn'), pg_temp.fx('acc'))->>'id')::bigint;
+  perform public.fin_match_contractor_remittance(txn, rid, gen_random_uuid(), pg_temp.fp('o6-match'), pg_temp.fx('acc'));
+  if public.inst_order_collection_status(oid_) <> 'collected' or public.inst_pay_status(a.id) <> 'ready'
+     or not exists (select 1 from public.inst_pay_ready(tm, pg_temp.today()) x where x.accrual_id = a.id and not x.released and x.amount = 90.00)
+     or not exists (select 1 from public.inst_settlement_plan(tm, pg_temp.today()) x where x.accrual_id = a.id and x.row_kind = 'line') then
+    raise exception 'o6 not ready after remittance: % %', public.inst_order_collection_status(oid_), public.inst_pay_status(a.id);
+  end if;
+
+  -- o2 was paid by a verified direct transfer.
+  oid_ := pg_temp.fx('o2');
+  a := pg_temp.accrual(oid_, 'pay');
+  perform public.inst_approve_accruals(jsonb_build_array(jsonb_build_object('id', a.id, 'version', a.version)), pg_temp.fx('acc'));
+  if public.inst_order_collection_status(oid_) <> 'collected' or public.inst_pay_status(a.id) <> 'ready' then
+    raise exception 'o2 transfer not ready: % %', public.inst_order_collection_status(oid_), public.inst_pay_status(a.id);
+  end if;
+  -- o3: approved, then fully refunded.
+  oid_ := pg_temp.fx('o3');
+  a := pg_temp.accrual(oid_, 'pay');
+  if a.status <> 'approved' or public.inst_order_collection_status(oid_) <> 'not_billed' or public.inst_pay_status(a.id) <> 'awaiting_collection' then
+    raise exception 'o3 refunded order settle-able: % %', public.inst_order_collection_status(oid_), public.inst_pay_status(a.id);
+  end if;
+  -- Regression: an order without a claim line keeps 'not_billed' (the claim path is covered by installation_settlements.sql).
+  if public.inst_order_collection_status((select max(id) from public.service_orders where customer_name = '[CHECK] normal installation')) <> 'not_billed' then
+    raise exception 'normal order collection status';
+  end if;
+  raise notice 'cpo settlement readiness: ok';
+end;
+$$;
+
+-- The payable follows the quote snapshot, not a later catalog kind change.
+do $$
+declare rid bigint; oid_ bigint;
+begin
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'o7');
+  oid_ := (select service_order_id from public.aw_requests where id = rid);
+  update public.additional_work_catalog_items set kind = 'extra', ac_type = null where id = pg_temp.fx('split');
+  update public.additional_work_catalog_items set kind = 'installation', ac_type = 'split' where id = pg_temp.fx('bracket');
+  perform pg_temp.collect_cash(rid, 'o7');
+  if (pg_temp.payable(rid)).amount <> 40.00 then raise exception 'o7 payable moved with the catalog %', to_jsonb(pg_temp.payable(rid)); end if;
+  if public.cpo_installation_quantity(oid_) <> 2 then raise exception 'o7 quantity %', public.cpo_installation_quantity(oid_); end if;
+  -- A cut of one installation unit still leaves the payable alone; the bracket cut still reduces it.
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '1', pg_temp.fx('bracket')::text, '0'), 'o7');
+  if (pg_temp.payable(rid)).amount <> 0.00 or (select sum(amount) from public.contractor_payable_adjustments
+      where payable_id = (pg_temp.payable(rid)).id) <> 40.00 or public.cpo_installation_quantity(oid_) <> 1 then
+    raise exception 'o7 after cuts %', to_jsonb(pg_temp.payable(rid));
+  end if;
+  update public.additional_work_catalog_items set kind = 'installation', ac_type = 'split' where id = pg_temp.fx('split');
+  update public.additional_work_catalog_items set kind = 'extra', ac_type = null where id = pg_temp.fx('bracket');
+  raise notice 'cpo quote snapshot kind: ok';
+end;
+$$;
+
 -- Regression: a normal request still gets a payable of its full net.
 do $$
 declare vat numeric; normal bigint; res jsonb; rid bigint; p public.contractor_payables%rowtype; b record;
@@ -319,7 +394,8 @@ begin
   foreach f in array array['public.aw_contractor_payable_basis(bigint)', 'public.cpo_installation_quantity(bigint)',
     'public.fin_record_contractor_collection(bigint,integer,text,timestamp with time zone,uuid,text,bigint,text)',
     'public.fin_verify_direct_transfer(bigint,integer,bigint,timestamp with time zone,uuid,text,bigint,text)',
-    'public.fin_apply_reduction(bigint,numeric,numeric,text,text,jsonb,text,bigint)', 'public.inst_capture_accruals(integer)'
+    'public.fin_apply_reduction(bigint,numeric,numeric,text,text,jsonb,text,bigint)', 'public.inst_capture_accruals(integer)',
+    'public.cpo_request_line_kind(bigint,integer)', 'public.inst_order_collection_status(bigint)'
   ] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE') then
       raise exception 'browser roles may execute %', f;

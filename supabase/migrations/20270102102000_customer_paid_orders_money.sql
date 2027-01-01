@@ -5,15 +5,28 @@
 --   * fin_record_contractor_collection, fin_verify_direct_transfer: the payable insert uses the basis;
 --   * fin_apply_reduction: the payable shrinks by the extras share of a cut only;
 --   * inst_capture_accruals: a paid order accrues side 'pay' only (never 'claim'), quantity = the installation units
---     still on its quote request.
+--     still on its quote request;
+--   * inst_order_collection_status: a paid order is 'collected' once its quote request has a verified receipt, so its
+--     approved pay accrual becomes ready for the contractor settlement.
 -- Each redefinition is a full copy of the live body (latest migration defining it) with only the marked change;
 -- signatures and grants are unchanged. inst_order_qualification and inst_evaluate are not redefined: a paid order
 -- qualifies through the non-Zamil branch (its own completed_at), and the pay side is never blocked by entity mapping.
 
 set lock_timeout = '5s';
 
--- A line of a customer-paid order's quote request is an installation line when its catalog item has
--- kind 'installation'. Custom lines, extra items and every line of a child request (an increase) are extras.
+-- A line of a customer-paid order's quote request is an installation line when its quote line snapshot
+-- (customer_paid_order_lines.kind) is 'installation'. Request line_no = position of the quote line by id, as
+-- cpo_submit_for_payment writes them and cpo_custom_line_proposals reads them; a later catalog kind change does not
+-- move it. Custom lines, extra items and every line of a child request (an increase) are extras.
+-- Returns the snapshot kind of a quote request line, null for any other request.
+create or replace function public.cpo_request_line_kind(p_request_id bigint, p_line_no integer)
+returns text language sql stable security invoker set search_path = '' as $$
+  select q.kind
+    from public.customer_paid_order_requests c
+    cross join lateral (select x.kind, row_number() over (order by x.id) as line_no
+                          from public.customer_paid_order_lines x where x.service_order_id = c.service_order_id) q
+   where c.request_id = p_request_id and q.line_no = p_line_no;
+$$;
 
 -- Payable basis: for a quote request (customer_paid_order_requests), the extra lines only; for every other
 -- request, the request totals (the behaviour before this migration).
@@ -24,8 +37,7 @@ returns table (net numeric, vat numeric, gross numeric) language sql stable secu
     left join lateral (
       select coalesce(sum(l.line_net), 0) as net, coalesce(sum(l.line_vat), 0) as vat, coalesce(sum(l.line_gross), 0) as gross
         from public.aw_request_lines l
-        left join public.additional_work_catalog_items c on c.id = l.catalog_item_id
-       where l.request_id = r.id and c.kind is distinct from 'installation'
+       where l.request_id = r.id and public.cpo_request_line_kind(r.id, l.line_no) is distinct from 'installation'
     ) e on exists (select 1 from public.customer_paid_order_requests q where q.request_id = r.id)
    where r.id = p_request_id;
 $$;
@@ -36,9 +48,9 @@ create or replace function public.cpo_installation_quantity(p_order_id bigint)
 returns integer language sql stable security invoker set search_path = '' as $$
   select case when s.q = trunc(s.q) then s.q::integer end
     from (select sum(l.ordered_quantity - l.canceled_quantity - l.corrected_quantity) as q
-            from public.aw_request_lines l
-            join public.additional_work_catalog_items c on c.id = l.catalog_item_id
-           where l.request_id = public.cpo_quote_request_id(p_order_id) and c.kind = 'installation') s;
+            from (select public.cpo_quote_request_id(p_order_id) as id) r
+            join public.aw_request_lines l on l.request_id = r.id
+           where public.cpo_request_line_kind(r.id, l.line_no) = 'installation') s;
 $$;
 
 -- From 20261209095000_fin_collection_commands.sql. Change: the payable row uses aw_contractor_payable_basis.
@@ -164,8 +176,7 @@ begin
       select coalesce(sum((d.value->>'net')::numeric), 0) into pay_net
         from jsonb_array_elements(p_scope_detail->'lines') d
         join public.aw_request_lines l on l.id = (d.value->>'lineId')::bigint and l.request_id = r.id
-        left join public.additional_work_catalog_items c on c.id = l.catalog_item_id
-       where c.kind is distinct from 'installation';
+       where public.cpo_request_line_kind(r.id, l.line_no) is distinct from 'installation';
     elsif p_reason_kind = 'full_cancel' then
       pay_net := case when p.id is null or p.status = 'canceled' then 0
         when p.status = 'paid' then greatest(p.amount - coalesce((select sum(x.amount) from public.contractor_receivables x
@@ -343,11 +354,29 @@ begin
 end;
 $$;
 
+-- From 20261216120000_installation_collections.sql. Change: a customer-paid order has no claim; it is 'collected' once
+-- its current quote request has a verified receipt (a verified direct transfer, or contractor cash whose remittance was
+-- matched), else 'not_billed'. Every other order: unchanged.
+create or replace function public.inst_order_collection_status(p_service_order_id bigint)
+returns text language sql stable security invoker set search_path = '' as $$
+  select case
+    when exists (select 1 from public.service_orders o where o.id = p_service_order_id and o.order_source_code = 'customer_paid') then
+      case when exists (select 1 from public.finance_customer_receipts f
+                         where f.request_id = public.cpo_quote_request_id(p_service_order_id) and f.status = 'verified')
+           then 'collected' else 'not_billed' end
+    else coalesce((select c.status from public.installation_claim_lines l
+                   cross join lateral public.inst_line_collection(l.id) c
+                   where l.service_order_id = p_service_order_id and l.kind = 'charge'
+                     and not exists (select 1 from public.installation_claim_lines r where r.corrects_line_id = l.id)
+                   order by l.id desc limit 1), 'not_billed') end;
+$$;
+
 do $$
 declare fn regprocedure;
 begin
   for fn in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname in ('aw_contractor_payable_basis', 'cpo_installation_quantity',
+    where n.nspname = 'public' and p.proname in ('aw_contractor_payable_basis', 'cpo_installation_quantity', 'cpo_request_line_kind',
+      'inst_order_collection_status',
       'fin_record_contractor_collection', 'fin_verify_direct_transfer', 'fin_apply_reduction', 'inst_capture_accruals')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);
