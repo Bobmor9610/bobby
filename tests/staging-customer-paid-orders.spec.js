@@ -38,8 +38,10 @@ test.describe('Customer-paid installation: create, assign, pay on arrival, compl
 
   test('customer service creates the paid order from the completed delivery', async ({ page }) => {
     test.setTimeout(120_000);
-    await signInAs(page, 'customerService');
+    // /api/aw/status refuses customer service, so the accountant confirms the deployment first.
+    await signInAs(page, 'accountant');
     await requireDeployedAw(page);
+    await signInAs(page, 'customerService');
     expect(await expectOk(await api(page, 'GET', '/customer-paid-orders/status'))).toMatchObject({ enabled: true });
 
     const found = await expectOk(await api(page, 'GET', `/operations/orders?page=1&pageSize=50&search=${STAGING_CPO_SOURCE_PHONE}`));
@@ -82,13 +84,15 @@ test.describe('Customer-paid installation: create, assign, pay on arrival, compl
     await assignment.locator('select[data-assignment-select]').selectOption({ label: MANAGER_NAME });
     await assignment.locator('select[data-assignment-reason]').selectOption({ index: 1 });
     await assignment.getByRole('button', { name: 'حفظ التعيين' }).click();
-    await expect(assignment).toContainText(MANAGER_NAME);
+    // The current-team line; the open form's options also hold the name.
+    await expect(assignment.locator('.task-detail-head strong')).toHaveText(MANAGER_NAME);
 
     await signInAs(page, 'customerService');
     await page.goto(officePath('customer-service'));
     await panel(page).getByRole('button', { name: 'إرسال للدفع' }).click();
     await expect(panel(page)).toContainText('طلب الدفع AWR-');
-    await expect(panel(page)).toContainText('بانتظار الدفع');
+    // The request status (the order line says «بانتظار الدفع» even before submit).
+    await expect(panel(page)).toContainText('بانتظار التحصيل');
     const paid = await expectOk(await api(page, 'GET', `/customer-paid-orders/${orderId}`));
     expect(paid).toMatchObject({ paymentCleared: false, needsPricing: false, totals: { gross: GROSS },
       request: { status: 'awaiting_payment', grossTotal: GROSS } });
@@ -118,7 +122,7 @@ test.describe('Customer-paid installation: create, assign, pay on arrival, compl
 
     await page.goto('/technician/closure');
     const row = page.locator('article.closure-center-row').filter({ hasText: CUSTOMER_NAME });
-    await row.getByRole('button', { name: 'إغلاق الطلب الداخلي' }).click();
+    await row.getByRole('button', { name: 'إغلاق مباشر' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'تأكيد وإغلاق الطلب' }).click();
     await dialog.getByRole('button', { name: 'تم', exact: true }).click();

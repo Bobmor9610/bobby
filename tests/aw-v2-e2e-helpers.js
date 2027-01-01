@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from './staging-test.js';
 import { STAGING_AW_ORDER_PHONES, stagingAccountCredentials } from '../scripts/seed-staging-e2e.mjs';
-import { awStatusOffReason, awV2Gate, leftoverAction, riyadhToday } from './aw-v2-e2e-logic.js';
+import { awStatusFailure, awStatusOffReason, awV2Gate, leftoverAction, riyadhToday } from './aw-v2-e2e-logic.js';
 
 export { riyadhDatePlusDays, riyadhToday, shareText } from './aw-v2-e2e-logic.js';
 
@@ -91,9 +91,11 @@ export async function expectOk(res, status = 200) {
   return res.body;
 }
 
-// R3 runtime half: the deployed Worker must serve AW v2 with writes on. Skips the current test otherwise.
+// R3 runtime half: the deployed Worker must serve AW v2 with writes on. Skips the current test otherwise, and fails
+// on a 4xx. Call it signed in as technician, accountant, admin or operationsManager (the route refuses other roles).
 export async function requireDeployedAw(page) {
   const res = await api(page, 'GET', '/aw/status');
+  expect(awStatusFailure(res.status, res.body), 'status route refused').toBe('');
   const reason = awStatusOffReason(res.status, res.body);
   test.skip(Boolean(reason), reason);
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { AW_V2_STAGING_FLAGS, awStatusOffReason, awV2Gate, centsText, finishPlan, leftoverAction, riyadhDatePlusDays, riyadhToday, shareText, stagingFlagsFromToml, toCents } from './aw-v2-e2e-logic.js';
+import { AW_V2_STAGING_FLAGS, awStatusFailure, awStatusOffReason, awV2Gate, centsText, finishPlan, leftoverAction, riyadhDatePlusDays, riyadhToday, shareText, stagingFlagsFromToml, toCents } from './aw-v2-e2e-logic.js';
 
 const toml = (values) => [
   '[vars]',
@@ -77,6 +77,12 @@ test('awStatusOffReason requires HTTP and writes on for both areas', () => {
   assert.match(awStatusOffReason(200, { ...on, financeHttp: false, financeWrites: false }), /financeHttp, financeWrites/);
   assert.match(awStatusOffReason(503, on), /returned 503/);
   assert.match(awStatusOffReason(200, {}), /awHttp/);
+});
+
+// A refused status route must fail the spec: a skip would report it green without running it.
+test('awStatusFailure treats every 4xx of the status route as a failure, not a reason to skip', () => {
+  for (const status of [400, 401, 403, 404, 429]) assert.match(awStatusFailure(status, { code: 'AW_ACTOR_INVALID' }), new RegExp(`returned ${status}.*AW_ACTOR_INVALID`));
+  for (const status of [200, 500, 503]) assert.equal(awStatusFailure(status, {}), '');
 });
 
 test('leftoverAction picks the next cleanup step for an open [E2E] request', () => {

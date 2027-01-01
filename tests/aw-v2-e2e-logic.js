@@ -37,6 +37,12 @@ export function awStatusOffReason(status, body) {
   return off.length ? `Deployed Staging Worker reports AW v2 off: ${off.join(', ')}.` : '';
 }
 
+// A 4xx from the status route is a broken spec (a role that may not read it) or a broken deployment, never a
+// reason to skip: a skipped spec shows green in the gate without having run.
+export function awStatusFailure(status, body) {
+  return status >= 400 && status < 500 ? `GET /api/aw/status returned ${status} ${body?.code || ''}`.trim() : '';
+}
+
 export function riyadhToday(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(now);
 }
