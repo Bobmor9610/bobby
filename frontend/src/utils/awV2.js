@@ -149,6 +149,7 @@ const MESSAGES = Object.freeze({
   ADDITIONAL_WORKS_LEGACY_READ_ONLY: ['المسار القديم للقراءة فقط. استخدم المسار الجديد.', 'The old flow is read-only.'],
   INST_FOUR_EYES: ['يجب أن يؤكد التحويل محاسب آخر أو مالك النظام', 'Another accountant or the system owner must confirm the transfer'],
   INST_VERSION_CONFLICT: ['تغيّرت البيانات وأُعيد تحميلها. راجع ثم أعد المحاولة.', 'The data changed and was reloaded. Review, then retry.'],
+  INST_ACCRUAL_NOT_PRICEABLE: ['لا يمكن تسعير هذا المستحق يدويًا: ينتظر مراجعة التنفيذ أو لا توجد وحدات تركيب عليه.', 'This accrual cannot be priced by hand: it awaits the execution review or has no installation units.'],
   INST_STATEMENT_CHANGED: ['تغيّرت البيانات وأُعيد تحميلها. راجع ثم أعد المحاولة.', 'The data changed and was reloaded. Review, then retry.'],
   INST_SETTLEMENT_CHANGED: ['تغيّرت البيانات وأُعيد تحميلها. راجع ثم أعد المحاولة.', 'The data changed and was reloaded. Review, then retry.'],
   INST_DEDUCTION_DECIDED: ['تغيّرت البيانات وأُعيد تحميلها. راجع ثم أعد المحاولة.', 'The data changed and was reloaded. Review, then retry.'],
