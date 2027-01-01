@@ -1,5 +1,5 @@
 import React from 'react';
-import WorkProjectSettings from './WorkProjectSettings';
+import WorkProjectSettings, { EMPTY_MANDATORY_WARNING } from './WorkProjectSettings';
 import { workProjectsApi } from '../../services/workProjectsApi';
 import { click, renderAt, type } from './testUtils';
 
@@ -76,6 +76,41 @@ it('sends only the mandatory set, in the condition order, and nothing when it is
   expect(workProjectsApi.updateSettings.mock.calls[0][1]).toEqual({ expectedVersion: 4,
     readinessMandatory: ['access_confirmed', 'install_date_agreed', 'qty_available', 'materials_available', 'no_blocking_issue'] });
   await view.unmount();
+});
+
+const MANDATORY = PROJECT.readinessMandatory;
+const button = (view, text) => Array.from(view.container.querySelectorAll('button')).find((b) => b.textContent === text);
+const warning = (view) => view.container.querySelector('[role="alertdialog"]');
+
+it('asks before saving a project with no mandatory condition, and saves only on yes', async () => {
+  const view = await open();
+  for (const key of MANDATORY) await click(view.field(key));
+  await click(view.save());
+  expect(workProjectsApi.updateSettings).not.toHaveBeenCalled();
+  expect(warning(view).textContent).toContain(EMPTY_MANDATORY_WARNING);
+  await click(button(view, 'رجوع'));
+  expect(warning(view)).toBeNull();
+  expect(workProjectsApi.updateSettings).not.toHaveBeenCalled();
+  await click(view.save());
+  await click(button(view, 'نعم، احفظ'));
+  expect(workProjectsApi.updateSettings.mock.calls[0][1]).toEqual({ expectedVersion: 4, readinessMandatory: [] });
+  expect(warning(view)).toBeNull();
+  await view.unmount();
+});
+
+it('does not warn while one mandatory condition is left, nor when only a capacity changes on an empty set', async () => {
+  const view = await open();
+  for (const key of MANDATORY.slice(1)) await click(view.field(key));
+  await click(view.save());
+  expect(warning(view)).toBeNull();
+  expect(workProjectsApi.updateSettings.mock.calls[0][1]).toEqual({ expectedVersion: 4, readinessMandatory: ['access_confirmed'] });
+  await view.unmount();
+  const empty = await open({ ...PROJECT, readinessMandatory: [] });
+  await type(empty.field('capacity-split'), '8');
+  await click(empty.save());
+  expect(warning(empty)).toBeNull();
+  expect(workProjectsApi.updateSettings.mock.calls[1][1]).toEqual({ expectedVersion: 4, capacities: { split: 8 } });
+  await empty.unmount();
 });
 
 it('refuses an empty or out of range capacity', async () => {
