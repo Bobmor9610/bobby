@@ -1,7 +1,8 @@
 -- Customer-paid installation orders, commands (design 2027-01-01, plan task 2):
 --   * cpo_create_order: the office creates a paid order and its price quote (snapshot lines);
 --   * cpo_submit_for_payment: once a technician is assigned, the quote becomes an additional works request;
---   * cpo_cancel_order, cpo_read_order, cpo_payment_cleared;
+--   * cpo_cancel_order, cpo_read_order, cpo_payment_cleared, cpo_confirm_customer_price;
+--   * customer_paid_order_requests: the quote requests; a root request on a paid order comes only from the submit;
 --   * two guards on service_orders, for paid orders only: no technician change while a request is live,
 --     no completion before payment.
 -- Errors: P0001 invalid input, PT409 state conflict. Roles for writes: customer_service, operations_manager, admin.
@@ -10,14 +11,32 @@ set lock_timeout = '5s';
 
 create sequence public.cpo_order_number_seq;
 
--- A request is live until it is canceled (closed still counts: it was paid and executed).
--- Paid: the four statuses from which the technician may complete the order.
+-- The additional works requests that cpo_submit_for_payment created for a paid order (one per submit; insert-only).
+-- Only these carry the quote: the payment gate, the resubmit check and the reassignment guard look at them alone.
+create table public.customer_paid_order_requests (
+  request_id bigint primary key references public.aw_requests(id) on delete restrict,
+  service_order_id bigint not null references public.service_orders(id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+create index customer_paid_order_requests_order_idx on public.customer_paid_order_requests (service_order_id, request_id desc);
+alter table public.customer_paid_order_requests enable row level security;
+revoke all on public.customer_paid_order_requests from public, anon, authenticated, service_role;
+grant select, insert on public.customer_paid_order_requests to service_role;
+
+-- The order's current quote request: the latest one that is not canceled (closed still counts: it was paid and
+-- executed). Null before submit and after the quote request was canceled.
+create or replace function public.cpo_quote_request_id(p_order_id bigint)
+returns bigint language sql stable security invoker set search_path = '' as $$
+  select r.id from public.customer_paid_order_requests l join public.aw_requests r on r.id = l.request_id
+   where l.service_order_id = p_order_id and r.status not in ('canceled_before_payment', 'canceled_refunded')
+   order by l.request_id desc limit 1;
+$$;
+
+-- Paid: the quote request is in one of the four statuses from which the technician may complete the order.
 create or replace function public.cpo_payment_cleared(p_order_id bigint)
 returns boolean language sql stable security invoker set search_path = '' as $$
-  select exists (
-    select 1 from public.aw_requests r
-     where r.service_order_id = p_order_id and r.parent_request_id is null
-       and r.status in ('ready_to_execute', 'execution_reported', 'execution_approved', 'closed'));
+  select coalesce((select r.status in ('ready_to_execute', 'execution_reported', 'execution_approved', 'closed')
+    from public.aw_requests r where r.id = public.cpo_quote_request_id(p_order_id)), false);
 $$;
 
 -- The quote of one order: its lines with amounts at the current VAT rate, totals, and whether the accountant
@@ -46,6 +65,17 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
   from l;
 $$;
 
+-- Custom quote lines matched to their request lines (request line_no = position of the quote line, by id).
+create or replace function public.cpo_custom_line_proposals(p_order_id bigint, p_request_id bigint)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('requestLineId', rl.id, 'lineNo', q.line_no, 'customLabel', q.custom_label,
+      'quantity', q.quantity::text, 'proposedUnitPrice', public.aw_money(q.unit_price), 'reason', q.reason) order by q.line_no), '[]'::jsonb)
+    from (select x.*, row_number() over (order by x.id) as line_no
+            from public.customer_paid_order_lines x where x.service_order_id = p_order_id) q
+    left join public.aw_request_lines rl on rl.request_id = p_request_id and rl.line_no = q.line_no
+   where q.custom_label is not null;
+$$;
+
 create or replace function public.cpo_read_order(p_order_id bigint)
 returns jsonb language plpgsql stable security invoker set search_path = '' as $$
 declare o public.service_orders%rowtype; src public.service_orders%rowtype; req_id bigint;
@@ -56,10 +86,9 @@ begin
   if o.source_service_order_id is not null then
     select * into src from public.service_orders where id = o.source_service_order_id;
   end if;
-  -- The live request, else the latest one.
-  select r.id into req_id from public.aw_requests r
-   where r.service_order_id = o.id and r.parent_request_id is null
-   order by (r.status in ('canceled_before_payment', 'canceled_refunded')), r.id desc limit 1;
+  -- The current quote request, else the latest (canceled) one.
+  req_id := coalesce(public.cpo_quote_request_id(o.id),
+    (select max(l.request_id) from public.customer_paid_order_requests l where l.service_order_id = o.id));
   return jsonb_build_object(
     'order', jsonb_build_object('id', o.id, 'requestNumber', o.request_number, 'status', o.status,
       'customerName', o.customer_name, 'phone', o.phone, 'secondaryPhone', o.secondary_phone, 'city', o.city,
@@ -71,6 +100,8 @@ begin
       'status', src.status, 'customerName', src.customer_name, 'acType', src.ac_type, 'acCount', src.ac_count,
       'completedAt', src.completed_at) end,
     'request', case when req_id is null then null else public.aw_request_result(req_id) end,
+    -- A custom line's quoted price is a proposal for the accountant (the request line has no price until decided).
+    'customLineProposals', public.cpo_custom_line_proposals(o.id, req_id),
     'paymentCleared', public.cpo_payment_cleared(o.id))
     || public.cpo_quote_json(o.id);
 end;
@@ -200,7 +231,8 @@ begin
     source_service_order_id, created_by_user_id)
   values (v_number, v_name, v_phone, v_phone2, v_city, v_district, v_address, v_map, v_date, v_date, 'pending', 'customer_paid',
     'customer_paid', 'internal_direct', 'none', case when install_total > 0 then 'Installation' else 'Extras' end,
-    coalesce(first_ac_type, src.ac_type, 'split'), install_total::integer, src.id, p_actor_user_id)
+    -- An extras-only order counts as one visit (assignment capacity needs a device count > 0); Extras never accrues pay.
+    coalesce(first_ac_type, src.ac_type, 'split'), greatest(install_total, 1)::integer, src.id, p_actor_user_id)
   returning id into new_id;
 
   insert into public.customer_paid_order_lines (service_order_id, catalog_item_id, kind, ac_type, quantity, unit_price, discount,
@@ -240,9 +272,7 @@ begin
     raise exception 'CPO_ORDER_NOT_FOUND' using errcode = 'P0001'; end if;
   if o.status in ('canceled', 'cancelled', 'completed') then raise exception 'CPO_INVALID_STATE' using errcode = 'PT409'; end if;
   if o.technician_id is null then raise exception 'CPO_TECHNICIAN_REQUIRED' using errcode = 'PT409'; end if;
-  if exists (select 1 from public.aw_requests r where r.service_order_id = o.id
-               and r.status not in ('canceled_before_payment', 'canceled_refunded')) then
-    raise exception 'CPO_ALREADY_SUBMITTED' using errcode = 'PT409'; end if;
+  if public.cpo_quote_request_id(o.id) is not null then raise exception 'CPO_ALREADY_SUBMITTED' using errcode = 'PT409'; end if;
   if not exists (select 1 from public.customer_paid_order_lines where service_order_id = o.id)
      or (select count(*) from public.customer_paid_order_lines where service_order_id = o.id) > 20 then
     raise exception 'CPO_LINES_INVALID' using errcode = 'P0001'; end if;
@@ -252,6 +282,8 @@ begin
   if contractor is null then raise exception 'AW_CONTRACTOR_UNRESOLVED' using errcode = 'PT409'; end if;
   select * into state from public.additional_work_catalog_state where id for share;
 
+  -- cpo_guard_quote_request lets this root insert through for this order only.
+  perform set_config('rentit.cpo_quote_submit', o.id::text, true);
   insert into public.aw_requests (request_number, service_order_id, technician_id, contractor_technician_id, submitted_by_user_id,
     parent_request_id, buyer_kind, execution_site, status, catalog_version, vat_rate, net_total, vat_total, gross_total)
   values ('AWR-' || to_char(now() at time zone 'Asia/Riyadh', 'YYYY') || '-' || lpad(nextval('public.aw_request_number_seq')::text, 6, '0'),
@@ -259,6 +291,8 @@ begin
     jsonb_build_object('customerName', coalesce(o.customer_name, ''), 'address', coalesce(o.address, ''), 'city', coalesce(o.city, '')),
     case when needs_pricing then 'pricing_pending' else 'awaiting_payment' end, state.catalog_version, state.vat_rate, 0, 0, 0)
   returning * into created;
+  perform set_config('rentit.cpo_quote_submit', '', true);
+  insert into public.customer_paid_order_requests (request_id, service_order_id) values (created.id, o.id);
 
   for q in select * from public.customer_paid_order_lines where service_order_id = o.id order by id loop
     n := n + 1;
@@ -281,7 +315,8 @@ begin
   if not needs_pricing and (select gross_total from public.aw_requests where id = created.id) <= 0 then
     raise exception 'CPO_LINES_INVALID' using errcode = 'P0001'; end if;
   perform public.aw_append_event(created.id, 'submitted', null, created.status, p_actor_user_id, role_name, '', p_worker_request_id,
-    jsonb_build_object('lineCount', n, 'serviceOrderId', o.id, 'customerPaidOrder', true));
+    jsonb_build_object('lineCount', n, 'serviceOrderId', o.id, 'customerPaidOrder', true,
+      'customLineProposals', public.cpo_custom_line_proposals(o.id, created.id)));
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'cpo_submit_for_payment', p_fingerprint,
     public.aw_request_result(created.id));
 end;
@@ -301,9 +336,7 @@ begin
   if not found or o.order_source_code is distinct from 'customer_paid' then
     raise exception 'CPO_ORDER_NOT_FOUND' using errcode = 'P0001'; end if;
   if o.status in ('canceled', 'cancelled', 'completed') then raise exception 'CPO_INVALID_STATE' using errcode = 'PT409'; end if;
-  if exists (select 1 from public.aw_requests r where r.service_order_id = o.id
-               and r.status not in ('canceled_before_payment', 'canceled_refunded')) then
-    raise exception 'CPO_ALREADY_SUBMITTED' using errcode = 'PT409'; end if;
+  if public.cpo_quote_request_id(o.id) is not null then raise exception 'CPO_ALREADY_SUBMITTED' using errcode = 'PT409'; end if;
   update public.service_orders set status = 'canceled', canceled_at = now(), cancellation_reason = reason where id = o.id;
   perform public.aw_audit('customer_paid_order', 'service_order', o.id, o.request_number, 'customer_paid_order_canceled',
     p_actor_user_id, role_name, jsonb_build_object('status', o.status), jsonb_build_object('status', 'canceled', 'reason', reason), '{}'::jsonb);
@@ -311,12 +344,53 @@ begin
 end;
 $$;
 
+-- Spec call 8: for an office-created order, the office (not the technician) records that the customer accepted the
+-- accountant's price. Same edge and event as aw_confirm_customer_price, on the order's quote request.
+create or replace function public.cpo_confirm_customer_price(
+  p_actor_user_id bigint, p_order_id bigint, p_expected_version integer, p_idempotency_key uuid, p_fingerprint text,
+  p_worker_request_id text default '')
+returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
+declare role_name text; replay jsonb; o public.service_orders%rowtype; r public.aw_requests%rowtype; req_id bigint;
+begin
+  role_name := public.aw_require_actor(p_actor_user_id, array['customer_service', 'operations_manager', 'admin']);
+  replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'cpo_confirm_customer_price', p_fingerprint);
+  if replay is not null then return replay; end if;
+  select * into o from public.service_orders where id = p_order_id for update;
+  if not found or o.order_source_code is distinct from 'customer_paid' then
+    raise exception 'CPO_ORDER_NOT_FOUND' using errcode = 'P0001'; end if;
+  req_id := public.cpo_quote_request_id(o.id);
+  if req_id is null then raise exception 'CPO_INVALID_STATE' using errcode = 'PT409'; end if;
+  r := public.aw_lock_request(req_id, p_expected_version);
+  if r.status <> 'awaiting_customer_confirmation' then raise exception 'AW_INVALID_STATE' using errcode = 'PT409'; end if;
+  update public.aw_requests set status = 'awaiting_payment', customer_confirmed_at = now(), version = version + 1 where id = r.id;
+  perform public.aw_append_event(r.id, 'customer_price_confirmed', r.status, 'awaiting_payment', p_actor_user_id, role_name, '',
+    p_worker_request_id, jsonb_build_object('serviceOrderId', o.id, 'customerPaidOrder', true));
+  return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'cpo_confirm_customer_price', p_fingerprint,
+    public.aw_request_result(r.id));
+end;
+$$;
+
+-- A root additional works request on a paid order is the quote request, created only by cpo_submit_for_payment
+-- (a technician's aw_submit_request would otherwise open a cheap root request whose payment clears the order).
+-- Increases (parent_request_id set) stay open to the technician.
+create or replace function public.cpo_guard_quote_request()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if exists (select 1 from public.service_orders o where o.id = new.service_order_id and o.order_source_code = 'customer_paid')
+     and current_setting('rentit.cpo_quote_submit', true) is distinct from new.service_order_id::text then
+    raise exception 'CPO_QUOTE_REQUEST_ONLY' using errcode = 'PT409';
+  end if;
+  return new;
+end;
+$$;
+create trigger cpo_guard_quote_request before insert on public.aw_requests
+  for each row when (new.parent_request_id is null) execute function public.cpo_guard_quote_request();
+
 -- Guards. The WHEN clauses keep them off every row that is not a paid order, so other writers pay nothing.
 create or replace function public.cpo_guard_reassign()
 returns trigger language plpgsql security invoker set search_path = '' as $$
 begin
-  if exists (select 1 from public.aw_requests r where r.service_order_id = new.id
-               and r.status not in ('canceled_before_payment', 'canceled_refunded')) then
+  if public.cpo_quote_request_id(new.id) is not null then
     raise exception 'CPO_REASSIGN_AFTER_SUBMIT' using errcode = 'PT409';
   end if;
   return new;
@@ -351,7 +425,8 @@ declare fn regprocedure;
 begin
   for fn in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('cpo_payment_cleared', 'cpo_quote_json', 'cpo_read_order', 'cpo_create_order',
-      'cpo_submit_for_payment', 'cpo_cancel_order', 'cpo_guard_reassign', 'cpo_guard_completion')
+      'cpo_submit_for_payment', 'cpo_cancel_order', 'cpo_guard_reassign', 'cpo_guard_completion', 'cpo_quote_request_id',
+      'cpo_custom_line_proposals', 'cpo_confirm_customer_price', 'cpo_guard_quote_request')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);
     execute format('grant execute on function %s to service_role', fn);

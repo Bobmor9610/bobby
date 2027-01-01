@@ -104,7 +104,7 @@ begin
   -- Extras from the same source are not capped.
   second := public.cpo_create_order(cs, jsonb_set(payload, '{lines}', jsonb_build_array(jsonb_build_object('catalogItemId', hole, 'quantity', '1'))),
     gen_random_uuid(), pg_temp.fp('create-extras-src'));
-  if (select ac_count from public.service_orders where id = (second->>'orderId')::bigint) <> 0 then raise exception 'extras from source'; end if;
+  if (select ac_count from public.service_orders where id = (second->>'orderId')::bigint) <> 1 then raise exception 'extras from source'; end if;
 
   -- Canceling the first frees its units.
   res := public.cpo_cancel_order(cs, o.id, 'العميل ألغى', gen_random_uuid(), pg_temp.fp('cancel-1'));
@@ -146,7 +146,7 @@ begin
   res := public.cpo_create_order(cs, jsonb_set(base, '{lines}', jsonb_build_array(jsonb_build_object('catalogItemId', hole, 'quantity', '2'))),
     gen_random_uuid(), pg_temp.fp('extras'));
   select * into o from public.service_orders where id = (res->>'orderId')::bigint;
-  if o.work_type <> 'Extras' or o.ac_count <> 0 or o.source_service_order_id is not null or o.closure_policy <> 'internal_direct' then
+  if o.work_type <> 'Extras' or o.ac_count <> 1 or o.source_service_order_id is not null or o.closure_policy <> 'internal_direct' then
     raise exception 'extras only %', to_jsonb(o);
   end if;
   -- From scratch an installation has no cap.
@@ -320,6 +320,42 @@ begin
      or l.label_ar <> 'نحاس إضافي 3 م' or l.ordered_quantity <> 1 then
     raise exception 'custom submit % %', res, to_jsonb(l);
   end if;
+  -- The quoted custom price reaches the accountant as a proposal: in the submitted event and in the read.
+  if not exists (select 1 from public.aw_request_events e where e.request_id = l.request_id and e.action = 'submitted'
+      and e.metadata->'customLineProposals'->0->>'proposedUnitPrice' = '75.00'
+      and e.metadata->'customLineProposals'->0->>'reason' = 'غير مدرج في القائمة'
+      and (e.metadata->'customLineProposals'->0->>'requestLineId')::bigint = l.id) then
+    raise exception 'submitted event lacks the custom proposal';
+  end if;
+  rd := public.cpo_read_order(oid_);
+  if jsonb_array_length(rd->'customLineProposals') <> 1 or (rd->'customLineProposals'->0->>'requestLineId')::bigint <> l.id
+     or rd->'customLineProposals'->0->>'proposedUnitPrice' <> '75.00' or (rd->'customLineProposals'->0->>'lineNo')::int <> 2 then
+    raise exception 'read proposals %', rd->'customLineProposals';
+  end if;
+
+  -- Spec call 8: the office confirms the customer accepted the accountant's price.
+  perform pg_temp.expect(format('select public.cpo_confirm_customer_price(%s, %s, %s, gen_random_uuid(), %L)', cs, oid_,
+    (res->>'version')::int, pg_temp.fp('cf-early')), 'AW_INVALID_STATE');
+  res := public.aw_decide_pricing(l.request_id, (res->>'version')::int, jsonb_build_array(jsonb_build_object('lineId', l.id, 'customUnitPrice', '80.00')),
+    'سعر معتمد', gen_random_uuid(), pg_temp.fp('cf-decide'), pg_temp.fx('acc'));
+  if res->>'status' <> 'awaiting_customer_confirmation' then raise exception 'decide %', res; end if;
+  perform pg_temp.expect(format('select public.cpo_confirm_customer_price(%s, %s, %s, gen_random_uuid(), %L)', cs, oid_,
+    (res->>'version')::int - 1, pg_temp.fp('cf-stale')), 'AW_VERSION_CONFLICT');
+  perform pg_temp.expect(format('select public.cpo_confirm_customer_price(%s, %s, %s, gen_random_uuid(), %L)', pg_temp.fx('techu'), oid_,
+    (res->>'version')::int, pg_temp.fp('cf-tech')), 'AW_ACTOR_INVALID');
+  perform pg_temp.expect(format('select public.cpo_confirm_customer_price(%s, %s, %s, gen_random_uuid(), %L)', cs, pg_temp.fx('src'),
+    (res->>'version')::int, pg_temp.fp('cf-normal')), 'CPO_ORDER_NOT_FOUND');
+  rd := public.cpo_confirm_customer_price(cs, oid_, (res->>'version')::int, '30000000-0000-4000-8000-000000000001', pg_temp.fp('cf-ok'), 'wr-cf');
+  if rd->>'status' <> 'awaiting_payment' or (rd->>'version')::int <> (res->>'version')::int + 1 or rd->>'replayed' <> 'false'
+     or (select customer_confirmed_at from public.aw_requests where id = l.request_id) is null
+     or not exists (select 1 from public.aw_request_events where request_id = l.request_id and action = 'customer_price_confirmed'
+       and from_status = 'awaiting_customer_confirmation' and to_status = 'awaiting_payment' and actor_role = 'customer_service') then
+    raise exception 'confirm %', rd;
+  end if;
+  rd := public.cpo_confirm_customer_price(cs, oid_, (res->>'version')::int, '30000000-0000-4000-8000-000000000001', pg_temp.fp('cf-ok'), 'wr-cf');
+  if rd->>'replayed' <> 'true' then raise exception 'confirm replay %', rd; end if;
+  perform pg_temp.expect(format('select public.cpo_confirm_customer_price(%s, %s, %s, gen_random_uuid(), %L)', cs, oid_,
+    (res->>'version')::int + 1, pg_temp.fp('cf-twice')), 'AW_INVALID_STATE');
 
   select id into src from fx where name = 'src';
   select (public.cpo_read_order(service_orders.id)) into rd from public.service_orders
@@ -327,6 +363,53 @@ begin
   if rd->'source'->>'id' <> src::text or rd->'source'->>'acCount' <> '2' or rd->'source'->>'acType' <> 'split'
      or rd->'request' <> 'null'::jsonb or (rd->>'paymentCleared')::boolean then raise exception 'read with source %', rd; end if;
   raise notice 'cpo pricing paths: ok';
+end;
+$$;
+
+-- Only the quote request pays for the order: no technician root request, increases allowed, a paid child does not clear it.
+do $$
+declare cs bigint := pg_temp.fx('cs'); hole bigint := pg_temp.fx('hole'); tech bigint := pg_temp.fx('tech'); tm bigint := pg_temp.fx('tm');
+  techu bigint := pg_temp.fx('techu'); base jsonb; oid_ bigint; res jsonb; quote_id bigint; inc jsonb;
+begin
+  base := jsonb_build_object('customer', pg_temp.customer(), 'preferredDate', to_char(current_date + 1, 'YYYY-MM-DD'),
+    'lines', jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1')));
+  oid_ := (public.cpo_create_order(cs, base, gen_random_uuid(), pg_temp.fp('qr-create'))->>'orderId')::bigint;
+  update public.service_orders set technician_id = tech, status = 'assigned' where id = oid_;
+  -- The technician cannot open a root request (a cheap extra) before or instead of the quote.
+  perform pg_temp.expect(format('select public.aw_submit_request(%s, %L, %L, null, gen_random_uuid(), %L, %s)', oid_, 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', hole, 'quantity', '1')), pg_temp.fp('qr-tech-root'), techu), 'CPO_QUOTE_REQUEST_ONLY');
+  res := public.cpo_submit_for_payment(cs, oid_, gen_random_uuid(), pg_temp.fp('qr-submit'));
+  quote_id := (res->>'id')::bigint;
+  if not exists (select 1 from public.customer_paid_order_requests where request_id = quote_id and service_order_id = oid_) then
+    raise exception 'quote request link';
+  end if;
+  -- A paid child while the quote is unpaid does not clear the order.
+  insert into public.aw_requests (request_number, service_order_id, technician_id, contractor_technician_id, submitted_by_user_id,
+    parent_request_id, buyer_kind, execution_site, status, catalog_version, vat_rate, net_total, vat_total, gross_total, price_locked_at)
+    values ('AWR-2026-990002', oid_, tech, tm, cs, quote_id, 'individual', '{}', 'ready_to_execute', 1, 0.15, 100, 15, 115, now());
+  if public.cpo_payment_cleared(oid_) then raise exception 'child cleared the order'; end if;
+  perform pg_temp.expect(format('update public.service_orders set status = %L where id = %s', 'completed', oid_), 'CPO_PAYMENT_REQUIRED');
+  -- Once the quote is paid, the technician may add an increase on it.
+  perform public.fin_record_contractor_collection(quote_id, (res->>'version')::int, res->>'grossTotal', now(), gen_random_uuid(),
+    pg_temp.fp('qr-collect'), techu);
+  inc := public.aw_submit_request(oid_, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', hole, 'quantity', '1')),
+    quote_id, gen_random_uuid(), pg_temp.fp('qr-increase'), techu);
+  if (select parent_request_id from public.aw_requests where id = (inc->>'id')::bigint) <> quote_id then raise exception 'increase %', inc; end if;
+  if public.cpo_quote_request_id(oid_) <> quote_id or not public.cpo_payment_cleared(oid_) then raise exception 'quote after increase'; end if;
+  if (public.cpo_read_order(oid_)->'request'->>'id')::bigint <> quote_id then raise exception 'read shows the increase'; end if;
+  update public.service_orders set status = 'completed', completed_at = now() where id = oid_;
+
+  -- Resubmit after the quote request is canceled before payment, and the read then shows the new quote.
+  oid_ := (public.cpo_create_order(cs, base, gen_random_uuid(), pg_temp.fp('qr-create-2'))->>'orderId')::bigint;
+  update public.service_orders set technician_id = tech where id = oid_;
+  res := public.cpo_submit_for_payment(cs, oid_, gen_random_uuid(), pg_temp.fp('qr-s1'));
+  perform public.aw_cancel_request((res->>'id')::bigint, (res->>'version')::int, 'إعادة التسعير', gen_random_uuid(), pg_temp.fp('qr-c1'), pg_temp.fx('acc'));
+  if public.cpo_quote_request_id(oid_) is not null then raise exception 'canceled quote still current'; end if;
+  if (public.cpo_read_order(oid_)->'request'->>'id')::bigint <> (res->>'id')::bigint then raise exception 'read after cancel'; end if;
+  inc := public.cpo_submit_for_payment(cs, oid_, gen_random_uuid(), pg_temp.fp('qr-s2'));
+  if inc->>'status' <> 'awaiting_payment' or public.cpo_quote_request_id(oid_) <> (inc->>'id')::bigint
+     or (public.cpo_read_order(oid_)->'request'->>'id')::bigint <> (inc->>'id')::bigint then raise exception 'resubmit %', inc; end if;
+  raise notice 'cpo quote request only: ok';
 end;
 $$;
 
@@ -356,7 +439,9 @@ begin
   foreach f in array array[
     'public.cpo_create_order(bigint,jsonb,uuid,text,text)', 'public.cpo_submit_for_payment(bigint,bigint,uuid,text,text)',
     'public.cpo_cancel_order(bigint,bigint,text,uuid,text)', 'public.cpo_read_order(bigint)', 'public.cpo_payment_cleared(bigint)',
-    'public.cpo_quote_json(bigint)', 'public.cpo_guard_reassign()', 'public.cpo_guard_completion()'
+    'public.cpo_quote_json(bigint)', 'public.cpo_guard_reassign()', 'public.cpo_guard_completion()',
+    'public.cpo_quote_request_id(bigint)', 'public.cpo_custom_line_proposals(bigint,bigint)',
+    'public.cpo_confirm_customer_price(bigint,bigint,integer,uuid,text,text)', 'public.cpo_guard_quote_request()'
   ] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE') then
       raise exception 'browser roles may execute %', f;
@@ -366,6 +451,14 @@ begin
       raise exception '% must be security invoker with an empty search_path', f;
     end if;
   end loop;
+  if not (select relrowsecurity from pg_class where oid = 'public.customer_paid_order_requests'::regclass)
+     or has_table_privilege('anon', 'public.customer_paid_order_requests', 'SELECT')
+     or has_table_privilege('authenticated', 'public.customer_paid_order_requests', 'SELECT')
+     or has_table_privilege('service_role', 'public.customer_paid_order_requests', 'UPDATE')
+     or has_table_privilege('service_role', 'public.customer_paid_order_requests', 'DELETE')
+     or not has_table_privilege('service_role', 'public.customer_paid_order_requests', 'INSERT') then
+    raise exception 'customer_paid_order_requests access';
+  end if;
   if has_sequence_privilege('anon', 'public.cpo_order_number_seq', 'USAGE') or has_sequence_privilege('authenticated', 'public.cpo_order_number_seq', 'USAGE') then
     raise exception 'browser roles may use the order number sequence';
   end if;
