@@ -454,7 +454,7 @@ begin
   assert (select e->>'status' from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') e
     where (e->>'id')::bigint = s2) = 'in_progress', 'in progress';
   res := public.set_work_site_line(990102, s2, 1, 'split', 6, 'reduce', 'wp-line-0001');
-  assert res->'line' = '{"code": "split", "plannedQty": 6, "cancelledQty": 0, "installedQty": 6}', res::text;
+  assert res->'line' = '{"code": "split", "plannedQty": 6, "cancelledQty": 0, "installedQty": 6, "deliveredQty": 0}', res::text;
   assert public.set_work_site_line(990102, s2, 1, 'split', 6, 'reduce', 'wp-line-0001') = res, 'line replay';
   assert (res->>'siteVersion')::int = 2, res::text;
   assert (select version from public.work_sites where id = s2) = 2, 'line bumps version';
@@ -479,7 +479,7 @@ begin
     exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
   end loop;
   res := public.set_work_site_line(990102, s2, 2, 'window', 3, ' added ', 'wp-line-0004');
-  assert res->'line' = '{"code": "window", "plannedQty": 3, "cancelledQty": 0, "installedQty": 0}', res::text;
+  assert res->'line' = '{"code": "window", "plannedQty": 3, "cancelledQty": 0, "installedQty": 0, "deliveredQty": 0}', res::text;
   select to_jsonb(e) into ev from public.work_site_events e where e.site_id = s2 and e.action = 'qty_changed' order by e.id desc limit 1;
   assert ev->>'reason' = 'added' and ev->'before' = 'null'::jsonb and (ev->'after'->>'plannedQty')::int = 3, ev::text;
   res := public.set_work_site_line(990102, s2, (res->>'siteVersion')::int, 'window', 0, 'removed', 'wp-line-0005');
@@ -529,7 +529,7 @@ begin
   assert jsonb_array_length(res->'sites') = 4, res::text;
   assert (select jsonb_object_agg(e->>'id', e->>'status') from jsonb_array_elements(res->'sites') e)
     = jsonb_build_object(s1::text, 'new', s2::text, 'in_progress', s3::text, 'new', s4::text, 'closed'), res::text;
-  assert res->'sites'->3->'lines' = '[{"code": "split", "plannedQty": 10, "cancelledQty": 4, "installedQty": 6}]', res::text;
+  assert res->'sites'->3->'lines' = '[{"code": "split", "plannedQty": 10, "cancelledQty": 4, "installedQty": 6, "deliveredQty": 0}]', res::text;
   res := public.read_work_project(990101, p);
   assert res->'totals' = '{"sites": 4, "openSites": 3, "plannedUnits": 36, "installedUnits": 12}', (res->'totals')::text;
   assert res->'project'->>'name' = 'Edit Project' and jsonb_array_length(res->'areas') = 1

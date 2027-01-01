@@ -158,3 +158,345 @@ begin
   end loop;
 end $$;
 reset role;
+
+-- Readiness, override and project settings RPCs (20270101121000_work_projects_readiness_commands.sql).
+set local role service_role;
+do $$
+declare
+  res jsonb; again jsonb; r jsonb; c jsonb; q text; n int; v int;
+  p bigint; p2 bigint; a bigint; s1 bigint; s2 bigint; s3 bigint; sx bigint; split bigint; manager bigint; team bigint;
+  one jsonb;
+  defaults jsonb := '["access_confirmed", "install_date_agreed", "ac_delivered", "qty_available"]';
+begin
+  manager := current_setting('wp.team_manager')::bigint;
+  res := public.create_work_project(990102, 'Readiness Project', null, null, null, array['North'], 'wp2-rd-create');
+  p := (res->'project'->>'id')::bigint;
+  a := (res->'project'->'areas'->0->>'id')::bigint;
+  select id into split from public.work_equipment_types where project_id = p and code = 'split';
+  one := jsonb_build_object('areaId', a, 'siteType', 'school', 'name', 'Site',
+    'lines', jsonb_build_array(jsonb_build_object('equipmentTypeCode', 'split', 'plannedQty', 12)));
+  res := public.add_work_sites(990102, p, jsonb_build_array(one, one, one), 'manual', 'wp2-rd-sites');
+  s1 := (res->'created'->0->>'id')::bigint; s2 := (res->'created'->1->>'id')::bigint; s3 := (res->'created'->2->>'id')::bigint;
+  res := public.create_work_project(990102, 'Readiness Other', null, null, null, array['South'], 'wp2-rd-create2');
+  p2 := (res->'project'->>'id')::bigint;
+  res := public.add_work_sites(990102, p2, jsonb_build_array(one || jsonb_build_object('areaId',
+    res->'project'->'areas'->0->'id')), 'manual', 'wp2-rd-sites2');
+  sx := (res->'created'->0->>'id')::bigint;
+
+  -- A fresh site: nothing checked, nothing blocks, not ready.
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->>'ready' = 'false' and r->'readiness'->>'blocked' = 'false', r->>'readiness';
+  assert r->'readiness'->'unchecked' = defaults and r->'readiness'->'missing' = '[]', r->>'readiness';
+  assert r->'readiness'->'override' = 'null', r->>'readiness';
+  assert r->'site'->>'status' = 'new', r->>'site';
+  assert (select jsonb_agg(x->'key') from jsonb_array_elements(r->'readiness'->'conditions') x) = '["access_confirmed",
+    "install_date_agreed", "ac_delivered", "qty_available", "location_understood", "removal_permitted",
+    "materials_available", "no_blocking_issue"]', 'condition order';
+  select x into c from jsonb_array_elements(r->'readiness'->'conditions') x where x->>'key' = 'no_blocking_issue';
+  assert c->>'state' = 'ok' and c->>'source' = 'derived' and c->>'mandatory' = 'true', c::text;
+  select x into c from jsonb_array_elements(r->'readiness'->'conditions') x where x->>'key' = 'ac_delivered';
+  assert c->>'state' = 'not_checked' and c->>'source' = 'derived', c::text;
+  select x into c from jsonb_array_elements(r->'readiness'->'conditions') x where x->>'key' = 'location_understood';
+  assert c->>'state' = 'not_checked' and c->>'source' = 'manual' and c->>'mandatory' = 'false'
+    and c ? 'note' and c ? 'setAt' and c ? 'setByName', c::text;
+  assert r->'lines' = '[{"code": "split", "plannedQty": 12, "cancelledQty": 0, "installedQty": 0, "deliveredQty": 0}]',
+    r->>'lines';
+  r := public.read_work_project(990102, p);
+  assert r->'project'->'readinessMandatory' = '["access_confirmed", "install_date_agreed", "ac_delivered",
+    "qty_available", "no_blocking_issue"]', r->>'project';
+  r := public.read_work_sites(990102, p);
+  assert r->'sites'->0->'readiness' = jsonb_build_object('ready', false, 'blocked', false, 'missing', '[]'::jsonb,
+    'unchecked', defaults, 'override', false), r->'sites'->0->>'readiness';
+  assert r->'sites'->0->'lines'->0->'deliveredQty' = '0', r->'sites'->0->>'lines';
+
+  -- One event per site, holding only the changed key; an unchanged value writes nothing.
+  res := public.set_work_site_readiness(990102, p, array[s2, s1], '{"access_confirmed": "ok"}', ' by phone ', 'wp2-rd-0001');
+  assert (select jsonb_agg((x->>'id')::bigint) from jsonb_array_elements(res->'sites') x) = jsonb_build_array(s1, s2),
+    res::text;
+  assert res->'sites'->0->>'status' = 'new' and res->'sites'->0->'readiness'->'unchecked'
+    = '["install_date_agreed", "ac_delivered", "qty_available"]', res::text;
+  assert public.set_work_site_readiness(990102, p, array[s2, s1], '{"access_confirmed": "ok"}', ' by phone ',
+    'wp2-rd-0001') = res, 'readiness replay';
+  assert (select count(*) from public.work_site_events where site_id in (s1, s2) and action = 'readiness_set'
+    and before = '{"access_confirmed": "not_checked"}' and after = '{"access_confirmed": "ok"}'
+    and reason = 'by phone' and actor_user_id = 990102) = 2, 'two readiness events';
+  perform public.set_work_site_readiness(990102, p, array[s1, s2], '{"access_confirmed": "ok"}', null, 'wp2-rd-0002');
+  assert (select count(*) from public.work_site_events where site_id in (s1, s2) and action = 'readiness_set') = 2,
+    'unchanged value wrote an event';
+  perform public.set_work_site_readiness(990102, p, array[s1], '{"access_confirmed": "ok", "install_date_agreed": "ok"}',
+    null, 'wp2-rd-0003');
+  assert (select before = '{"install_date_agreed": "not_checked"}' and after = '{"install_date_agreed": "ok"}'
+    from public.work_site_events where site_id = s1 and action = 'readiness_set' order by id desc limit 1), 'only changed key';
+  select x into c from jsonb_array_elements(public.read_work_site(990102, s1)->'readiness'->'conditions') x
+  where x->>'key' = 'access_confirmed';
+  assert c->>'state' = 'ok' and c->>'note' = 'by phone' and c->>'setByName' = 'Synthetic Ops' and c->>'setAt' is not null,
+    c::text;
+  assert (select version from public.work_sites where id = s1) = 1, 'readiness bumped the site version';
+
+  -- Bad input, sites of two projects, unknown sites: nothing written, no receipt.
+  foreach q in array array[
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"ac_delivered": "ok"}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"no_blocking_issue": "ok"}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"foo": "ok"}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"access_confirmed": "yes"}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"access_confirmed": 1}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"access_confirmed": null}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '["access_confirmed"]', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], null, null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[]::bigint[], '{"access_confirmed": "ok"}', null, 'wp2-rd-bad1')$q$, p),
+    format($q$select public.set_work_site_readiness(990102, %s, null, '{"access_confirmed": "ok"}', null, 'wp2-rd-bad1')$q$, p),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s, null], '{"access_confirmed": "ok"}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s, %s], '{"access_confirmed": "ok"}', null, 'wp2-rd-bad1')$q$, p, s1, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, (select array_agg(g::bigint) from generate_series(1, 501) g), '{"access_confirmed": "ok"}', null, 'wp2-rd-bad1')$q$, p),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"access_confirmed": "missing"}', repeat('x', 501), 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s, %s], '{"access_confirmed": "missing"}', null, 'wp2-rd-bad1')$q$, p, s1, sx),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s, 999999999], '{"access_confirmed": "missing"}', null, 'wp2-rd-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"access_confirmed": "missing"}', null, 'bad')$q$, p, s1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  perform public.set_work_site_readiness(990102, p, array[s1], '{"location_understood": "n_a"}', repeat('x', 500),
+    'wp2-rd-0004');
+
+  -- One site that is not open fails the whole call.
+  perform public.cancel_work_site(990102, s3, 'gone', 'wp2-rd-cxl3');
+  begin perform public.set_work_site_readiness(990102, p, array[s1, s3], '{"install_date_agreed": "missing"}', null,
+    'wp2-rd-bad2'); assert false, 'cancelled site in the list';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+  assert (select state from public.work_site_readiness where site_id = s1 and condition_key = 'install_date_agreed') = 'ok',
+    'the open site changed';
+  assert not exists (select 1 from public.work_command_receipts where request_id like 'wp2-rd-bad%'), 'failed call receipt';
+  begin perform public.set_work_site_readiness(990102, 999999999, array[s1], '{"qty_available": "ok"}', null, 'wp2-rd-bad3');
+    assert false, 'no project';
+  exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', sqlerrm; end;
+
+  -- All manual mandatory ok: ready only once ac_delivered is not mandatory (or delivered).
+  res := public.set_work_site_readiness(990102, p, array[s1], '{"qty_available": "ok"}', null, 'wp2-rd-0005');
+  assert res->'sites'->0->'readiness'->'unchecked' = '["ac_delivered"]' and res->'sites'->0->>'status' = 'new', res::text;
+  v := (public.read_work_project(990102, p)->'project'->>'version')::int;
+  res := public.update_work_project_settings(990102, p, v,
+    array['no_blocking_issue', 'qty_available', 'access_confirmed', 'install_date_agreed'], null, 'wp2-set-0001');
+  assert res->'project'->'readinessMandatory' = '["access_confirmed", "install_date_agreed", "qty_available",
+    "no_blocking_issue"]' and (res->'project'->>'version')::int = v + 1 and jsonb_array_length(res->'equipmentTypes') = 2,
+    res::text;
+  assert public.update_work_project_settings(990102, p, v,
+    array['no_blocking_issue', 'qty_available', 'access_confirmed', 'install_date_agreed'], null, 'wp2-set-0001') = res,
+    'settings replay';
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->>'ready' = 'true' and r->'readiness'->'unchecked' = '[]' and r->'site'->>'status' = 'ready',
+    r::text;
+  r := public.read_work_sites(990102, p);
+  assert (select x->>'status' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s1) = 'ready', 'list ready';
+  assert (select x->>'status' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s2) = 'new', 'list new';
+  assert (select count(*) from public.work_site_events where project_id = p and site_id is null and action = 'settings_changed'
+    and before = '{"readinessMandatory": ["access_confirmed", "install_date_agreed", "ac_delivered", "qty_available",
+      "no_blocking_issue"]}'
+    and after = '{"readinessMandatory": ["access_confirmed", "install_date_agreed", "qty_available", "no_blocking_issue"]}') = 1,
+    'settings event';
+  -- Adding ac_delivered back: not ready, not blocked, the site untouched.
+  res := public.update_work_project_settings(990102, p, v + 1, array['access_confirmed', 'install_date_agreed',
+    'ac_delivered', 'qty_available', 'no_blocking_issue'], null, 'wp2-set-0002');
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->>'ready' = 'false' and r->'readiness'->>'blocked' = 'false'
+    and r->'readiness'->'unchecked' = '["ac_delivered"]' and r->'site'->>'status' = 'new'
+    and (r->'site'->>'version')::int = 1, r::text;
+
+  -- ac_delivered follows deliveries (delivery RPCs come with Task 3).
+  insert into public.work_deliveries (project_id, site_id, equipment_type_id, qty, received_qty, delivered_at, status, created_by)
+  values (p, s1, split, 12, 6, now(), 'partial', 990102);
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->'missing' = '["ac_delivered"]' and r->'readiness'->>'blocked' = 'true'
+    and r->'lines'->0->>'deliveredQty' = '6', r::text;
+  insert into public.work_deliveries (project_id, site_id, equipment_type_id, qty, status, created_by)
+  values (p, s1, split, 6, 'scheduled', 990102);
+  assert public.read_work_site(990102, s1)->'lines'->0->>'deliveredQty' = '6', 'scheduled counted as delivered';
+  update public.work_deliveries set status = 'delivered', received_qty = 6, delivered_at = now()
+  where site_id = s1 and status = 'scheduled';
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->>'ready' = 'true' and r->'site'->>'status' = 'ready' and r->'lines'->0->>'deliveredQty' = '12',
+    r::text;
+  update public.work_deliveries set status = 'cancelled', status_reason = 'r', received_qty = null, delivered_at = null
+  where site_id = s1;
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->'unchecked' = '["ac_delivered"]' and r->'lines'->0->>'deliveredQty' = '0', r::text;
+
+  -- A missing mandatory condition blocks; an override makes the site ready until cleared.
+  perform public.set_work_site_readiness(990102, p, array[s1], '{"qty_available": "missing"}', null, 'wp2-rd-0006');
+  r := public.read_work_site(990102, s1);
+  assert r->'readiness'->>'blocked' = 'true' and r->'readiness'->>'ready' = 'false'
+    and r->'readiness'->'missing' = '["qty_available"]', r::text;
+  res := public.set_work_site_readiness_override(990102, s1, ' urgent start ', 'wp2-ov-0001');
+  assert res->'readiness'->>'ready' = 'true' and res->'readiness'->>'blocked' = 'false'
+    and res->'readiness'->'override'->>'reason' = 'urgent start' and res->'readiness'->'override'->>'byName' = 'Synthetic Ops'
+    and res->'readiness'->'override'->>'at' is not null and res->'site'->>'status' = 'ready'
+    and (res->'site'->>'id')::bigint = s1, res::text;
+  assert public.set_work_site_readiness_override(990102, s1, ' urgent start ', 'wp2-ov-0001') = res, 'override replay';
+  assert (select x->'readiness'->>'override' from jsonb_array_elements(public.read_work_sites(990102, p)->'sites') x
+    where (x->>'id')::bigint = s1) = 'true', 'list override';
+  assert public.read_work_site(990102, s1)->'site'->>'status' = 'ready', 'override status';
+  res := public.set_work_site_readiness_override(990101, s1, null, 'wp2-ov-0002');
+  assert res->'readiness'->>'blocked' = 'true' and res->'readiness'->'override' = 'null'
+    and res->'site'->>'status' = 'new', res::text;
+  assert (select count(*) from public.work_site_events where site_id = s1 and action = 'readiness_override_set'
+    and after = '{"reason": "urgent start"}' and before is null and reason = 'urgent start') = 1, 'override set event';
+  assert (select count(*) from public.work_site_events where site_id = s1 and action = 'readiness_override_cleared'
+    and before = '{"reason": "urgent start"}' and actor_user_id = 990101) = 1, 'override cleared event';
+  foreach q in array array[
+    format($q$select public.set_work_site_readiness_override(990102, %s, null, 'wp2-ov-bad1')$q$, s1),
+    format($q$select public.set_work_site_readiness_override(990102, %s, '  ', 'wp2-ov-bad1')$q$, s1),
+    format($q$select public.set_work_site_readiness_override(990102, %s, repeat('x', 501), 'wp2-ov-bad1')$q$, s1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  begin perform public.set_work_site_readiness_override(990102, s3, 'r', 'wp2-ov-bad2'); assert false, 'override on cancelled';
+  exception when raise_exception then assert sqlerrm = 'WORK_SITE_NOT_OPEN', sqlerrm; end;
+  begin perform public.set_work_site_readiness_override(990102, 999999999, 'r', 'wp2-ov-bad3'); assert false, 'override no site';
+  exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', sqlerrm; end;
+
+  -- Settings: capacities, stale versions and bad values.
+  v := (public.read_work_project(990102, p)->'project'->>'version')::int;
+  res := public.update_work_project_settings(990102, p, v, null, '{"split": 5, "window": 7}', 'wp2-set-0003');
+  assert (select x->>'defaultDailyCapacity' from jsonb_array_elements(res->'equipmentTypes') x where x->>'code' = 'split') = '5'
+    and (res->'project'->>'version')::int = v + 1, res::text;
+  assert (select before = '{"capacities": {"split": 4}}' and after = '{"capacities": {"split": 5}}'
+    from public.work_site_events where project_id = p and action = 'settings_changed' order by id desc limit 1),
+    'capacity event holds only the changed type';
+  begin perform public.update_work_project_settings(990102, p, v, null, '{"split": 6}', 'wp2-set-bad1'); assert false, 'stale';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  foreach q in array array[
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, null, 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, null, null, '{"split": 6}', 'wp2-set-bad2')$q$, p),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{"split": 0}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{"split": 101}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{"split": 1.5}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{"split": "5"}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{"split": null}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{"duct": 5}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '{}', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, null, '[5]', 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, array['foo'], null, 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, array['qty_available', 'qty_available'], null, 'wp2-set-bad2')$q$, p, v + 1),
+    format($q$select public.update_work_project_settings(990102, %s, %s, array['qty_available', null], null, 'wp2-set-bad2')$q$, p, v + 1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  assert (select default_daily_capacity from public.work_equipment_types where id = split) = 5, 'a failed call changed capacity';
+  -- An empty mandatory set makes every open site ready.
+  res := public.update_work_project_settings(990102, p, v + 1, '{}', null, 'wp2-set-0004');
+  assert res->'project'->'readinessMandatory' = '[]', res::text;
+  assert public.read_work_site(990102, s2)->'site'->>'status' = 'ready', 'empty mandatory set';
+  begin perform public.update_work_project_settings(990102, 999999999, 1, '{}', null, 'wp2-set-bad3'); assert false, 'no project';
+  exception when raise_exception then assert sqlerrm = 'WORK_NOT_FOUND', sqlerrm; end;
+
+  -- Technicians: a manager with an active team in the project may set readiness, nothing else.
+  foreach q in array array[
+    format($q$select public.set_work_site_readiness(990106, %s, array[%s], '{"qty_available": "ok"}', null, 'wp2-tm-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990107, %s, array[%s], '{"qty_available": "ok"}', null, 'wp2-tm-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990103, %s, array[%s], '{"qty_available": "ok"}', null, 'wp2-tm-bad1')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990104, %s, array[%s], '{"qty_available": "ok"}', null, 'wp2-tm-bad1')$q$, p, s1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  insert into public.work_project_teams (project_id, manager_technician_id, created_by) values (p, manager, 990102)
+  returning id into team;
+  res := public.set_work_site_readiness(990106, p, array[s1], '{"qty_available": "ok"}', null, 'wp2-tm-0001');
+  assert (select actor_user_id from public.work_site_events where site_id = s1 and action = 'readiness_set'
+    order by id desc limit 1) = 990106, 'team manager event';
+  assert (select x->>'setByName' from jsonb_array_elements(res->'sites'->0->'readiness'->'conditions') x
+    where x->>'key' = 'qty_available') = 'Synthetic Team Manager', res::text;
+  v := (public.read_work_project(990102, p)->'project'->>'version')::int;
+  foreach q in array array[
+    format($q$select public.set_work_site_readiness(990107, %s, array[%s], '{"qty_available": "n_a"}', null, 'wp2-tm-bad2')$q$, p, s1),
+    format($q$select public.set_work_site_readiness(990106, %s, array[%s], '{"qty_available": "n_a"}', null, 'wp2-tm-bad2')$q$, p2, sx),
+    format($q$select public.set_work_site_readiness_override(990106, %s, 'r', 'wp2-tm-bad2')$q$, s1),
+    format($q$select public.set_work_site_readiness_override(990103, %s, 'r', 'wp2-tm-bad2')$q$, s1),
+    format($q$select public.update_work_project_settings(990106, %s, %s, '{}', null, 'wp2-tm-bad2')$q$, p, v),
+    format($q$select public.update_work_project_settings(990103, %s, %s, '{}', null, 'wp2-tm-bad2')$q$, p, v),
+    format($q$select public.read_work_site(990106, %s)$q$, s1)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', q || ': ' || sqlerrm; end;
+  end loop;
+  -- Deactivated team: refused on the next call; reactivated: allowed again.
+  update public.work_project_teams set active = false, deactivated_at = now(), deactivated_by = 990102,
+    deactivate_reason = 'r' where id = team;
+  begin perform public.set_work_site_readiness(990106, p, array[s1], '{"qty_available": "n_a"}', null, 'wp2-tm-bad3');
+    assert false, 'deactivated team';
+  exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', sqlerrm; end;
+  update public.work_project_teams set active = true, deactivated_at = null, deactivated_by = null, deactivate_reason = null
+  where id = team;
+  perform public.set_work_site_readiness(990106, p, array[s1], '{"qty_available": "n_a"}', null, 'wp2-tm-0002');
+
+  -- Writes on a project that is not active.
+  res := public.cancel_work_project(990102, p2, 'stop', 'wp2-rd-cxlp2');
+  foreach q in array array[
+    format($q$select public.update_work_project_settings(990102, %s, %s, '{}', null, 'wp2-na-0001')$q$, p2, res->'project'->>'version'),
+    format($q$select public.set_work_site_readiness(990102, %s, array[%s], '{"qty_available": "ok"}', null, 'wp2-na-0001')$q$, p2, sx),
+    format($q$select public.set_work_site_readiness_override(990102, %s, 'r', 'wp2-na-0001')$q$, sx)
+  ] loop
+    begin execute q; assert false, q;
+    exception when raise_exception then assert sqlerrm = 'WORK_PROJECT_NOT_ACTIVE', q || ': ' || sqlerrm; end;
+  end loop;
+
+  perform set_config('wp2.project', p::text, true);
+  perform set_config('wp2.site', s1::text, true);
+end $$;
+reset role;
+
+-- A technician manager whose row becomes a member is refused on the next call.
+update public.technicians set team_role = 'member' where user_id = 990106;
+set local role service_role;
+do $$ begin
+  perform public.set_work_site_readiness(990106, current_setting('wp2.project')::bigint,
+    array[current_setting('wp2.site')::bigint], '{"qty_available": "ok"}', null, 'wp2-tm-bad4');
+  assert false, 'member kept readiness access';
+exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', sqlerrm;
+end $$;
+reset role;
+update public.technicians set team_role = 'manager' where user_id = 990106;
+-- An inactive users row is refused too.
+update public.users set status = 'disabled' where id = 990106;
+set local role service_role;
+do $$ begin
+  perform public.set_work_site_readiness(990106, current_setting('wp2.project')::bigint,
+    array[current_setting('wp2.site')::bigint], '{"qty_available": "ok"}', null, 'wp2-tm-bad5');
+  assert false, 'disabled user kept readiness access';
+exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', sqlerrm;
+end $$;
+reset role;
+update public.users set status = 'active' where id = 990106;
+
+-- The new commands run for service_role only; the new helpers for nobody.
+do $$
+declare f regprocedure; n int := 0;
+begin
+  for f in
+    select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+    where ns.nspname = 'public' and p.proname in ('set_work_site_readiness', 'set_work_site_readiness_override',
+      'update_work_project_settings', 'read_work_project', 'read_work_sites', 'read_work_site')
+  loop
+    n := n + 1;
+    assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = f), format('unsafe: %s', f);
+    assert has_function_privilege('service_role', f, 'execute'), format('service_role cannot run %s', f);
+    assert not has_function_privilege('anon', f, 'execute'), format('anon runs %s', f);
+    assert not has_function_privilege('authenticated', f, 'execute'), format('authenticated runs %s', f);
+  end loop;
+  assert n = 6, format('expected 6 functions, found %s', n);
+  n := 0;
+  for f in
+    select p.oid::regprocedure from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+    where ns.nspname = 'public' and p.proname in ('work_actor_team_manager', 'work_line_delivered_qty',
+      'work_site_readiness_json', 'work_site_status', 'work_site_lines_json')
+  loop
+    n := n + 1;
+    assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = f), format('unsafe: %s', f);
+    assert not has_function_privilege('service_role', f, 'execute'), format('service_role runs helper %s', f);
+    assert not has_function_privilege('anon', f, 'execute'), format('anon runs helper %s', f);
+  end loop;
+  assert n = 5, format('expected 5 helpers, found %s', n);
+end $$;
