@@ -609,6 +609,59 @@ begin
 end;
 $$;
 
+-- Reductions after the contractor was already paid out (payable 'paid'): the contractor owes back only the extras
+-- net through contractor_receivables; an installation unit cut adds nothing (its pay goes through the accrual).
+create function pg_temp.pay_out(p_request bigint, p_key text) returns void language plpgsql as $f$
+declare p public.contractor_payables%rowtype; b jsonb; txn bigint;
+begin
+  select * into p from public.contractor_payables where request_id = p_request;
+  b := public.fin_create_payout_batch(p.contractor_technician_id, array[p.id], '[]', gen_random_uuid(), pg_temp.fp(p_key || '-batch'), pg_temp.fx('acc'));
+  txn := (public.fin_record_bank_transaction('out', pg_temp.today(), b->>'transferAmount', 'CPO-PO-' || p_key, 'contractor',
+    'contractor_payout', null, p.contractor_technician_id, null, gen_random_uuid(), pg_temp.fp(p_key || '-potxn'), pg_temp.fx('acc'))->>'id')::bigint;
+  perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, txn, gen_random_uuid(), pg_temp.fp(p_key || '-confirm'), pg_temp.fx('acc2'));
+end;
+$f$;
+
+do $$
+declare u bigint; rid bigint; p public.contractor_payables%rowtype; owed numeric; n integer;
+begin
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] acc2', 'chk.cpom.acc2@local.test', 'x', 'accountant', 'active') returning id into u;
+  insert into fx values ('acc2', u);
+
+  -- q1: 2 x P + 1 x B by transfer, paid out (40.00), then the review cuts 1 installation unit and the bracket.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'q1');
+  perform pg_temp.collect_transfer(rid, 'q1');
+  perform pg_temp.pay_out(rid, 'q1');
+  p := pg_temp.payable(rid);
+  if p.status <> 'paid' or p.amount <> 40.00 then raise exception 'q1 paid out %', to_jsonb(p); end if;
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '1', pg_temp.fx('bracket')::text, '0'), 'q1');
+  select coalesce(sum(amount), 0), count(*) into owed, n from public.contractor_receivables where request_id = rid;
+  if owed <> 40.00 or n <> 1 then raise exception 'q1 receivable % (%)', owed, n; end if;
+  if (pg_temp.payable(rid)).amount <> 40.00 or (pg_temp.payable(rid)).status <> 'paid' then raise exception 'q1 payable changed'; end if;
+
+  -- q2: only an installation unit cut after the payout: nothing owed back.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '2'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '1')), 'q2');
+  perform pg_temp.collect_transfer(rid, 'q2');
+  perform pg_temp.pay_out(rid, 'q2');
+  perform pg_temp.execute(rid, jsonb_build_object(pg_temp.fx('split')::text, '1'), 'q2');
+  if exists (select 1 from public.contractor_receivables where request_id = rid) then raise exception 'q2 receivable for an installation cut'; end if;
+
+  -- q3: full cancel after the payout: the contractor owes back the whole extras payable, once.
+  rid := pg_temp.submit(jsonb_build_array(jsonb_build_object('catalogItemId', pg_temp.fx('split'), 'quantity', '1'),
+    jsonb_build_object('catalogItemId', pg_temp.fx('bracket'), 'quantity', '2')), 'q3');
+  perform pg_temp.collect_transfer(rid, 'q3');
+  perform pg_temp.pay_out(rid, 'q3');
+  if (pg_temp.payable(rid)).amount <> 80.00 then raise exception 'q3 payable %', to_jsonb(pg_temp.payable(rid)); end if;
+  perform public.aw_cancel_request(rid, (select version from public.aw_requests where id = rid), 'العميل ألغى بعد الدفع',
+    gen_random_uuid(), pg_temp.fp('q3-cancel'), pg_temp.fx('acc'));
+  select coalesce(sum(amount), 0), count(*) into owed, n from public.contractor_receivables where request_id = rid;
+  if owed <> 80.00 or n <> 1 then raise exception 'q3 receivable % (%)', owed, n; end if;
+  raise notice 'cpo money reductions after payout: ok';
+end;
+$$;
+
 -- The same path as the Worker's role (the other blocks run as a superuser, which masks missing privileges).
 grant select on fx to service_role;
 grant select on public.users, public.user_workspace_roles, public.technicians, public.service_orders, public.service_order_archives to service_role;
