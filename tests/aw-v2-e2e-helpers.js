@@ -21,8 +21,9 @@ const ROLES = Object.freeze({
   accountant: { key: 'accountant', home: '/accountant' },
   accountant2: { key: 'accountant2', home: '/accountant' },
   admin: { key: 'admin', home: '/admin' },
-  // Used by tests/staging-work-projects.spec.js; not part of the AW v2 families.
+  // Used by tests/staging-work-projects.spec.js and tests/staging-customer-paid-orders.spec.js; not AW v2 families.
   operationsManager: { key: 'operationsManager', home: '/operations-manager' },
+  customerService: { key: 'customerService', home: '/customer-service' },
 });
 
 function credentialsFor(role) {

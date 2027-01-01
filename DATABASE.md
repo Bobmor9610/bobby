@@ -1108,7 +1108,7 @@ Check: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/customer_paid_
 
 - `aw_request_list_item` (technician list and accounting queues) also returns `orderSourceCode`; the accounting queue labels `customer_paid` requests «تركيب مدفوع».
 - `aw_read_quote_context` offers only catalog items with `kind 'extra'`.
-- `aw_submit_request` (root requests and increases) refuses a catalog item with `kind 'installation'` with `AW_ITEM_NOT_ALLOWED` (`P0001`, HTTP 422), so installation is never billed a second time as extra work. `cpo_submit_for_payment` writes its request lines itself and is not affected. An increase therefore holds extras only.
+- `aw_submit_request` (root requests and increases) refuses a catalog item with `kind 'installation'` with `AW_ITEM_NOT_ALLOWED` (`P0001`, HTTP 422), so installation is never billed a second time as extra work. `cpo_submit_for_payment` writes its request lines itself and is not affected. An increase therefore holds extras only. The guard covers catalog items only: a technician's custom line has no kind, carries no price, and is billed only at what the accountant decides, so accountant pricing is the sole control over what it contains.
 - The November (v1) submit (`/api/technician/orders/:id/additional-works`, refused once `AW_V2_WRITES_ENABLED` is on) is unchanged in SQL; its form hides installation items.
 
 Check: `sh supabase/tests/run_aw_finance_checks.sh supabase/tests/customer_paid_orders_commands.sql`.

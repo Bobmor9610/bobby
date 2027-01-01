@@ -1391,3 +1391,85 @@ test('AW catalog item is re-saved by id when inactive, company is skipped when f
   assert.equal(save.args.p_items[0].status, 'active');
   assert.ok(!calls.rpc.some((c) => c.name === 'fin_save_customer_account'));
 });
+
+function customerPaidClient({ items = [], sources = [], children = [] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    supabaseUrl: stagingSeed.STAGING_SUPABASE_URL,
+    rpc: async (name, args) => {
+      calls.push(['rpc', name, args]);
+      return { data: name === 'read_additional_work_catalog' ? { catalogVersion: 7, items } : {}, error: null };
+    },
+    from(table) {
+      const query = { filters: [], op: 'select', payload: null };
+      const chain = {
+        select: () => chain,
+        insert: (payload) => { query.op = 'insert'; query.payload = payload; calls.push(['insert', table, payload]); return chain; },
+        eq: (column, value) => { query.filters.push([column, value]); return chain; },
+        order: () => chain,
+        limit: () => chain,
+        single: async () => ({ data: { id: 901 }, error: null }),
+        then: (resolve, reject) => {
+          const data = query.filters.some(([column]) => column === 'source_service_order_id') ? children : sources;
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        },
+      };
+      return chain;
+    },
+  };
+}
+
+const seededCpoItems = () => stagingSeed.STAGING_CPO_CATALOG_ITEMS.map((item, index) => ({ ...item, id: index + 1 }));
+
+test('customer-paid fixtures add the two [E2E] catalog items and a delivery-only completed source', async () => {
+  const client = customerPaidClient();
+  const result = await stagingSeed.seedStagingCustomerPaidFixtures(client, { adminUserId: 1, accountantUserId: 2 });
+  const [, , saved] = client.calls.find(([, name]) => name === 'save_additional_work_catalog');
+  assert.equal(saved.p_expected_catalog_version, 7);
+  assert.deepEqual(saved.p_items.map((item) => [item.code, item.kind, item.acType, item.referenceUnitPrice]),
+    [['e2e_cpo_install_split', 'installation', 'split', 150], ['e2e_cpo_bracket', 'extra', null, 40]]);
+  // The AW specs take the first [E2E] extra item by sort order; it must stay e2e_aw_item (9999).
+  assert.ok(saved.p_items.every((item) => item.sortOrder > 9999 && item.labelAr.startsWith('[E2E]')));
+  const [, , source] = client.calls.find(([kind]) => kind === 'insert');
+  assert.equal(source.status, 'completed');
+  assert.equal(source.closure_policy, 'internal_direct');
+  assert.equal(source.source, 'e2e_staging');
+  assert.match(source.notes, /^Delivery date: \d{4}-\d{2}-\d{2}\n/);
+  // A scheduled or preferred date would count as an installation date and disqualify the source.
+  // Both columns default to current_date, so they must be sent as explicit nulls.
+  assert.equal(source.scheduled_date, null);
+  assert.equal(source.preferred_date, null);
+  assert.equal(source.provider_id, undefined);
+  assert.equal(result.sourceOrderId, 901);
+  assert.equal(result.sourceCreated, true);
+});
+
+test('customer-paid fixtures are reused while the source has undelivered units and the items are unchanged', async () => {
+  const client = customerPaidClient({
+    items: seededCpoItems(),
+    sources: [{ id: 55, ac_count: 10 }],
+    children: [{ id: 60, status: 'completed' }, { id: 61, status: 'canceled' }],
+  });
+  const result = await stagingSeed.seedStagingCustomerPaidFixtures(client, { adminUserId: 1, accountantUserId: 2 });
+  assert.equal(client.calls.some(([kind, name]) => kind === 'insert' || name === 'save_additional_work_catalog'), false);
+  assert.equal(result.sourceOrderId, 55);
+  assert.equal(result.sourceCreated, false);
+});
+
+test('a used-up customer-paid source is replaced and a drifted item is re-saved by id', async () => {
+  const items = seededCpoItems();
+  items[1] = { ...items[1], status: 'inactive' };
+  const client = customerPaidClient({ items, sources: [{ id: 55, ac_count: 2 }], children: [{ id: 60, status: 'completed' }, { id: 61, status: 'pending' }] });
+  const result = await stagingSeed.seedStagingCustomerPaidFixtures(client, { adminUserId: 1, accountantUserId: 2 });
+  const [, , saved] = client.calls.find(([, name]) => name === 'save_additional_work_catalog');
+  assert.deepEqual(saved.p_items.map((item) => [item.id, item.code, item.status]), [[2, 'e2e_cpo_bracket', 'active']]);
+  assert.equal(result.sourceOrderId, 901);
+});
+
+test('customer-paid fixtures refuse a non-Staging client before any call', async () => {
+  const client = customerPaidClient();
+  client.supabaseUrl = 'https://ebpdlfweiojtqwrragzc.supabase.co';
+  await assert.rejects(() => stagingSeed.seedStagingCustomerPaidFixtures(client, { adminUserId: 1, accountantUserId: 2 }), /safety gate/);
+  assert.equal(client.calls.length, 0);
+});
