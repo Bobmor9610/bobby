@@ -14,6 +14,8 @@ import {
   resolveZamilSyncMode,
   resolveZamilSourceTaskDate,
   selectAutomaticZamilRun,
+  buildZamilFullSweepWindows,
+  nextZamilFullSweepStep,
 } from "./zamil-sync-policy.mjs";
 import { createZamilOrderSourceEngine } from "../edge-api/src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
@@ -39,6 +41,8 @@ const syncStaleMinutes = Math.max(2, Number(process.env.ZAMIL_SYNC_STALE_MINUTES
 const maxSyncRows = Math.max(100, Number(process.env.ZAMIL_SYNC_MAX_ROWS || 10000) || 10000);
 const fullFetchTimeoutMs = Math.max(1000, Math.min(210_000, Number(process.env.ZAMIL_FULL_FETCH_TIMEOUT_MS) || 210_000));
 const zamilRequestTimeoutMs = Math.max(10_000, Math.min(300_000, Number(process.env.ZAMIL_REQUEST_TIMEOUT_MS || 60_000) || 60_000));
+// First creation date covered by the windowed Full sweep; Production orders start on 2026-03-30.
+const fullSweepStartDate = clean(process.env.ZAMIL_FULL_SWEEP_START_DATE || "2026-01-01", 10);
 const fullSyncIntervalHours = Math.max(1, Number(process.env.ZAMIL_FULL_SYNC_INTERVAL_HOURS || 24) || 24);
 const smartCreatedLookbackDays = Math.max(1, Math.min(7, Number(process.env.ZAMIL_SMART_CREATED_LOOKBACK_DAYS || 2) || 2));
 const smartTaskWindowDays = Math.max(1, Math.min(30, Number(process.env.ZAMIL_SMART_TASK_WINDOW_DAYS || 14) || 14));
@@ -476,12 +480,15 @@ async function maybeCreateAutomaticSyncRun() {
         ) as latest_full_attempt_at,
         max(started_at) filter (
           where status = 'completed' and metadata_json->>'syncMode' = 'full'
+            and (metadata_json->'sweep' is null or (metadata_json->'sweep'->>'final') = 'true')
         ) as latest_full_completed_at
       from sync_runs
       where source_id = 'zamil'
     `;
     const intervalMinutes = Math.max(15, Number(source.sync_interval_minutes || 30) || 30);
+    const lastWindow = await readLastFullSweepWindow(tx);
     const mode = selectAutomaticZamilRun({
+      fullSweepContinues: lastWindow?.status === "completed" && lastWindow.final !== true,
       nowMs: Date.now(),
       smartIntervalMinutes: intervalMinutes,
       latestSmartAt: latest[0]?.latest_smart_at,
@@ -507,7 +514,7 @@ async function maybeCreateAutomaticSyncRun() {
 async function resolveSyncPlan(run = {}) {
   const requestedMode = clean(run.metadata_json?.syncMode || run.metadata_json?.requestedMode || "", 40);
   if (requestedMode === "smart" || requestedMode === "full") {
-    return buildSyncPlan(requestedMode);
+    return requestedMode === "full" ? buildFullSweepPlan() : buildSyncPlan(requestedMode);
   }
   const latestFull = await sql`
     select started_at
@@ -515,6 +522,7 @@ async function resolveSyncPlan(run = {}) {
     where source_id = 'zamil'
       and status = 'completed'
       and coalesce(metadata_json->>'syncMode', '') = 'full'
+      and (metadata_json->'sweep' is null or (metadata_json->'sweep'->>'final') = 'true')
     order by started_at desc
     limit 1
   `;
@@ -525,7 +533,45 @@ async function resolveSyncPlan(run = {}) {
     nowMs: Date.now(),
     fullSyncIntervalHours,
   });
-  return buildSyncPlan(mode);
+  return mode === "full" ? buildFullSweepPlan() : buildSyncPlan(mode);
+}
+
+// The newest Full window run: its sweep id, window start, final flag and status.
+async function readLastFullSweepWindow(db = sql) {
+  const rows = await db`
+    select status, metadata_json->'sweep' as sweep
+    from sync_runs
+    where source_id = 'zamil' and metadata_json->'sweep' is not null
+    order by started_at desc
+    limit 1
+  `;
+  const sweep = rows[0]?.sweep;
+  if (!sweep) return null;
+  return { sweepId: clean(sweep.id, 80), from: clean(sweep.from, 10), final: sweep.final === true, status: clean(rows[0].status, 20) };
+}
+
+// A Full audit is one monthly creation-date window per run. A window that fails or is superseded
+// is retried; the audit counts as completed only when its final window completes.
+async function buildFullSweepPlan() {
+  const today = localIsoDate(syncTimeZone);
+  const windows = buildZamilFullSweepWindows({ startDate: fullSweepStartDate, today });
+  const step = nextZamilFullSweepStep({ windows, last: await readLastFullSweepWindow() });
+  const sweep = {
+    id: step.continueSweep ? step.sweepId : randomId("sweep"),
+    index: step.index,
+    count: step.count,
+    from: step.window.from,
+    to: step.window.to,
+    final: step.final,
+  };
+  return {
+    mode: "full",
+    today,
+    window: step.window,
+    sweep,
+    scopes: [{ name: "full_window", queryParams: { from: step.window.from, to: step.window.to } }],
+    description: `مزامنة كاملة: نافذة ${step.index + 1} من ${step.count} (${step.window.from} إلى ${step.window.to})`,
+  };
 }
 
 function buildSyncPlan(mode) {
@@ -576,7 +622,8 @@ async function fetchZamilOrdersForPlan(plan) {
     let preview;
     try {
       preview = await engine.fetchPreview(process.env, {
-        scope: "full",
+        scope: plan.window ? "full_window" : "full",
+        queryParams: plan.window ? { from: plan.window.from, to: plan.window.to } : undefined,
         maxRows: maxSyncRows,
         signal: controller.signal,
       });
@@ -587,7 +634,7 @@ async function fetchZamilOrdersForPlan(plan) {
       preview,
       orders: Array.isArray(preview.orders) ? preview.orders : [],
       fetchedCount: Number(preview?.summary?.totalRows || preview?.orders?.length || 0),
-      scopeStats: [{ scope: "full", fetched: Number(preview?.summary?.totalRows || preview?.orders?.length || 0), selected: Number(preview?.orders?.length || 0) }],
+      scopeStats: [{ scope: plan.window ? "full_window" : "full", window: plan.window || null, fetched: Number(preview?.summary?.totalRows || preview?.orders?.length || 0), selected: Number(preview?.orders?.length || 0) }],
     };
   }
 
@@ -806,7 +853,7 @@ async function createImportJobFromZamil(run, plan, prepared) {
     await sql`
       update sync_runs
       set message = ${`بدأ VPS تنفيذ ${plan.description}.`},
-          metadata_json = coalesce(metadata_json, '{}'::jsonb) || ${sql.json({ syncMode: plan.mode, plan: { today: plan.today, createdFrom: plan.createdFrom || null, taskTo: plan.taskTo || null } })}::jsonb,
+          metadata_json = coalesce(metadata_json, '{}'::jsonb) || ${sql.json({ syncMode: plan.mode, ...(plan.sweep ? { sweep: plan.sweep } : {}), plan: { today: plan.today, createdFrom: plan.createdFrom || null, taskTo: plan.taskTo || null } })}::jsonb,
           updated_at = now()
       where id = ${run.id}
     `;
@@ -822,6 +869,19 @@ async function createImportJobFromZamil(run, plan, prepared) {
     const orders = captureId
       ? sourceOrders.map(order => ({ ...order, __zamilCaptureId: String(captureId) }))
       : sourceOrders;
+    if (!orders.length && plan.mode === "full" && plan.window) {
+      await abortSourceCapture(captureId);
+      captureId = null;
+      await sql`
+        update sync_runs
+        set status = 'completed', finished_at = now(), fetched_count = ${totalRows}, valid_count = 0,
+            message = ${`لا توجد طلبات زامل في ${plan.description}.`},
+            metadata_json = coalesce(metadata_json, '{}'::jsonb) || ${sql.json({ totalRows, validOrders: 0, syncMode: "full", sweep: plan.sweep, scopeStats: fetched.scopeStats })}::jsonb,
+            updated_at = now()
+        where id = ${run.id} and status = 'running'
+      `;
+      return null;
+    }
     if (!orders.length && plan.mode === "full") {
       throw new Error("No Zamil orders were found to sync.");
     }
@@ -867,13 +927,14 @@ async function createImportJobFromZamil(run, plan, prepared) {
             fetched_count = ${totalRows},
             valid_count = ${orders.length},
             invalid_count = ${Number(preview?.invalidRows?.length || 0)},
-            message = ${plan.mode === "smart" ? `أنشأ VPS مهمة مزامنة زامل ذكية بعدد ${orders.length} طلب من ${totalRows} سجل مفحوص.` : `أنشأ VPS مهمة مزامنة زامل كاملة بعدد ${orders.length} طلب.`},
+            message = ${plan.mode === "smart" ? `أنشأ VPS مهمة مزامنة زامل ذكية بعدد ${orders.length} طلب من ${totalRows} سجل مفحوص.` : `أنشأ VPS مهمة مزامنة زامل كاملة بعدد ${orders.length} طلب${plan.sweep ? ` (${plan.description})` : ""}.`},
             metadata_json = coalesce(metadata_json, '{}'::jsonb) || ${sql.json({
               importJobId: jobId,
               totalRows,
               validOrders: orders.length,
               trigger: run.trigger || "automatic",
               syncMode: plan.mode,
+              ...(plan.sweep ? { sweep: plan.sweep } : {}),
               scopeStats: fetched.scopeStats,
               distribution,
             })}::jsonb,
@@ -930,8 +991,8 @@ async function maybeCreateZamilImportJob() {
       await sql`
         update sync_runs
         set metadata_json = coalesce(metadata_json, '{}'::jsonb)
-              || '{"syncMode":"full","phase":"background_fetch"}'::jsonb,
-            message = 'بدأ جلب زامل الكامل في الخلفية.', updated_at = now()
+              || ${sql.json({ syncMode: "full", phase: "background_fetch", ...(plan.sweep ? { sweep: plan.sweep } : {}) })}::jsonb,
+            message = ${plan.sweep ? `بدأ جلب زامل الكامل في الخلفية: ${plan.description}.` : "بدأ جلب زامل الكامل في الخلفية."}, updated_at = now()
         where id = ${run.id} and status = 'running'
       `;
       try {

@@ -202,6 +202,7 @@ import { createCustomerPaidOrdersService } from "./customerPaidOrdersService.js"
 import { CPO_ERRORS, setsCustomerPaidSource } from "./customerPaidOrdersInput.js";
 import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
+import { scheduleZamilSyncStaleAlert } from "./zamilSyncStaleAlert.js";
 import { scheduleAwFinanceAlerts } from "./awFinanceAlerts.js";
 import { scheduleInstallationCapture } from "./installationAccrualCapture.js";
 import { scheduleDaftraClientPull } from "./daftraClientSync.js";
@@ -400,6 +401,15 @@ export default {
     // Daily read-only identity check: same alert cron, only the 04:02 Riyadh firing, only with DAFTRA_SYNC_ENABLED="true" and
     // the key. Reads Daftra; the drift alert goes through the accountant alert sweep. Never throws.
     scheduleDaftraIdentityCheck(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
+    // Zamil sync stale alert: same alert cron, only with SYNC_STALE_ALERT_ENABLED="true". Emails OPS_ALERT_EMAIL_TO
+    // and notifies admins when no zamil sync run has completed for 30 minutes, or no Full audit for 26 hours. Read-only. Never throws.
+    scheduleZamilSyncStaleAlert(event, env, ctx, {
+      prepareEnv: createRuntimeDatabaseEnv,
+      readLastSuccessAt: readLastZamilSyncSuccessAt,
+      readLastFullSuccessAt: readLastZamilFullSyncSuccessAt,
+      sendEmail: sendZamilAlertEmail,
+      notify: notifyUsersByRoles,
+    });
     // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close and accountant-alert
     // checks above), never the other scheduled jobs.
     if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
@@ -746,6 +756,46 @@ function buildPlainTextEmail({ from, to, subject, text }) {
   ].join("\r\n");
 
   return new EmailMessage(safeFrom, safeTo, raw);
+}
+
+async function readLastZamilSyncSuccessAt(env) {
+  if (!shouldUseSupabaseRest(env)) throw new Error("Supabase REST is not configured");
+  const rows = await supabaseRestRows(env, "sync_runs", {
+    select: "started_at,finished_at",
+    source_id: "eq.zamil",
+    status: "eq.completed",
+    order: "started_at.desc",
+    limit: "1",
+  });
+  const row = rows[0];
+  return row ? row.finished_at || row.started_at || null : null;
+}
+
+// The newest completed Full audit: a whole-export run, or the final window of a windowed sweep. Window runs that
+// are not final are skipped; if none of the newest 50 completed Full runs qualifies, the audit counts as overdue.
+async function readLastZamilFullSyncSuccessAt(env) {
+  if (!shouldUseSupabaseRest(env)) throw new Error("Supabase REST is not configured");
+  const rows = await supabaseRestRows(env, "sync_runs", {
+    select: "started_at,finished_at,sweep:metadata_json->sweep",
+    source_id: "eq.zamil",
+    status: "eq.completed",
+    "metadata_json->>syncMode": "eq.full",
+    order: "started_at.desc",
+    limit: "50",
+  });
+  const row = rows.find((item) => !item?.sweep || item.sweep.final === true);
+  return row ? row.finished_at || row.started_at || null : null;
+}
+
+// Sends through the OPS_ALERT_EMAIL send_email binding. Throws when it is not configured so the caller counts the
+// email channel as failed and still notifies admins in the app.
+async function sendZamilAlertEmail(env, subject, text) {
+  const from = String(env.OPS_ALERT_EMAIL_FROM || "").trim();
+  const to = String(env.OPS_ALERT_EMAIL_TO || "").trim();
+  if (typeof env.OPS_ALERT_EMAIL?.send !== "function" || !from || !to) {
+    throw new Error("Zamil alert email is not configured");
+  }
+  await env.OPS_ALERT_EMAIL.send(buildPlainTextEmail({ from, to, subject, text }));
 }
 
 async function sendInboundEmailAlert(message, env, recipients = []) {
