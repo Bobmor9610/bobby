@@ -952,8 +952,45 @@ begin
 end;
 $$;
 
+-- The suggestion's view (R8): like work_plan_unplanned_qty and work_manager_load, but the
+-- suggested drafts of the project dated p_skip_from..p_skip_to hold nothing, because
+-- create_work_plan_drafts withdraws exactly those before it inserts the new suggestion.
+create function public.work_plan_suggest_unplanned_qty(
+  p_site_id bigint, p_equipment_type_id bigint, p_skip_from date, p_skip_to date
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select greatest(0, public.work_plan_open_qty(p_site_id, p_equipment_type_id, null) + coalesce((
+    select sum(i.qty)::integer from public.work_plan_items i
+    where i.site_id = p_site_id and i.equipment_type_id = p_equipment_type_id and i.status = 'draft'
+      and i.source = 'suggested' and i.work_date between p_skip_from and p_skip_to
+      and i.work_date >= public.work_project_today(i.project_id)), 0));
+$$;
+
+create function public.work_manager_suggest_load(
+  p_manager_technician_id bigint, p_work_date date, p_project_id bigint, p_skip_from date, p_skip_to date
+)
+returns numeric
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.work_manager_load(p_manager_technician_id, p_work_date, p_project_id) - coalesce((
+    select sum(i.qty::numeric / public.work_team_capacity(i.team_id, i.equipment_type_id))
+    from public.work_project_teams t
+    join public.work_plan_items i on i.team_id = t.id and i.work_date = p_work_date
+    where t.manager_technician_id = p_manager_technician_id and i.project_id = p_project_id
+      and i.status = 'draft' and i.source = 'suggested' and i.work_date between p_skip_from and p_skip_to), 0);
+$$;
+
 -- What the suggestion needs: open sites that are not blocked and have something unplanned, and the
 -- active teams with their capacities and existing load per day.
+-- Suggested drafts dated in the range are left out of both (R8): the next suggestion replaces them.
 create function public.read_work_plan_inputs(p_actor_user_id bigint, p_project_id bigint, p_from date, p_days integer)
 returns jsonb
 language plpgsql
@@ -995,7 +1032,8 @@ begin
           select jsonb_agg(jsonb_build_object('code', e.code, 'unplanned', u.qty) order by e.id) as lines
           from public.work_site_lines sl
           join public.work_equipment_types e on e.id = sl.equipment_type_id
-          cross join lateral (select public.work_plan_unplanned_qty(sl.site_id, sl.equipment_type_id, null) as qty) u
+          cross join lateral (select public.work_plan_suggest_unplanned_qty(sl.site_id, sl.equipment_type_id, first_day,
+            first_day + p_days - 1) as qty) u
           where sl.site_id = s.id and u.qty > 0
         ) l
         where s.project_id = p_project_id and s.lifecycle = 'open' and l.lines is not null
@@ -1009,7 +1047,8 @@ begin
         'capacities', (select coalesce(jsonb_object_agg(e.code, public.work_team_capacity(w.id, e.id)), '{}'::jsonb)
           from public.work_equipment_types e where e.project_id = p_project_id),
         'load', (select jsonb_object_agg(to_char(dd, 'YYYY-MM-DD'),
-            public.work_manager_load(w.manager_technician_id, dd, p_project_id))
+            public.work_manager_suggest_load(w.manager_technician_id, dd, p_project_id, first_day,
+              first_day + p_days - 1))
           from unnest(days) dd)) order by w.id)
       from public.work_project_teams w
       where w.project_id = p_project_id and w.active
@@ -1286,6 +1325,7 @@ begin
       'work_plan_check_item', 'work_plan_insert', 'work_plan_lock_project', 'work_plan_lock_item',
       'create_work_plan_item', 'create_work_plan_drafts', 'update_work_plan_item', 'approve_work_plan',
       'move_work_plan_item', 'withdraw_work_plan_item', 'read_work_plan', 'read_work_plan_inputs',
+      'work_plan_suggest_unplanned_qty', 'work_manager_suggest_load',
       'work_site_status_with', 'work_cancel_site', 'set_work_team_active', 'work_site_plan_json',
       'read_work_sites', 'read_work_site'
     )

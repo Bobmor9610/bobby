@@ -118,7 +118,7 @@ declare
   res jsonb; again jsonb; r jsonb; it jsonb; q text; n int; v int; d date; notes0 int; notes1 int;
   p bigint; p2 bigint; a bigint; s1 bigint; s2 bigint; s3 bigint; s4 bigint; s5 bigint; sx bigint; split bigint;
   m1 bigint; m2 bigint; m3 bigint; t1 bigint; t2 bigint; t3 bigint; tx bigint;
-  i1 bigint; i2 bigint; i3 bigint; i4 bigint; ipast bigint; inew bigint; s6 bigint; s7 bigint; ia bigint; ib bigint;
+  i1 bigint; i2 bigint; i3 bigint; i4 bigint; ipast bigint; inew bigint; s6 bigint; s7 bigint; s8 bigint; ia bigint; ib bigint;
   one jsonb;
 begin
   m1 := current_setting('wp.team_manager')::bigint;
@@ -455,6 +455,28 @@ begin
     and (select count(*) from public.work_site_events where site_id = s7) = n
     and not exists (select 1 from public.work_command_receipts where request_id like 'pl3-appr-bad%'),
     'failed approval changed something';
+
+  -- R8: the inputs leave out the suggested drafts in the range; a manual draft still counts.
+  res := public.add_work_sites(990102, p, jsonb_build_array(one), 'manual', 'pl3-sites-04');
+  s8 := (res->'created'->0->>'id')::bigint;
+  perform public.create_work_plan_drafts(990102, p, d + 8, d + 9, jsonb_build_array(
+    jsonb_build_object('siteId', s8, 'teamId', t1, 'equipmentTypeCode', 'split', 'workDate', d + 8, 'qty', 4)),
+    'pl3-sugg-0003');
+  r := public.read_work_plan_inputs(990102, p, d + 8, 2);
+  assert (select x->'lines' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s8)
+    = '[{"code": "split", "unplanned": 12}]', r::text;
+  select x into it from jsonb_array_elements(r->'teams') x where (x->>'id')::bigint = t1;
+  assert (it->'load'->>((d + 8)::text))::numeric = 0, it::text;
+  -- The board still shows the suggestion.
+  assert (select x->'lines'->0->>'unplanned' from jsonb_array_elements(public.read_work_plan(990102, p, d + 8, 2)
+    ->'unplanned') x where (x->>'siteId')::bigint = s8) = '8', 'board unplanned';
+  perform public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s8, 'teamId', t1,
+    'equipmentTypeCode', 'split', 'workDate', d + 9, 'qty', 4), 'pl3-item-0017');
+  r := public.read_work_plan_inputs(990102, p, d + 8, 2);
+  assert (select x->'lines' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s8)
+    = '[{"code": "split", "unplanned": 8}]', r::text;
+  select x into it from jsonb_array_elements(r->'teams') x where (x->>'id')::bigint = t1;
+  assert (it->'load'->>((d + 8)::text))::numeric = 0 and (it->'load'->>((d + 9)::text))::numeric = 1, it::text;
 end $$;
 reset role;
 
