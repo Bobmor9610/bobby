@@ -1065,6 +1065,25 @@ Versioning: project settings compare and bump `work_projects.version`; teams and
 
 Local checks: `run_work_projects_checks.sh` (above) also applies these two migrations and runs `supabase/tests/work_projects_plan2.sql` in the same rolled-back transaction.
 
+### Work projects, planning board (plan 3, local candidate, 2027-01-02)
+
+`20270103120000_work_plan_items.sql` (table, checks, indexes, grants) and `20270103121000_work_plan_commands.sql` (commands, reads and replaced functions), on top of plans 1 and 2. Not applied to Staging or Production. The Worker routes are in API.md, "Work projects, planning board (plan 3, 2027-01-02)".
+
+`work_plan_items`: `project_id`, `site_id`, `team_id`, `equipment_type_id` (composite foreign keys keep all in one project), `work_date`, `qty` 1-10000, `status` (`draft`, `approved`, `withdrawn`), `source` (`manual`, `suggested`), `replaces_item_id` (the item a move replaced, same project, at most one successor), `version`, and who created, approved, withdrew (with `withdraw_reason`, 1-500) and last updated it. Checks: a draft is not approved; an approved item has `approved_by`/`approved_at`; a withdrawn item says who and when, plus a reason if it had been approved. Indexes: unique `replaces_item_id`, and partial indexes on non-withdrawn rows by `(project_id, work_date)`, `(team_id, work_date)` and `site_id`. RLS is enabled with no policies; after a revoke from all roles, `service_role` gets `select, insert, update`, and no `delete`.
+
+Rules held by the functions:
+
+- Site status (`work_site_status_with`): lifecycle when not `open`, then `installed`, `in_progress`, `planned` (an approved item dated project today or later), `ready`, `new`.
+- Site cancel and close (`work_cancel_site`, also used by project cancel) withdraws drafts and approved items dated today or later with «إلغاء الموقع: <reason>» and sends each affected team one «سحب مهمة». Past approved items stay; restore brings nothing back.
+- `set_work_team_active` refuses to deactivate a team with draft or approved items dated today or later: `WORK_TEAM_HAS_PLAN`.
+- Quantity: planned - cancelled - installed - draft and approved items dated today or later; going over is `WORK_PLAN_QTY_EXCEEDED`, checked under the site's lock and again at approval. Warnings (`over_capacity`, `not_ready`, `blocked`, `over_remaining`) and split-site parts are derived at read, never stored.
+- Notices are written by `create_operational_notification` (kind `work_plan`) in the same transaction; a notice that cannot be created does not fail the write.
+- New `work_site_events.action` values: `plan_approved` (one per site per approve call), `plan_moved`, `plan_withdrawn`. Drafts write no history.
+
+Functions (`security definer`, `set search_path = ''`, executable by `service_role` only, manager role required): commands `create_work_plan_item`, `create_work_plan_drafts`, `update_work_plan_item`, `approve_work_plan`, `move_work_plan_item`, `withdraw_work_plan_item`, `set_work_team_active` (replaced); reads `read_work_plan`, `read_work_plan_inputs`, `read_work_plan_drafts_receipt` (the stored result of a suggestion, asked before suggesting again), and new versions of `read_work_sites` and `read_work_site`. Commands use plan 1's receipts; the drafts receipt hashes the request, not the suggested items. `update`, `move` and `withdraw` compare `expected_version`. The other functions of the migration are helpers executable by no API role.
+
+Local checks: `run_work_projects_checks.sh` (above) also applies these two migrations and runs `supabase/tests/work_projects_plan3.sql` in the same rolled-back transaction.
+
 ### Customer-paid installation orders, foundation (local candidate, 2027-01-01)
 
 `20270102100000_customer_paid_orders_foundation.sql`; design: `docs/superpowers/specs/2027-01-01-customer-paid-installation-orders-design.md`. Applied to Staging (Staging Release Gate 53185213525, 2027-01-01); not applied to Production.
