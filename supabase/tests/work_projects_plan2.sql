@@ -518,7 +518,7 @@ do $$
 declare
   res jsonb; again jsonb; r jsonb; c jsonb; q text; v int; tv int;
   p bigint; p4 bigint; a bigint; sa bigint; sb bigint; sc bigint; sd bigint; se bigint;
-  manager bigint; member bigint; team bigint; d1 bigint; d2 bigint; d3 bigint;
+  manager bigint; member bigint; team bigint; d1 bigint; d2 bigint; d3 bigint; d4 bigint;
   one jsonb;
 begin
   manager := current_setting('wp.team_manager')::bigint;
@@ -732,6 +732,26 @@ begin
   res := public.update_work_delivery(990102, d3, 3, '{"status": "scheduled", "plannedDate": null}', 'wp3-dlv-0009');
   assert res->'delivery'->>'status' = 'scheduled' and res->'delivery'->'statusReason' = 'null'
     and res->'delivery'->'plannedDate' = 'null', res::text;
+
+  -- Owner decision 2027-01-02: committed deliveries (scheduled, in_transit, problem) count against the
+  -- remaining need, so a second delivery over it warns before anything arrives. Undone by the UNDO raise.
+  begin
+    res := public.add_work_delivery(990102, sc, '{"equipmentTypeCode": "split", "qty": 8}', 'wp3-dlv-need1');
+    assert res->'warnings' = '["over_need"]', 'scheduled 12 counts: ' || res::text;
+    d4 := (res->'delivery'->>'id')::bigint;
+    perform public.update_work_delivery(990102, d3, 4, '{"status": "in_transit"}', 'wp3-dlv-need2');
+    res := public.update_work_delivery(990102, d4, 1, '{"note": "n1"}', 'wp3-dlv-need3');
+    assert res->'warnings' = '["over_need"]', 'in_transit counts: ' || res::text;
+    perform public.update_work_delivery(990102, d3, 5, '{"status": "problem", "reason": "late"}', 'wp3-dlv-need4');
+    res := public.update_work_delivery(990102, d4, 2, '{"note": "n2"}', 'wp3-dlv-need5');
+    assert res->'warnings' = '["over_need"]', 'problem counts: ' || res::text;
+    perform public.update_work_delivery(990102, d3, 6, '{"status": "cancelled", "reason": "dup"}', 'wp3-dlv-need6');
+    res := public.update_work_delivery(990102, d4, 3, '{"note": "n3"}', 'wp3-dlv-need7');
+    assert res->'warnings' = '[]', 'cancelled does not count: ' || res::text;
+    raise exception 'UNDO';
+  exception when raise_exception then
+    if sqlerrm <> 'UNDO' then raise; end if;
+  end;
 
   -- Bad delivery input: nothing written.
   foreach q in array array[

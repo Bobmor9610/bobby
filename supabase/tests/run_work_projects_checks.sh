@@ -32,7 +32,8 @@ do $$ begin
 end $$;
 SQL
   for migration in 20261231120000_work_projects_foundation.sql 20261231121000_work_projects_site_commands.sql \
-    20270101120000_work_projects_readiness_teams_deliveries.sql 20270101121000_work_projects_readiness_commands.sql; do
+    20270101120000_work_projects_readiness_teams_deliveries.sql 20270101121000_work_projects_readiness_commands.sql \
+    20270102120000_work_delivery_over_need_committed.sql; do
     if [ -f "$root/supabase/migrations/$migration" ]; then cat "$root/supabase/migrations/$migration"; fi
   done
   cat "$checks" "$plan2_checks"
