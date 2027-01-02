@@ -76,15 +76,23 @@ export function resolveZamilSyncMode({
   return isZamilQuietHour(nowMs) && elapsedMs >= Math.min(12 * hourMs, intervalMs) ? "full" : "smart";
 }
 
+// Minutes between the windows of one Full sweep. Each window is a short export, so the sweep
+// finishes in well under an hour instead of one export that outgrew its deadline.
+export const ZAMIL_FULL_SWEEP_WINDOW_GAP_MINUTES = 2;
+
 export function selectAutomaticZamilRun({
   nowMs, smartIntervalMinutes, latestSmartAt, latestFullAttemptAt,
-  latestFullCompletedAt, fullSyncIntervalHours,
+  latestFullCompletedAt, fullSyncIntervalHours, fullSweepContinues = false,
 }) {
   const minutes = 60_000;
   const smartAge = nowMs - Date.parse(latestSmartAt || "");
   if (!Number.isFinite(smartAge) || smartAge >= smartIntervalMinutes * minutes) return "smart";
 
   const fullAttemptAge = nowMs - Date.parse(latestFullAttemptAt || "");
+  // The previous window of a sweep completed: take the next one soon, at any hour.
+  if (fullSweepContinues === true) {
+    return !Number.isFinite(fullAttemptAge) || fullAttemptAge >= ZAMIL_FULL_SWEEP_WINDOW_GAP_MINUTES * minutes ? "full" : null;
+  }
   if (fullAttemptAge < 60 * minutes) return null;
 
   return resolveZamilSyncMode({
@@ -92,6 +100,56 @@ export function selectAutomaticZamilRun({
     latestFullStartedAt: latestFullCompletedAt,
     fullSyncIntervalHours,
   }) === "full" ? "full" : null;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function validIsoDate(value) {
+  const text = clean(value);
+  if (!ISO_DATE.test(text)) return "";
+  const parsed = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text ? text : "";
+}
+
+function firstOfNextMonth(isoDate) {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+}
+
+// The Full audit as monthly windows of Zamil's creation date. Each window ends on the first day
+// of the next month, so the Zamil date filter cannot drop the last day whether it treats "to" as
+// inclusive or not; an order seen in two windows is simply captured twice.
+export function buildZamilFullSweepWindows({ startDate, today } = {}) {
+  const start = validIsoDate(startDate);
+  const end = validIsoDate(today);
+  if (!start || !end || start > end) throw new Error("ZAMIL_FULL_SWEEP_DATES_INVALID");
+  const windows = [];
+  let from = start;
+  while (from < end || windows.length === 0) {
+    const next = firstOfNextMonth(from);
+    windows.push({ from, to: next < end ? next : end });
+    from = next;
+  }
+  return windows;
+}
+
+// Picks the window for the next Full run from the newest Full window run (`last`), which carries
+// the sweep id, its window start, whether it was the final window, and its status.
+export function nextZamilFullSweepStep({ windows = [], last = null } = {}) {
+  if (!windows.length) throw new Error("ZAMIL_FULL_SWEEP_WINDOWS_EMPTY");
+  const at = (index, extra) => ({ ...extra, window: windows[index], index, count: windows.length, final: index === windows.length - 1 });
+  const sweepId = clean(last?.sweepId);
+  const lastFrom = validIsoDate(last?.from);
+  if (!sweepId || !lastFrom || (last.status === "completed" && last.final === true)) {
+    return at(0, { continueSweep: false });
+  }
+  if (last.status === "completed") {
+    const index = windows.findIndex((window) => window.from > lastFrom);
+    return index < 0 ? at(0, { continueSweep: false }) : at(index, { continueSweep: true, sweepId });
+  }
+  // A failed or skipped window is retried; if its month no longer exists, restart the sweep.
+  const index = windows.findIndex((window) => window.from === lastFrom);
+  return index < 0 ? at(0, { continueSweep: false }) : at(index, { continueSweep: true, sweepId });
 }
 
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;

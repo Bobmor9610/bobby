@@ -402,10 +402,11 @@ export default {
     // the key. Reads Daftra; the drift alert goes through the accountant alert sweep. Never throws.
     scheduleDaftraIdentityCheck(event, env, ctx, { getDatabase, prepareEnv: createRuntimeDatabaseEnv });
     // Zamil sync stale alert: same alert cron, only with SYNC_STALE_ALERT_ENABLED="true". Emails OPS_ALERT_EMAIL_TO
-    // and notifies admins when no zamil sync run has completed for 30 minutes. Read-only. Never throws.
+    // and notifies admins when no zamil sync run has completed for 30 minutes, or no Full audit for 26 hours. Read-only. Never throws.
     scheduleZamilSyncStaleAlert(event, env, ctx, {
       prepareEnv: createRuntimeDatabaseEnv,
       readLastSuccessAt: readLastZamilSyncSuccessAt,
+      readLastFullSuccessAt: readLastZamilFullSyncSuccessAt,
       sendEmail: sendZamilAlertEmail,
       notify: notifyUsersByRoles,
     });
@@ -767,6 +768,22 @@ async function readLastZamilSyncSuccessAt(env) {
     limit: "1",
   });
   const row = rows[0];
+  return row ? row.finished_at || row.started_at || null : null;
+}
+
+// The newest completed Full audit: a whole-export run, or the final window of a windowed sweep. Window runs that
+// are not final are skipped; if none of the newest 50 completed Full runs qualifies, the audit counts as overdue.
+async function readLastZamilFullSyncSuccessAt(env) {
+  if (!shouldUseSupabaseRest(env)) throw new Error("Supabase REST is not configured");
+  const rows = await supabaseRestRows(env, "sync_runs", {
+    select: "started_at,finished_at,sweep:metadata_json->sweep",
+    source_id: "eq.zamil",
+    status: "eq.completed",
+    "metadata_json->>syncMode": "eq.full",
+    order: "started_at.desc",
+    limit: "50",
+  });
+  const row = rows.find((item) => !item?.sweep || item.sweep.final === true);
   return row ? row.finished_at || row.started_at || null : null;
 }
 
