@@ -34,6 +34,27 @@ do $$ begin
   end if;
 end $$;
 SQL
+  # An old local stack may predate 20261022165650_operational_notification_outbox.sql; stub the
+  # function (its notification and outbox rows only), rolled back. Staging has the real one.
+  cat <<'SQL'
+do $$ begin
+  if to_regprocedure('public.create_operational_notification(bigint,text,text,text,bigint,text)') is null then
+    create function public.create_operational_notification(p_user_id bigint, p_title text, p_body text,
+      p_kind text default 'info', p_related_order_id bigint default null, p_target_role text default '')
+    returns jsonb language plpgsql security invoker set search_path = '' as $f$
+    declare notification_id bigint;
+    begin
+      insert into public.notifications(user_id, title, body, kind, related_order_id, is_read, target_role)
+      values (p_user_id, p_title, p_body, p_kind, p_related_order_id, false, p_target_role)
+      returning id into notification_id;
+      insert into public.assignment_push_outbox(notification_id, user_id, payload_json)
+      values (notification_id, p_user_id, jsonb_build_object('title', p_title, 'body', p_body, 'kind', p_kind));
+      return jsonb_build_object('notificationId', notification_id);
+    end;
+    $f$;
+  end if;
+end $$;
+SQL
   for migration in 20261231120000_work_projects_foundation.sql 20261231121000_work_projects_site_commands.sql \
     20270101120000_work_projects_readiness_teams_deliveries.sql 20270101121000_work_projects_readiness_commands.sql \
     20270102120000_work_delivery_over_need_committed.sql \
