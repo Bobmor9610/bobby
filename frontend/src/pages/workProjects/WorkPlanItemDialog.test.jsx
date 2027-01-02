@@ -21,10 +21,11 @@ const SITE = {
   lines: [{ code: 'split', labelAr: 'سبليت', unplanned: 6 }, { code: 'window', labelAr: 'شباك', unplanned: 2 }],
 };
 const onClose = jest.fn();
+const onStale = jest.fn();
 
 function Harness(props) {
   const command = useWorkCommand(() => {});
-  return <WorkPlanItemDialog command={command} onClose={onClose} plan={PLAN} projectId={7} {...props} />;
+  return <WorkPlanItemDialog command={command} onClose={onClose} onStale={onStale} plan={PLAN} projectId={7} {...props} />;
 }
 const open = async (props) => {
   const view = await renderAt('/p', <Harness {...props} />);
@@ -36,6 +37,7 @@ const open = async (props) => {
 
 beforeEach(() => {
   onClose.mockReset();
+  onStale.mockReset();
   Object.values(workProjectsApi).forEach((fn) => fn.mockReset().mockResolvedValue({}));
 });
 afterEach(() => { document.body.innerHTML = ''; });
@@ -114,11 +116,12 @@ it('needs a reason to withdraw an approved item', async () => {
   await view.unmount();
 });
 
-it('closes after a conflict', async () => {
+it('reports a conflict as stale, not as a close by the user', async () => {
   workProjectsApi.updatePlanItem.mockRejectedValue({ response: { status: 409, data: { code: 'WORK_REQUEST_CONFLICT' } } });
   const view = await open({ mode: 'edit', item: DRAFT });
   await type(view.field('qty'), '3');
   await click(view.button('حفظ'));
-  expect(onClose).toHaveBeenCalled();
+  expect(onStale).toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
   await view.unmount();
 });

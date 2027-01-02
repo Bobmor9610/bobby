@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
 import { PROJECT_STATUS_LABELS } from './labels';
 import WorkDeliveriesPage from './WorkDeliveriesPage';
@@ -100,7 +100,7 @@ export default function WorkProjectShell() {
     <section className="page-shell work-projects work-shell" dir="rtl">
       <nav aria-label="أقسام المشروع" className="panel work-side">
         <h2>{project.name}</h2>
-        <NavLink to={`${root}/home`}>الرئيسية</NavLink>
+        <NavLink end to={root}>الرئيسية</NavLink>
         <NavLink to={`${root}/sites`}>المواقع<small>{totals.sites}</small></NavLink>
         {NAV.map(([label, path]) => (path
           ? <NavLink key={label} to={`${root}/${path}`}>{label}</NavLink>
@@ -110,8 +110,7 @@ export default function WorkProjectShell() {
         <ProjectHeader project={project} />
         {current.reloadError ? <p className="work-error" role="alert">{current.reloadError}</p> : null}
         <Routes>
-          <Route index element={<Navigate replace to={`${root}/plan`} />} />
-          <Route path="home" element={<Totals totals={totals} />} />
+          <Route index element={<Totals totals={totals} />} />
           <Route path="plan" element={<WorkPlanBoard equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="deliveries" element={<WorkDeliveriesPage equipmentTypes={equipmentTypes} project={project} />} />

@@ -37,16 +37,8 @@ beforeEach(() => {
 });
 afterEach(() => { jest.useRealTimers(); document.body.innerHTML = ''; });
 
-it('opens the planning board by default', async () => {
-  const { container, unmount } = await open('/admin/work-projects/7');
-  expect(container.querySelector('.work-side a.active').textContent).toBe('لوحة التخطيط');
-  expect(container.querySelector('main h2').textContent).toBe('لوحة التخطيط');
-  expect(workProjectsApi.readPlan).toHaveBeenCalledWith(7, null, 7);
-  await unmount();
-});
-
 it('shows the header, the totals and the mockup sidebar with the shipped entries live', async () => {
-  const { container, unmount } = await open('/admin/work-projects/7/home');
+  const { container, unmount } = await open('/admin/work-projects/7');
   expect(workProjectsApi.read).toHaveBeenCalledWith('7');
   expect(container.querySelector('h1').textContent).toBe('مشروع مدارس القطيف');
   expect(container.querySelector('.work-head').textContent)
@@ -55,7 +47,7 @@ it('shows the header, the totals and the mockup sidebar with the shipped entries
     .toEqual(['122المواقع', '820الوحدات المخططة', '312الوحدات المركبة']);
   const side = container.querySelector('.work-side');
   expect(Array.from(side.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]))
-    .toEqual([['الرئيسية', '/admin/work-projects/7/home'], ['المواقع122', '/admin/work-projects/7/sites'],
+    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites'],
       ['لوحة التخطيط', '/admin/work-projects/7/plan'], ['التوريد', '/admin/work-projects/7/deliveries'], ['الفرق', '/admin/work-projects/7/teams'],
       ['الإعدادات', '/admin/work-projects/7/settings']]);
   expect(side.querySelector('a.active').textContent).toBe('الرئيسية');
@@ -66,13 +58,22 @@ it('shows the header, the totals and the mockup sidebar with the shipped entries
 });
 
 it('routes to the site pages without reading the project again', async () => {
-  const { container, unmount } = await open('/admin/work-projects/7/home');
+  const { container, unmount } = await open('/admin/work-projects/7');
   await click(container.querySelector('a[href="/admin/work-projects/7/sites"]'));
   expect(container.querySelector('.work-side a.active').textContent).toBe('المواقع122');
   expect(container.querySelector('main h2').textContent).toBe('المواقع');
   expect(workProjectsApi.listSites).toHaveBeenCalledWith(7);
   expect(container.querySelector('.work-kpi')).toBeNull();
   expect(workProjectsApi.read).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+it('opens the planning board from its nav link', async () => {
+  const { container, unmount } = await open('/admin/work-projects/7');
+  await click(container.querySelector('a[href="/admin/work-projects/7/plan"]'));
+  expect(container.querySelector('.work-side a.active').textContent).toBe('لوحة التخطيط');
+  expect(container.querySelector('main h2').textContent).toBe('لوحة التخطيط');
+  expect(workProjectsApi.readPlan).toHaveBeenCalledWith(7, null, 7);
   await unmount();
 });
 

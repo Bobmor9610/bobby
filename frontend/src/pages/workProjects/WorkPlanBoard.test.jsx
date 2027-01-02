@@ -148,6 +148,41 @@ it('asks for a reason when an approved item is dropped', async () => {
   await view.unmount();
 });
 
+it.each([
+  ['ثانوية القطيف', 'updatePlanItem', 'WORK_REQUEST_CONFLICT', 'عدّل شخص آخر هذه البيانات، وتم تحديثها'],
+  ['متوسطة العوامية', 'movePlanItem', 'WORK_PLAN_STATUS_INVALID', 'لا يمكن تنفيذ هذا على المهمة بحالتها الحالية.'],
+])('keeps the message of a 409 on screen after the dialog of %s closes', async (name, method, code, message) => {
+  workProjectsApi[method].mockRejectedValue(failure(code));
+  const view = await open();
+  await click(view.button('تعديل…', view.card(name)));
+  await type(view.dialog().querySelector('[name="qty"]'), '1');
+  const reason = view.dialog().querySelector('[name="reason"]');
+  if (reason) await type(reason, 'سبب');
+  await click(view.button('حفظ', view.dialog()));
+  expect(view.dialog()).toBeNull();
+  expect(view.alerts()).toBe(message);
+  expect(workProjectsApi.readPlan).toHaveBeenCalledTimes(2);
+  await view.unmount();
+});
+
+it('clears the message of a refused quantity when the user goes back', async () => {
+  workProjectsApi.updatePlanItem.mockRejectedValue(failure('WORK_PLAN_QTY_EXCEEDED'));
+  const view = await open();
+  await click(view.button('تعديل…', view.card('ثانوية القطيف')));
+  await type(view.dialog().querySelector('[name="qty"]'), '9');
+  await click(view.button('حفظ', view.dialog()));
+  await click(view.button('رجوع', view.dialog()));
+  expect(view.alerts()).toBe('');
+  await view.unmount();
+});
+
+it('names the site in the label of each plan and edit button', async () => {
+  const view = await open();
+  expect(view.button('تخطيط…', view.siteCard('مدرسة صفوى')).getAttribute('aria-label')).toBe('تخطيط… مدرسة صفوى');
+  expect(view.button('تعديل…', view.card('ثانوية القطيف')).getAttribute('aria-label')).toBe('تعديل… ثانوية القطيف');
+  await view.unmount();
+});
+
 it('disables approval without drafts', async () => {
   workProjectsApi.readPlan.mockResolvedValue({ ...PLAN, teams: [PLAN.teams[1]], counts: { draft: 0, approved: 0 } });
   const view = await open();

@@ -24,8 +24,9 @@ const proposedQty = (team, date, line) => {
 
 // Creates the drafts of one site (mode create), edits a draft (edit), moves an approved item (move)
 // or withdraws either (withdraw, also reached from edit and move). `command` is a useWorkCommand of
-// the board; `site` and `item` are the board's rows as they were when the dialog opened.
-export default function WorkPlanItemDialog({ mode: opened, plan, projectId, site, item, teamId, workDate, command, onClose }) {
+// the board; `site` and `item` are the board's rows as they were when the dialog opened. `onClose` is
+// the user leaving; `onStale` closes after a conflict and leaves the command's message on the board.
+export default function WorkPlanItemDialog({ mode: opened, plan, projectId, site, item, teamId, workDate, command, onClose, onStale }) {
   const [mode, setMode] = useState(opened);
   const [team, setTeam] = useState(String(teamId ?? item?.teamId ?? plan.teams.find((entry) => entry.active)?.id ?? ''));
   const [date, setDate] = useState(workDate ?? item?.workDate ?? plan.days.find((day) => day >= plan.today) ?? '');
@@ -53,8 +54,8 @@ export default function WorkPlanItemDialog({ mode: opened, plan, projectId, site
 
   // A stale screen closes the dialog; a quantity the server refused can be corrected in it.
   const finish = (done) => {
-    if (done?.result || (done?.conflict && done.code !== 'WORK_PLAN_QTY_EXCEEDED')) onClose();
-    return done?.result !== undefined;
+    if (done?.result) onClose();
+    else if (done?.conflict && done.code !== 'WORK_PLAN_QTY_EXCEEDED') onStale();
   };
   const send = (intent, body, call) => run({ key: `item:${item.id}`, intent: [item.version, ...intent], body: () => body, call });
 

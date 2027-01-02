@@ -183,7 +183,9 @@ export default function WorkPlanBoard({ project }) {
       <b>{item.siteName}{item.part ? ` (${item.part.no}/${item.part.count})` : ''}</b>
       <span>{item.qty} {item.labelAr}</span>
       {item.warnings.map((code) => <span className="work-pill" key={code}>{PLAN_WARNING_LABELS[code] || code}</span>)}
-      {movable(item) ? <button className="btn-light" onClick={() => editItem(item)} type="button">تعديل…</button> : null}
+      {movable(item) ? (
+        <button aria-label={`تعديل… ${item.siteName}`} className="btn-light" onClick={() => editItem(item)} type="button">تعديل…</button>
+      ) : null}
     </div>
   );
 
@@ -229,6 +231,7 @@ export default function WorkPlanBoard({ project }) {
           key={dialog.key}
           mode={dialog.mode}
           onClose={close}
+          onStale={() => setDialog(null)}
           plan={plan}
           projectId={project.id}
           site={dialog.site}
@@ -247,7 +250,9 @@ export default function WorkPlanBoard({ project }) {
                 <b>{site.siteName}</b>
                 <span>{site.lines.map((line) => `${line.unplanned} ${line.labelAr}`).join(' · ')}</span>
                 <span className={`work-pill ${tone}`}>{label}</span>
-                {canPlan ? <button className="btn-light" onClick={() => planSite(site)} type="button">تخطيط…</button> : null}
+                {canPlan ? (
+                  <button aria-label={`تخطيط… ${site.siteName}`} className="btn-light" onClick={() => planSite(site)} type="button">تخطيط…</button>
+                ) : null}
               </div>
             );
           })}

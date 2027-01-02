@@ -123,6 +123,9 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
   const areaName = areas.find((area) => area.id === site.areaId)?.name || '—';
   const hasMap = hasValue(site.latitude) && hasValue(site.longitude);
   const installedLines = lines.filter((line) => line.installedQty > 0);
+  // The server sends the newest first; the section reads as a schedule.
+  const schedule = [...planItems]
+    .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.teamId - b.teamId || a.id - b.id);
 
   const eventDetail = (event) => {
     if (event.action === 'qty_changed' && event.after) {
@@ -291,13 +294,13 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
 
       <section className="panel work-table work-site-plan">
         <h3>الخطة</h3>
-        {planItems.length ? (
+        {schedule.length ? (
           <table>
             <thead>
               <tr><th>التاريخ</th><th>الفريق</th><th>الكمية</th><th>النوع</th><th>الحالة</th><th>الجزء</th></tr>
             </thead>
             <tbody>
-              {planItems.map((item) => (
+              {schedule.map((item) => (
                 <tr key={item.id}>
                   <td><span dir="ltr">{item.workDate}</span></td>
                   <td>{item.managerName}</td>

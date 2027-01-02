@@ -269,14 +269,16 @@ it('lists the plan items of the site with their parts', async () => {
   const item = (id, extra) => ({ id, teamId: 2, managerName: 'محسن 1', code: 'split', labelAr: 'سبليت', qty: 4,
     status: 'approved', workDate: '2027-01-11', part: null, warnings: [], ...extra });
   workProjectsApi.readSite.mockResolvedValue({ ...DETAIL, site: { ...SITE, status: 'planned' },
-    planItems: [item(12, { workDate: '2027-01-12', status: 'draft', part: { no: 2, count: 3 } }), item(11, {})] });
+    planItems: [item(12, { workDate: '2027-01-12', status: 'draft', part: { no: 2, count: 3 } }),
+      item(13, { teamId: 3, managerName: 'علي 1' }), item(11, {})] });
   const view = await open();
   const section = view.container.querySelector('.work-site-plan');
   expect(section.querySelector('h3').textContent).toBe('الخطة');
   const rows = Array.from(section.querySelectorAll('tbody tr')).map((row) => Array.from(row.cells).map((cell) => cell.textContent));
   expect(rows).toEqual([
-    ['2027-01-12', 'محسن 1', '4', 'سبليت', 'مسودة', '(2/3)'],
     ['2027-01-11', 'محسن 1', '4', 'سبليت', 'معتمد', '—'],
+    ['2027-01-11', 'علي 1', '4', 'سبليت', 'معتمد', '—'],
+    ['2027-01-12', 'محسن 1', '4', 'سبليت', 'مسودة', '(2/3)'],
   ]);
   expect(view.container.querySelector('.work-site-head .work-pill').textContent).toBe('مخطط');
   await view.unmount();
