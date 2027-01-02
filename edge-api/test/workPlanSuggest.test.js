@@ -124,3 +124,25 @@ test("work plan suggest: empty input and a capacity of 1", () => {
   const one = run(input([site(1, [line(2)])], [team(1, { capacities: { split: 1 } })]), { days: 1 });
   assert.deepEqual(brief(one.items), [[1, 1, "split", SAT, 1]]);
 });
+
+test("work plan suggest: a first site without coordinates is alone on its team-day", () => {
+  const data = input([
+    site(1, [line(1), line(1, "window")]),
+    site(2, [line(1)], { ...at(0), areaId: 2 }),
+    site(3, [line(1)], { ...at(40), areaId: 3 }),
+  ], [team(1)]);
+  assert.deepEqual(brief(run(data, { days: 1 }).items), [[1, 1, "split", SAT, 1], [1, 1, "window", SAT, 1]]);
+});
+
+test("work plan suggest: without a target date the forecast is neither on nor off track", () => {
+  const result = run(input([site(1, [line(20)])], [team(1)], { targetDate: null }), { days: 1 });
+  assert.deepEqual(result.forecast, { remainingTeamDays: 4, workDaysToTarget: null, onTrack: null });
+});
+
+test("work plan suggest: the output stops at 500 items", () => {
+  const sites = Array.from({ length: 600 }, (_, i) => site(i + 1, [line(1)]));
+  const teams = Array.from({ length: 100 }, (_, i) => team(i + 1, { capacities: { split: 1 } }));
+  const result = run(input(sites, teams), { days: 7 });
+  assert.equal(result.items.length, 500);
+  assert.deepEqual(result.unplacedSiteIds, sites.slice(500).map((s) => s.id));
+});

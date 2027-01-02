@@ -6,6 +6,8 @@ const NEARBY_KM = 10;
 const FULL_DAY_MINUTES = 600;
 const EPSILON = 1e-9;
 const FRIDAY = 5;
+// The limit of create_work_plan_drafts.
+const MAX_ITEMS = 500;
 
 const validCoords = (c) => Number.isFinite(c?.latitude) && Number.isFinite(c?.longitude)
   && Math.abs(c.latitude) <= 90 && Math.abs(c.longitude) <= 180;
@@ -54,15 +56,15 @@ function compareSites(anchor) {
     || a.id - b.id;
 }
 
-// Fills one team's day. Takes the placed quantities off the sites' lines.
-function fillTeamDay(team, date, sites) {
+// Fills one team's day with at most `room` items. Takes the placed quantities off the sites' lines.
+function fillTeamDay(team, date, sites, room) {
   const items = [];
   let budget = 1 - (team.load?.[date] ?? 0);
   let anchor = null;
   // A site is taken once per team-day, so its work window caps the day.
   const tried = new Set();
   const canDo = (line) => line.unplanned > 0 && team.capacities[line.code] > 0;
-  while (budget > EPSILON) {
+  while (budget > EPSILON && items.length < room) {
     const [site] = sites
       .filter((s) => !tried.has(s.id) && s.lines.some(canDo)
         && !(anchor && haversineKm(anchor, s) > NEARBY_KM))
@@ -73,13 +75,15 @@ function fillTeamDay(team, date, sites) {
     for (const line of site.lines.filter(canDo)) {
       const capacity = team.capacities[line.code];
       const qty = Math.min(line.unplanned, Math.floor(capacity * siteBudget + EPSILON));
-      if (qty <= 0) continue;
+      if (qty <= 0 || items.length >= room) continue;
       items.push({ siteId: site.id, teamId: team.id, equipmentTypeCode: line.code, workDate: date, qty });
       line.unplanned -= qty;
       siteBudget -= qty / capacity;
       budget -= qty / capacity;
       anchor ??= site;
     }
+    // Nothing can be grouped with a first site that has no coordinates.
+    if (anchor && !validCoords(anchor)) break;
   }
   return items;
 }
@@ -98,20 +102,24 @@ function forecastFor(sites, teams, targetDate, afterRange, includeFriday) {
     }
     remainingTeamDays += line.unplanned / (capacities.reduce((sum, c) => sum + c, 0) / capacities.length);
   }
+  const rounded = Math.round(remainingTeamDays * 100) / 100;
+  if (!targetDate) return { remainingTeamDays: rounded, workDaysToTarget: null, onTrack: null };
   let workDaysToTarget = 0;
   for (let date = afterRange; date <= targetDate; date = addDays(date, 1)) {
     if (isWorkDay(date, includeFriday)) workDaysToTarget += 1;
   }
   const onTrack = !uncovered && remainingTeamDays <= teams.length * workDaysToTarget + EPSILON;
-  return { remainingTeamDays: Math.round(remainingTeamDays * 100) / 100, workDaysToTarget, onTrack };
+  return { remainingTeamDays: rounded, workDaysToTarget, onTrack };
 }
 
 /** input is the result of read_work_plan_inputs. It is not changed. */
 export function suggestWorkPlan(input, { fromDate, days = 7, includeFriday = false }) {
   const sites = input.sites.map((site) => ({ ...site, lines: site.lines.map((line) => ({ ...line })) }));
   const teams = [...input.teams].sort((a, b) => a.id - b.id);
-  const items = planDays(fromDate, days, includeFriday)
-    .flatMap((date) => teams.flatMap((team) => fillTeamDay(team, date, sites)));
+  const items = [];
+  for (const date of planDays(fromDate, days, includeFriday)) {
+    for (const team of teams) items.push(...fillTeamDay(team, date, sites, MAX_ITEMS - items.length));
+  }
   return {
     items,
     unplacedSiteIds: sites.filter((site) => site.lines.some((line) => line.unplanned > 0)).map((site) => site.id),
