@@ -40,6 +40,9 @@ export default function WorkPlanItemDialog({ mode: opened, plan, projectId, site
   const teams = plan.teams.filter((entry) => entry.active || entry.id === item?.teamId);
   const chosen = plan.teams.find((entry) => String(entry.id) === team);
   const dates = plan.days.filter((day) => day >= plan.today);
+  // A past draft can only be withdrawn or moved to today or later, even from a page of past days.
+  const pastDraft = item?.status === 'draft' && item.workDate < plan.today;
+  if (pastDraft && !dates.includes(plan.today)) dates.unshift(plan.today);
   // A past draft keeps its date in the list until another is chosen.
   if (date && !dates.includes(date)) dates.unshift(date);
 
@@ -165,6 +168,7 @@ export default function WorkPlanItemDialog({ mode: opened, plan, projectId, site
             </label>
           )}
         </div>
+        {pastDraft ? <p className="work-muted">مضى يوم هذه المسودة: اختر اليوم أو يومًا لاحقًا، أو احذفها.</p> : null}
         {mode === 'move' ? (
           <label className="work-file">
             السبب
@@ -174,7 +178,7 @@ export default function WorkPlanItemDialog({ mode: opened, plan, projectId, site
         {problem ? <p className="work-error" role="alert">{problem}</p> : null}
         {error ? <p className="work-error" role="alert">{error}</p> : null}
         <div className="work-actions">
-          <button className="btn-primary" disabled={busy || !chosen || !date || (mode === 'edit' && !changed)} type="submit">حفظ</button>
+          <button className="btn-primary" disabled={busy || !chosen || !date || (mode === 'edit' && (!changed || date < plan.today))} type="submit">حفظ</button>
           {mode === 'create' ? null : (
             <button className="btn-light" disabled={busy} onClick={() => { clearError(); setProblem(''); setMode('withdraw'); }} type="button">
               {mode === 'edit' ? 'حذف المسودة' : 'سحب المهمة'}

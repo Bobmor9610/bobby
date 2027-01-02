@@ -111,7 +111,7 @@ export default function WorkProjectShell() {
         {current.reloadError ? <p className="work-error" role="alert">{current.reloadError}</p> : null}
         <Routes>
           <Route index element={<Totals totals={totals} />} />
-          <Route path="plan" element={<WorkPlanBoard equipmentTypes={equipmentTypes} project={project} />} />
+          <Route path="plan" element={<WorkPlanBoard project={project} />} />
           <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="deliveries" element={<WorkDeliveriesPage equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="teams" element={<WorkTeamsPage equipmentTypes={equipmentTypes} project={project} />} />

@@ -768,6 +768,7 @@ declare
   new_qty integer;
   new_id bigint;
   project_name text;
+  before_json jsonb;
 begin
   if not public.work_actor_is_manager(p_actor_user_id) then
     raise exception 'WORK_ACTOR_INVALID';
@@ -806,6 +807,7 @@ begin
     raise exception 'WORK_PLAN_QTY_EXCEEDED';
   end if;
 
+  before_json := public.work_plan_item_json(p_item_id);
   perform public.work_plan_withdraw(p_item_id, p_actor_user_id, clean_reason, false);
   insert into public.work_plan_items (project_id, site_id, team_id, equipment_type_id, work_date, qty, status, source,
     replaces_item_id, created_by, approved_by, approved_at)
@@ -814,12 +816,18 @@ begin
   returning id into new_id;
 
   insert into public.work_site_events (project_id, site_id, actor_user_id, action, before, after, reason)
-  values (old_item.project_id, old_item.site_id, p_actor_user_id, 'plan_moved', public.work_plan_item_json(p_item_id),
+  values (old_item.project_id, old_item.site_id, p_actor_user_id, 'plan_moved', before_json,
     public.work_plan_item_json(new_id), clean_reason);
 
   if new_team = old_item.team_id then
-    perform public.work_plan_notify(new_team, 'تعديل مهمة',
-      public.work_plan_withdraw_body(new_id, to_char(new_date, 'YYYY-MM-DD'), clean_reason));
+    -- A new date shows both; a quantity change keeps the one day.
+    perform public.work_plan_notify(new_team, 'تعديل مهمة', (
+      select p.name || ': ' || s.name
+        || case when new_date = old_item.work_date then ' يوم ' || to_char(new_date, 'YYYY-MM-DD')
+          else ' من ' || to_char(old_item.work_date, 'YYYY-MM-DD') || ' إلى ' || to_char(new_date, 'YYYY-MM-DD') end
+        || ' — ' || clean_reason
+      from public.work_projects p join public.work_sites s on s.project_id = p.id
+      where s.id = old_item.site_id));
   else
     perform public.work_plan_notify(old_item.team_id, 'سحب مهمة',
       public.work_plan_withdraw_body(p_item_id, to_char(old_item.work_date, 'YYYY-MM-DD'), clean_reason));

@@ -273,6 +273,9 @@ begin
       = 'خطة عمل جديدة', 'new manager notice';
   assert (select count(*) from public.work_site_events where site_id = s1 and action = 'plan_moved'
     and reason = 'rain') = 1, 'plan_moved event';
+  assert (select before->>'status' = 'approved' and before->>'withdrawReason' is null
+      and after->>'status' = 'approved' from public.work_site_events where site_id = s1 and action = 'plan_moved'
+    and reason = 'rain'), 'plan_moved shows the item as it was before the move';
   -- The first move again under a new request id: its version is stale now.
   begin perform public.move_work_plan_item(990102, i1, 2, jsonb_build_object('teamId', t2, 'workDate', d + 2), 'rain',
       'pl3-move-bad1'); assert false, 'stale move';
@@ -286,6 +289,9 @@ begin
   assert (select count(*) from public.notifications where user_id = 990108 and kind = 'work_plan') = notes1 + 1
     and (select title from public.notifications where user_id = 990108 and kind = 'work_plan' order by id desc limit 1)
       = 'تعديل مهمة', 'same team notice';
+  assert (select body from public.notifications where user_id = 990108 and kind = 'work_plan' order by id desc limit 1)
+      like '%: % من ' || to_char(d + 2, 'YYYY-MM-DD') || ' إلى ' || to_char(d + 3, 'YYYY-MM-DD') || ' — later',
+    'same team notice body';
   inew := (res->'item'->>'id')::bigint;
   assert (select count(*) from public.work_plan_items where site_id = s1 and status = 'approved') = 1, 'one successor';
 

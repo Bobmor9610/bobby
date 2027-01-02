@@ -10,6 +10,8 @@ import './workProjects.css';
 
 const PLAN_DAYS = 7;
 const DRAG_TYPE = 'text/plain';
+// The most item ids one approve request takes.
+const APPROVE_MAX = 500;
 const any409 = (failure) => failure?.response?.status === 409;
 
 const readinessPill = ({ override, blocked, ready }) => {
@@ -35,12 +37,13 @@ const dragProps = (kind, id, enabled) => ({
 
 const warningText = (warnings) => warnings.map((code) => PLAN_WARNING_LABELS[code] || code).join('، ');
 
-function ApproveDialog({ drafts, busy, onConfirm, onClose }) {
+function ApproveDialog({ drafts, left, busy, onConfirm, onClose }) {
   const warned = drafts.filter((item) => item.warnings.length);
   return (
     <div aria-label="اعتماد الخطة" className="panel work-dialog" onKeyDown={closeOnEscape(onClose, busy)} role="dialog">
       <h3>اعتماد الخطة</h3>
       <p>اعتماد {drafts.length} مهمة وإشعار مدراء الفنيين؟</p>
+      {left ? <p>الحد {APPROVE_MAX} مهمة في المرة: تبقى {left} مسودة لاعتماد لاحق.</p> : null}
       {warned.length ? (
         <ul>
           {warned.map((item) => (
@@ -103,8 +106,12 @@ export default function WorkPlanBoard({ project }) {
   const drafts = items.filter((item) => item.status === 'draft' && item.workDate >= today)
     .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.id - b.id);
   const ahead = days.filter((date) => date >= today);
+  // Only the drafts the confirm lists are approved, never ones created since the board was loaded.
+  const batch = drafts.slice(0, APPROVE_MAX);
   // A past approved item stays for history.
   const movable = (item) => !readOnly && (item.status === 'draft' || item.workDate >= today);
+  // A past draft cannot be saved on its own day: it is changed in its dialog, not dragged.
+  const draggable = (item) => movable(item) && item.workDate >= today;
 
   const openItem = (props) => {
     begin();
@@ -139,7 +146,7 @@ export default function WorkPlanBoard({ project }) {
       if (site) planSite(site, team.id, date);
     } else if (dragged?.kind === 'item') {
       const item = items.find((entry) => entry.id === dragged.id);
-      if (!item || !movable(item)) return;
+      if (!item || !draggable(item)) return;
       if (item.status === 'draft') moveDraft(item, team.id, date);
       else if (team.id !== item.teamId || date !== item.workDate) editItem(item, team.id, date);
     }
@@ -155,16 +162,17 @@ export default function WorkPlanBoard({ project }) {
     });
     if (!done?.result) return;
     // A replayed request returns no forecast, and one without a target date has no verdict.
-    const { items: added = [], forecast } = done.result;
+    const { items: added = [], unplacedSiteIds = [], forecast } = done.result;
     setNotice([`أضيفت ${added.length} مسودة`,
+      ...(unplacedSiteIds.length ? [`لم يتسع الاقتراح لـ ${unplacedSiteIds.length} موقع — خطّطها يدويًا`] : []),
       ...(forecast?.onTrack === false ? [`الخطة الحالية لا تكفي لإنهاء المشروع قبل ${project.targetDate}`] : [])]);
   };
 
   const approve = async () => {
-    const body = { from: days[0], to: days[days.length - 1] };
+    const body = { itemIds: batch.map((item) => item.id) };
     const done = await run({
       key: 'approve',
-      intent: [body, drafts.map((item) => [item.id, item.version])],
+      intent: [body, batch.map((item) => item.version)],
       body: () => body,
       call: (sent, options) => workProjectsApi.approvePlan(project.id, sent, options),
     });
@@ -178,7 +186,7 @@ export default function WorkPlanBoard({ project }) {
     <div
       className={`work-plan-item work-plan-item--${item.status} ${itemTone(item)}`}
       key={item.id}
-      {...dragProps('item', item.id, movable(item))}
+      {...dragProps('item', item.id, draggable(item))}
     >
       <b>{item.siteName}{item.part ? ` (${item.part.no}/${item.part.count})` : ''}</b>
       <span>{item.qty} {item.labelAr}</span>
@@ -223,7 +231,7 @@ export default function WorkPlanBoard({ project }) {
       {loadError ? <p className="work-error" role="alert">{loadError}</p> : null}
       {error && dialog?.type !== 'item' ? <p className="work-error" role="alert">{error}</p> : null}
 
-      {dialog?.type === 'approve' ? <ApproveDialog busy={busy} drafts={drafts} onClose={close} onConfirm={approve} /> : null}
+      {dialog?.type === 'approve' ? <ApproveDialog busy={busy} drafts={batch} left={drafts.length - batch.length} onClose={close} onConfirm={approve} /> : null}
       {dialog?.type === 'item' ? (
         <WorkPlanItemDialog
           command={command}

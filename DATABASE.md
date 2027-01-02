@@ -1029,9 +1029,9 @@ Rules the commands hold:
 
 Local checks (local Docker database only): `sh supabase/tests/run_work_projects_checks.sh` runs `supabase/tests/work_projects_foundation.sql` in a rolled-back transaction.
 
-### Work projects, readiness, teams and deliveries (plan 2, local candidate, 2027-01-01)
+### Work projects, readiness, teams and deliveries (plan 2, 2027-01-01)
 
-`20270101120000_work_projects_readiness_teams_deliveries.sql` (columns, tables, guards, indexes, grants) and `20270101121000_work_projects_readiness_commands.sql` (commands and reads), on top of plan 1. Not applied to Staging or Production. The Worker routes are in API.md, "Work projects, readiness, teams and deliveries (plan 2, 2027-01-01)".
+`20270101120000_work_projects_readiness_teams_deliveries.sql` (columns, tables, guards, indexes, grants) and `20270101121000_work_projects_readiness_commands.sql` (commands and reads), on top of plan 1. Applied to Staging through the release gate; not applied to Production. The Worker routes are in API.md, "Work projects, readiness, teams and deliveries (plan 2, 2027-01-01)".
 
 New columns and checks:
 
@@ -1055,7 +1055,7 @@ Derived, never stored:
 - `ac_delivered`: `not_checked` while the site has no non-cancelled delivery; else `ok` when every line has `delivered_qty ≥ planned_qty - cancelled_qty`, otherwise `missing`.
 - `no_blocking_issue`: always `ok` until blockers exist.
 - Readiness (`work_site_readiness_json`): `ready` when an override exists or every mandatory condition is `ok` or `n_a`; `blocked` when there is no override and a mandatory condition is `missing`.
-- Site status (`work_site_status_with`): lifecycle when not `open`, then `installed`, `in_progress`, `ready`, `new`.
+- Site status (`work_site_status_with`): lifecycle when not `open`, then `installed`, `in_progress`, `ready`, `new` (plan 3 adds `planned`, below).
 
 New `work_site_events.action` values: on a site `readiness_set` (changed conditions only), `readiness_override_set`, `readiness_override_cleared`, `delivery_added`, `delivery_updated` (changed keys only); on the project (`site_id` null) `settings_changed`, `team_added`, `team_updated`, `team_deactivated`, `team_reactivated`.
 
@@ -1065,9 +1065,9 @@ Versioning: project settings compare and bump `work_projects.version`; teams and
 
 Local checks: `run_work_projects_checks.sh` (above) also applies these two migrations and runs `supabase/tests/work_projects_plan2.sql` in the same rolled-back transaction.
 
-### Work projects, planning board (plan 3, local candidate, 2027-01-02)
+### Work projects, planning board (plan 3, 2027-01-02)
 
-`20270103120000_work_plan_items.sql` (table, checks, indexes, grants) and `20270103121000_work_plan_commands.sql` (commands, reads and replaced functions), on top of plans 1 and 2. Not applied to Staging or Production. The Worker routes are in API.md, "Work projects, planning board (plan 3, 2027-01-02)".
+`20270103120000_work_plan_items.sql` (table, checks, indexes, grants) and `20270103121000_work_plan_commands.sql` (commands, reads and replaced functions), on top of plans 1 and 2. Staging only, applied through the Staging release gate after merge; not applied to Production. The Worker routes are in API.md, "Work projects, planning board (plan 3, 2027-01-02)".
 
 `work_plan_items`: `project_id`, `site_id`, `team_id`, `equipment_type_id` (composite foreign keys keep all in one project), `work_date`, `qty` 1-10000, `status` (`draft`, `approved`, `withdrawn`), `source` (`manual`, `suggested`), `replaces_item_id` (the item a move replaced, same project, at most one successor), `version`, and who created, approved, withdrew (with `withdraw_reason`, 1-500) and last updated it. Checks: a draft is not approved; an approved item has `approved_by`/`approved_at`; a withdrawn item says who and when, plus a reason if it had been approved. Indexes: unique `replaces_item_id`, and partial indexes on non-withdrawn rows by `(project_id, work_date)`, `(team_id, work_date)` and `site_id`. RLS is enabled with no policies; after a revoke from all roles, `service_role` gets `select, insert, update`, and no `delete`.
 
