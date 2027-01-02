@@ -318,22 +318,36 @@ begin
   -- Suggested drafts: a second call over the same range replaces the first set; manual drafts stay.
   i3 := (public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s3, 'teamId', t1,
     'equipmentTypeCode', 'split', 'workDate', d + 4, 'qty', 2), 'pl3-item-0004')->'item'->>'id')::bigint;
+  assert public.read_work_plan_drafts_receipt(990102, p, d + 4, d + 5, false, 'pl3-sugg-0001') is null,
+    'receipt before the first call';
   res := public.create_work_plan_drafts(990102, p, d + 4, d + 5, jsonb_build_array(
     jsonb_build_object('siteId', s3, 'teamId', t2, 'equipmentTypeCode', 'split', 'workDate', d + 4, 'qty', 4),
     jsonb_build_object('siteId', s2, 'teamId', t2, 'equipmentTypeCode', 'split', 'workDate', d + 5, 'qty', 4)),
-    'pl3-sugg-0001');
+    false, 'pl3-sugg-0001');
   assert jsonb_array_length(res->'items') = 2 and (res->>'withdrawnCount')::int = 0
     and res->'items'->0->>'source' = 'suggested', res::text;
+  assert public.read_work_plan_drafts_receipt(990102, p, d + 4, d + 5, false, 'pl3-sugg-0001') = res,
+    'receipt after the first call';
+  assert public.create_work_plan_drafts(990102, p, d + 4, d + 5, '[]'::jsonb, false, 'pl3-sugg-0001') = res,
+    'the same request with other items returns the first result';
+  assert (select count(*) from public.work_plan_items where project_id = p and source = 'suggested'
+    and status = 'draft') = 2, 'a replay changed drafts';
+  begin perform public.create_work_plan_drafts(990102, p, d + 4, d + 5, '[]'::jsonb, true, 'pl3-sugg-0001');
+    assert false, 'reused id with another includeFriday';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
+  begin perform public.read_work_plan_drafts_receipt(990102, p, d + 4, d + 5, true, 'pl3-sugg-0001');
+    assert false, 'receipt with another includeFriday';
+  exception when raise_exception then assert sqlerrm = 'WORK_REQUEST_CONFLICT', sqlerrm; end;
   res := public.create_work_plan_drafts(990102, p, d + 4, d + 5, jsonb_build_array(
     jsonb_build_object('siteId', s2, 'teamId', t1, 'equipmentTypeCode', 'split', 'workDate', d + 5, 'qty', 6)),
-    'pl3-sugg-0002');
+    false, 'pl3-sugg-0002');
   assert jsonb_array_length(res->'items') = 1 and (res->>'withdrawnCount')::int = 2, res::text;
   assert (select count(*) from public.work_plan_items where project_id = p and source = 'suggested'
     and status = 'draft') = 1, 'only the second set';
   assert (select status from public.work_plan_items where id = i3) = 'draft', 'manual draft kept';
   begin perform public.create_work_plan_drafts(990102, p, d + 4, d + 5, jsonb_build_array(
       jsonb_build_object('siteId', s2, 'teamId', t1, 'equipmentTypeCode', 'split', 'workDate', d + 6, 'qty', 1)),
-      'pl3-sugg-bad1'); assert false, 'item outside the range';
+      false, 'pl3-sugg-bad1'); assert false, 'item outside the range';
   exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
 
   -- Parts: three items on one site, numbered in date order.
@@ -419,7 +433,7 @@ begin
   -- Suggested drafts on a site of another project are refused.
   begin perform public.create_work_plan_drafts(990102, p, d + 1, d + 2, jsonb_build_array(
       jsonb_build_object('siteId', sx, 'teamId', t1, 'equipmentTypeCode', 'split', 'workDate', d + 1, 'qty', 1)),
-      'pl3-sugg-bad2'); assert false, 'site of another project';
+      false, 'pl3-sugg-bad2'); assert false, 'site of another project';
   exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
 
   -- Approval counts approved items and this call's items against what is left, not other drafts.
@@ -461,7 +475,7 @@ begin
   s8 := (res->'created'->0->>'id')::bigint;
   perform public.create_work_plan_drafts(990102, p, d + 8, d + 9, jsonb_build_array(
     jsonb_build_object('siteId', s8, 'teamId', t1, 'equipmentTypeCode', 'split', 'workDate', d + 8, 'qty', 4)),
-    'pl3-sugg-0003');
+    false, 'pl3-sugg-0003');
   r := public.read_work_plan_inputs(990102, p, d + 8, 2);
   assert (select x->'lines' from jsonb_array_elements(r->'sites') x where (x->>'id')::bigint = s8)
     = '[{"code": "split", "unplanned": 12}]', r::text;
@@ -485,4 +499,9 @@ do $$ begin
     'helper granted';
   assert has_function_privilege('service_role',
     'public.approve_work_plan(bigint, bigint, bigint[], date, date, text)', 'execute'), 'command not granted';
+  assert has_function_privilege('service_role',
+    'public.read_work_plan_drafts_receipt(bigint, bigint, date, date, boolean, text)', 'execute')
+    and not has_function_privilege('authenticated',
+      'public.read_work_plan_drafts_receipt(bigint, bigint, date, date, boolean, text)', 'execute'),
+    'receipt read grants';
 end $$;

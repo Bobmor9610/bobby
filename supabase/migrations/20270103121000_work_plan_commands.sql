@@ -426,8 +426,11 @@ $$;
 
 -- The suggestion's drafts: the earlier suggested drafts dated p_from..p_to are withdrawn, then up to
 -- 500 items dated in that range are inserted as suggested. Manual drafts and approved items stay.
+-- The receipt hash leaves the items out: a retry of the same request returns the first result, even
+-- when the suggestion would now come out differently.
 create function public.create_work_plan_drafts(
-  p_actor_user_id bigint, p_project_id bigint, p_from date, p_to date, p_items jsonb, p_request_id text
+  p_actor_user_id bigint, p_project_id bigint, p_from date, p_to date, p_items jsonb, p_include_friday boolean,
+  p_request_id text
 )
 returns jsonb
 language plpgsql
@@ -448,7 +451,7 @@ begin
     raise exception 'WORK_ACTOR_INVALID';
   end if;
   hash := md5('create_work_plan_drafts|' || jsonb_build_object('projectId', p_project_id, 'from', p_from, 'to', p_to,
-    'items', p_items)::text);
+    'includeFriday', p_include_friday)::text);
   result := public.work_receipt(p_request_id, p_actor_user_id, 'create_work_plan_drafts', hash);
   if result is not null then
     return result;
@@ -456,7 +459,7 @@ begin
 
   perform public.work_plan_lock_project(p_project_id);
   today := public.work_project_today(p_project_id);
-  if p_from is null or p_to is null or p_from < today or p_to < p_from or p_to > today + 180
+  if p_include_friday is null or p_from is null or p_to is null or p_from < today or p_to < p_from or p_to > today + 180
     or coalesce(jsonb_typeof(p_items), '') <> 'array' then
     raise exception 'WORK_INPUT_INVALID';
   end if;
@@ -507,6 +510,29 @@ begin
 exception
   when invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range then
     raise exception 'WORK_INPUT_INVALID';
+end;
+$$;
+
+-- The stored result of create_work_plan_drafts for this request, or null. The Worker asks before it
+-- suggests again, so a retry returns the first result, also after the project's day has changed.
+-- Not stable: work_receipt takes an advisory lock.
+create function public.read_work_plan_drafts_receipt(
+  p_actor_user_id bigint, p_project_id bigint, p_from date, p_to date, p_include_friday boolean, p_request_id text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  hash text;
+begin
+  if not public.work_actor_is_manager(p_actor_user_id) then
+    raise exception 'WORK_ACTOR_INVALID';
+  end if;
+  hash := md5('create_work_plan_drafts|' || jsonb_build_object('projectId', p_project_id, 'from', p_from, 'to', p_to,
+    'includeFriday', p_include_friday)::text);
+  return public.work_receipt(p_request_id, p_actor_user_id, 'create_work_plan_drafts', hash);
 end;
 $$;
 
@@ -1323,7 +1349,8 @@ begin
       'work_manager_load', 'work_manager_other_load', 'work_plan_item_json_with', 'work_plan_item_json',
       'work_plan_notify', 'work_plan_withdraw_body', 'work_plan_withdraw', 'work_plan_check_values',
       'work_plan_check_item', 'work_plan_insert', 'work_plan_lock_project', 'work_plan_lock_item',
-      'create_work_plan_item', 'create_work_plan_drafts', 'update_work_plan_item', 'approve_work_plan',
+      'create_work_plan_item', 'create_work_plan_drafts', 'read_work_plan_drafts_receipt',
+      'update_work_plan_item', 'approve_work_plan',
       'move_work_plan_item', 'withdraw_work_plan_item', 'read_work_plan', 'read_work_plan_inputs',
       'work_plan_suggest_unplanned_qty', 'work_manager_suggest_load',
       'work_site_status_with', 'work_cancel_site', 'set_work_team_active', 'work_site_plan_json',
@@ -1335,7 +1362,8 @@ begin
   for fn in
     select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in (
-      'create_work_plan_item', 'create_work_plan_drafts', 'update_work_plan_item', 'approve_work_plan',
+      'create_work_plan_item', 'create_work_plan_drafts', 'read_work_plan_drafts_receipt',
+      'update_work_plan_item', 'approve_work_plan',
       'move_work_plan_item', 'withdraw_work_plan_item', 'read_work_plan', 'read_work_plan_inputs',
       'set_work_team_active', 'read_work_sites', 'read_work_site')
   loop

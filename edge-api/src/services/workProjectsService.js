@@ -286,18 +286,21 @@ export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
     workPlanItemMove: command(200, "moveWorkPlanItem", "itemId", (body) => normalizePlanChanges(body, { move: true })),
     workPlanItemWithdraw: command(200, "withdrawWorkPlanItem", "itemId", normalizePlanWithdrawBody),
     workPlanApprove: command(200, "approveWorkPlan", "projectId", normalizePlanApproveBody),
-    // The forecast and the unplaced sites are computed here and are not part of the stored receipt.
+    // The forecast and the unplaced sites are computed here and are not part of the stored receipt,
+    // so a retry that finds its receipt returns the stored result without them.
     workPlanSuggest: route(200, async (a, request, params) => {
       const projectId = pathId(params.projectId);
       const { body, requestId } = await readCommand(request);
       const { fromDate, days, includeFriday } = normalizePlanSuggestBody(body);
       const scope = { actorUserId: a.actorUserId, projectId };
+      // The range replaced is the range the inputs are read for, a skipped last Friday included.
+      const range = { ...scope, from: fromDate, to: addDays(fromDate, days - 1), includeFriday };
+      // Asked first: after the project's midnight the inputs would refuse the old fromDate.
+      const stored = await a.store.readWorkPlanDraftsReceipt({ ...range, requestId });
+      if (stored) return stored;
       const inputs = await a.store.readWorkPlanInputs({ ...scope, from: fromDate, days });
       const { items, unplacedSiteIds, forecast } = suggestWorkPlan(inputs, { fromDate, days, includeFriday });
-      // The range replaced is the range the inputs were read for, a skipped last Friday included.
-      const drafts = await a.store.createWorkPlanDrafts({
-        ...scope, from: fromDate, to: addDays(fromDate, days - 1), items, requestId,
-      });
+      const drafts = await a.store.createWorkPlanDrafts({ ...range, items, requestId });
       return { ...drafts, unplacedSiteIds, forecast };
     }),
   };

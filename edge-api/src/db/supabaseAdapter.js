@@ -2574,9 +2574,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         (await request("rpc/create_work_plan_item", { method: "POST", body: {
           p_actor_user_id: actorUserId, p_project_id: projectId, p_item: item, p_request_id: requestId,
         } })).body,
-      createWorkPlanDrafts: async ({ actorUserId, projectId, from, to, items, requestId }) =>
+      readWorkPlanDraftsReceipt: async ({ actorUserId, projectId, from, to, includeFriday, requestId }) =>
+        (await request("rpc/read_work_plan_drafts_receipt", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_from: from, p_to: to, p_include_friday: includeFriday, p_request_id: requestId,
+        } })).body,
+      createWorkPlanDrafts: async ({ actorUserId, projectId, from, to, items, includeFriday, requestId }) =>
         (await request("rpc/create_work_plan_drafts", { method: "POST", body: {
-          p_actor_user_id: actorUserId, p_project_id: projectId, p_from: from, p_to: to, p_items: items, p_request_id: requestId,
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_from: from, p_to: to, p_items: items, p_include_friday: includeFriday, p_request_id: requestId,
         } })).body,
       updateWorkPlanItem: async ({ actorUserId, itemId, expectedVersion, changes, requestId }) =>
         (await request("rpc/update_work_plan_item", { method: "POST", body: {

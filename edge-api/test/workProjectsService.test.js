@@ -16,11 +16,12 @@ function harness({ role = "operations_manager", sub = "41", store = {} } = {}) {
     "readWorkProject", "readWorkSites", "readWorkSite", "setWorkSiteReadiness", "setWorkSiteReadinessOverride",
     "updateWorkProjectSettings", "readWorkTeams", "readWorkTeamCandidates", "addWorkTeam", "updateWorkTeam",
     "setWorkTeamActive", "readWorkDeliveries", "addWorkDelivery", "updateWorkDelivery",
-    "readWorkPlan", "readWorkPlanInputs", "createWorkPlanItem", "createWorkPlanDrafts", "updateWorkPlanItem",
+    "readWorkPlan", "readWorkPlanInputs", "readWorkPlanDraftsReceipt", "createWorkPlanItem", "createWorkPlanDrafts", "updateWorkPlanItem",
     "approveWorkPlan", "moveWorkPlanItem", "withdrawWorkPlanItem"];
   const workProjects = Object.fromEntries(names.map((name) => [name, async (input) => {
     calls.push([name, input]);
     if (store[name]) return store[name](input);
+    if (name === "readWorkPlanDraftsReceipt") return null;
     if (name === "readWorkPlanInputs") return { today: "2027-01-02", targetDate: null, sites: [], teams: [] };
     return name === "readWorkProject" ? { equipmentTypes: [{ code: "split" }, { code: "window" }] } : { from: name };
   }]));
@@ -421,9 +422,11 @@ describe("work plan service", () => {
     const response = await run(service, ["workPlanSuggest", PROJECT, { fromDate: "2027-01-07", days: "٢", clientRequestId: RID }]);
     const suggestion = suggestWorkPlan(INPUTS, { fromDate: "2027-01-07", days: 2, includeFriday: false });
     assert.deepEqual(calls, [
+      ["readWorkPlanDraftsReceipt", { actorUserId: 41, projectId: 7, from: "2027-01-07", to: "2027-01-08",
+        includeFriday: false, requestId: RID }],
       ["readWorkPlanInputs", { actorUserId: 41, projectId: 7, from: "2027-01-07", days: 2 }],
       ["createWorkPlanDrafts", { actorUserId: 41, projectId: 7, from: "2027-01-07", to: "2027-01-08",
-        items: suggestion.items, requestId: RID }],
+        includeFriday: false, items: suggestion.items, requestId: RID }],
     ]);
     assert.equal(suggestion.items.length, 1);
     assert.deepEqual(response, { status: 200, body: {
@@ -434,10 +437,20 @@ describe("work plan service", () => {
   it("work plan suggest defaults to 7 days and honors includeFriday", async () => {
     const { service, calls } = harness({ store: { readWorkPlanInputs: () => INPUTS } });
     await run(service, byName("workPlanSuggest"));
-    assert.equal(calls[0][1].days, 7);
-    assert.equal(calls[1][1].to, "2027-01-10");
+    assert.equal(calls[1][1].days, 7);
+    assert.equal(calls[2][1].to, "2027-01-10");
     await run(service, ["workPlanSuggest", PROJECT, { fromDate: "2027-01-08", days: 1, includeFriday: true, clientRequestId: RID }]);
     assert.deepEqual(calls.at(-1)[1].items.map((item) => item.workDate), ["2027-01-08"]);
+    assert.equal(calls.at(-1)[1].includeFriday, true);
+  });
+
+  it("work plan suggest returns a stored receipt without reading the inputs or suggesting", async () => {
+    const stored = { items: [{ id: 1 }], withdrawnCount: 2 };
+    // The module would crash on null inputs, so a 200 also shows it did not run.
+    const { service, calls } = harness({ store: { readWorkPlanDraftsReceipt: () => stored, readWorkPlanInputs: () => null } });
+    const response = await run(service, byName("workPlanSuggest"));
+    assert.deepEqual(response, { status: 200, body: stored });
+    assert.deepEqual(calls.map(([name]) => name), ["readWorkPlanDraftsReceipt"]);
   });
 });
 
@@ -495,8 +508,11 @@ describe("work projects adapter", () => {
         ["p_actor_user_id", "p_project_id", "p_from", "p_days"]],
       ["createWorkPlanItem", { ...write, projectId: 7, item: {} }, "create_work_plan_item",
         ["p_actor_user_id", "p_project_id", "p_item", "p_request_id"]],
-      ["createWorkPlanDrafts", { ...write, projectId: 7, from: "2027-01-04", to: "2027-01-10", items: [] }, "create_work_plan_drafts",
-        ["p_actor_user_id", "p_project_id", "p_from", "p_to", "p_items", "p_request_id"]],
+      ["readWorkPlanDraftsReceipt", { ...write, projectId: 7, from: "2027-01-04", to: "2027-01-10", includeFriday: false },
+        "read_work_plan_drafts_receipt", ["p_actor_user_id", "p_project_id", "p_from", "p_to", "p_include_friday", "p_request_id"]],
+      ["createWorkPlanDrafts", { ...write, projectId: 7, from: "2027-01-04", to: "2027-01-10", items: [], includeFriday: false },
+        "create_work_plan_drafts",
+        ["p_actor_user_id", "p_project_id", "p_from", "p_to", "p_items", "p_include_friday", "p_request_id"]],
       ["updateWorkPlanItem", { ...write, itemId: 15, expectedVersion: 1, changes: {} }, "update_work_plan_item",
         ["p_actor_user_id", "p_item_id", "p_expected_version", "p_changes", "p_request_id"]],
       ["approveWorkPlan", { ...write, projectId: 7, itemIds: [15], from: null, to: null }, "approve_work_plan",
