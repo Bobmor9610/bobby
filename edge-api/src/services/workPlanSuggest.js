@@ -33,7 +33,7 @@ export function parseWorkWindow(text) {
   return { fraction: Math.min(1, (end - start) / FULL_DAY_MINUTES) };
 }
 
-function addDays(date, count) {
+export function addDays(date, count) {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + count);
   return day.toISOString().slice(0, 10);

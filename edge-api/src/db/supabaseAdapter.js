@@ -2561,6 +2561,39 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         (await request("rpc/update_work_delivery", { method: "POST", body: {
           p_actor_user_id: actorUserId, p_delivery_id: deliveryId, p_expected_version: expectedVersion, p_changes: changes, p_request_id: requestId,
         } })).body,
+      // Work plan (20270103121000_work_plan_commands.sql).
+      readWorkPlan: async ({ actorUserId, projectId, from, days }) =>
+        (await request("rpc/read_work_plan", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_from: from, p_days: days,
+        } })).body,
+      readWorkPlanInputs: async ({ actorUserId, projectId, from, days }) =>
+        (await request("rpc/read_work_plan_inputs", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_from: from, p_days: days,
+        } })).body,
+      createWorkPlanItem: async ({ actorUserId, projectId, item, requestId }) =>
+        (await request("rpc/create_work_plan_item", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_item: item, p_request_id: requestId,
+        } })).body,
+      createWorkPlanDrafts: async ({ actorUserId, projectId, from, to, items, requestId }) =>
+        (await request("rpc/create_work_plan_drafts", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_from: from, p_to: to, p_items: items, p_request_id: requestId,
+        } })).body,
+      updateWorkPlanItem: async ({ actorUserId, itemId, expectedVersion, changes, requestId }) =>
+        (await request("rpc/update_work_plan_item", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_item_id: itemId, p_expected_version: expectedVersion, p_changes: changes, p_request_id: requestId,
+        } })).body,
+      approveWorkPlan: async ({ actorUserId, projectId, itemIds, from, to, requestId }) =>
+        (await request("rpc/approve_work_plan", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_project_id: projectId, p_item_ids: itemIds, p_from: from, p_to: to, p_request_id: requestId,
+        } })).body,
+      moveWorkPlanItem: async ({ actorUserId, itemId, expectedVersion, changes, reason, requestId }) =>
+        (await request("rpc/move_work_plan_item", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_item_id: itemId, p_expected_version: expectedVersion, p_changes: changes, p_reason: reason, p_request_id: requestId,
+        } })).body,
+      withdrawWorkPlanItem: async ({ actorUserId, itemId, expectedVersion, reason, requestId }) =>
+        (await request("rpc/withdraw_work_plan_item", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_item_id: itemId, p_expected_version: expectedVersion, p_reason: reason, p_request_id: requestId,
+        } })).body,
     },
     // Customer-paid installation orders: service-role RPCs only (20270102101000_customer_paid_orders_commands.sql).
     customerPaidOrders: {

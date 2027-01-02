@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { createSupabaseDatabaseAdapter } from "../src/db/supabaseAdapter.js";
 import { matchRoute } from "../src/routeMatcher.js";
 import { createWorkProjectsService } from "../src/services/workProjectsService.js";
+import { suggestWorkPlan } from "../src/services/workPlanSuggest.js";
 
 const ENABLED = { WORK_PROJECTS_HTTP_ENABLED: "true" };
 const RID = "client-req-0001";
@@ -14,10 +15,13 @@ function harness({ role = "operations_manager", sub = "41", store = {} } = {}) {
     "cancelWorkSite", "restoreWorkSite", "cancelWorkProject", "completeWorkProject", "readWorkProjects",
     "readWorkProject", "readWorkSites", "readWorkSite", "setWorkSiteReadiness", "setWorkSiteReadinessOverride",
     "updateWorkProjectSettings", "readWorkTeams", "readWorkTeamCandidates", "addWorkTeam", "updateWorkTeam",
-    "setWorkTeamActive", "readWorkDeliveries", "addWorkDelivery", "updateWorkDelivery"];
+    "setWorkTeamActive", "readWorkDeliveries", "addWorkDelivery", "updateWorkDelivery",
+    "readWorkPlan", "readWorkPlanInputs", "createWorkPlanItem", "createWorkPlanDrafts", "updateWorkPlanItem",
+    "approveWorkPlan", "moveWorkPlanItem", "withdrawWorkPlanItem"];
   const workProjects = Object.fromEntries(names.map((name) => [name, async (input) => {
     calls.push([name, input]);
     if (store[name]) return store[name](input);
+    if (name === "readWorkPlanInputs") return { today: "2027-01-02", targetDate: null, sites: [], teams: [] };
     return name === "readWorkProject" ? { equipmentTypes: [{ code: "split" }, { code: "window" }] } : { from: name };
   }]));
   const service = createWorkProjectsService({
@@ -41,6 +45,8 @@ const SITE_ID = { siteId: "9" };
 const TEAM = { teamId: "11" };
 const DELIVERY = { deliveryId: "13" };
 const DELIVERY_ADD = { equipmentTypeCode: "split", qty: "١٢", clientRequestId: RID };
+const ITEM = { itemId: "15" };
+const PLAN_ITEM = { siteId: 9, teamId: 11, equipmentTypeCode: "split", workDate: "2027-01-04", qty: "٤", clientRequestId: RID };
 const CALLS = [
   ["workProjectsList", {}, null, "readWorkProjects", 200],
   ["workProjectCreate", {}, { name: "مشروع", areas: ["شمال"], clientRequestId: RID }, "createWorkProject", 201],
@@ -66,6 +72,13 @@ const CALLS = [
   ["workDeliveriesList", PROJECT, null, "readWorkDeliveries", 200],
   ["workDeliveryAdd", SITE_ID, DELIVERY_ADD, "addWorkDelivery", 201],
   ["workDeliveryUpdate", DELIVERY, { expectedVersion: 1, changes: { status: "in_transit" }, clientRequestId: RID }, "updateWorkDelivery", 200],
+  ["workPlanRead", PROJECT, null, "readWorkPlan", 200],
+  ["workPlanItemCreate", PROJECT, PLAN_ITEM, "createWorkPlanItem", 201],
+  ["workPlanItemUpdate", ITEM, { expectedVersion: 1, changes: { qty: "٣" }, clientRequestId: RID }, "updateWorkPlanItem", 200],
+  ["workPlanItemMove", ITEM, { expectedVersion: 2, changes: { workDate: "2027-01-05" }, reason: "سبب", clientRequestId: RID }, "moveWorkPlanItem", 200],
+  ["workPlanItemWithdraw", ITEM, { expectedVersion: 2, clientRequestId: RID }, "withdrawWorkPlanItem", 200],
+  ["workPlanSuggest", PROJECT, { fromDate: "2027-01-04", clientRequestId: RID }, "createWorkPlanDrafts", 200],
+  ["workPlanApprove", PROJECT, { itemIds: [15], clientRequestId: RID }, "approveWorkPlan", 200],
 ];
 const run = (service, [name, params, body], env = ENABLED) =>
   service[name](body ? send(body) : get(), params, env);
@@ -99,6 +112,13 @@ describe("work projects routes", () => {
       ["GET", "/api/work-projects/7/deliveries", "workDeliveriesList", { projectId: "7" }],
       ["POST", "/api/work-sites/9/deliveries", "workDeliveryAdd", { siteId: "9" }],
       ["PATCH", "/api/work-deliveries/13", "workDeliveryUpdate", { deliveryId: "13" }],
+      ["GET", "/api/work-projects/7/plan", "workPlanRead", { projectId: "7" }],
+      ["POST", "/api/work-projects/7/plan/items", "workPlanItemCreate", { projectId: "7" }],
+      ["PATCH", "/api/work-plan-items/15", "workPlanItemUpdate", { itemId: "15" }],
+      ["POST", "/api/work-plan-items/15/move", "workPlanItemMove", { itemId: "15" }],
+      ["POST", "/api/work-plan-items/15/withdraw", "workPlanItemWithdraw", { itemId: "15" }],
+      ["POST", "/api/work-projects/7/plan/suggest", "workPlanSuggest", { projectId: "7" }],
+      ["POST", "/api/work-projects/7/plan/approve", "workPlanApprove", { projectId: "7" }],
     ];
     for (const [method, path, id, params = {}] of routes) {
       assert.deepEqual(matchRoute(path, method), { id, params }, `${method} ${path}`);
@@ -107,6 +127,8 @@ describe("work projects routes", () => {
     assert.equal(matchRoute("/api/work-sites/01", "GET").id, "notFound");
     assert.equal(matchRoute(`/api/work-projects/1${"0".repeat(18)}`, "GET").id, "notFound");
     assert.equal(matchRoute("/api/work-sites/9", "DELETE").id, "notFound");
+    assert.equal(matchRoute("/api/work-plan-items/0/move", "POST").id, "notFound");
+    assert.equal(matchRoute(`/api/work-plan-items/1${"0".repeat(18)}`, "PATCH").id, "notFound");
   });
 });
 
@@ -281,7 +303,8 @@ describe("work projects service", () => {
     const codes = {
       WORK_ACTOR_INVALID: 403, WORK_NOT_FOUND: 404, WORK_INPUT_INVALID: 400, WORK_SITE_CODE_TAKEN: 409,
       WORK_QTY_BELOW_INSTALLED: 409, WORK_SITE_NOT_OPEN: 409, WORK_PROJECT_NOT_ACTIVE: 409, WORK_REQUEST_CONFLICT: 409,
-      WORK_TEAM_EXISTS: 409, WORK_DELIVERY_STATUS_INVALID: 409,
+      WORK_TEAM_EXISTS: 409, WORK_DELIVERY_STATUS_INVALID: 409, WORK_PLAN_QTY_EXCEEDED: 409,
+      WORK_PLAN_STATUS_INVALID: 409, WORK_TEAM_HAS_PLAN: 409,
     };
     for (const [code, status] of Object.entries(codes)) {
       const { service } = harness({ store: { setWorkSiteLine: () => {
@@ -305,6 +328,116 @@ describe("work projects service", () => {
     assert.deepEqual(response, { body: { code: "WORK_UNAVAILABLE", message: "WORK_UNAVAILABLE" }, status: 503 });
     assert.equal(log.mock.calls[0].arguments[1].requestId, "req-9");
     assert.equal(log.mock.calls[0].arguments[1].error.length, 300);
+  });
+});
+
+describe("work plan service", () => {
+  const read = (service, query) => service.workPlanRead(new Request(`https://api.test/x${query}`), PROJECT, ENABLED);
+
+  it("work plan read defaults from to null (the project today) and days to 7", async () => {
+    const { service, calls } = harness();
+    assert.equal((await read(service, "")).status, 200);
+    assert.equal((await read(service, `?from=2027-01-04&days=${encodeURIComponent("١٤")}`)).status, 200);
+    assert.deepEqual(calls.map(([, input]) => input), [
+      { actorUserId: 41, projectId: 7, from: null, days: 7 },
+      { actorUserId: 41, projectId: 7, from: "2027-01-04", days: 14 },
+    ]);
+  });
+
+  it("work plan read refuses a bad query", async () => {
+    const { service, calls } = harness();
+    for (const query of ["?days=15", "?days=0", "?days=", "?from=2027-02-30", "?from="]) {
+      const response = await read(service, query);
+      assert.equal(response.status, 400, query);
+      assert.equal(response.body.code, "WORK_INPUT_INVALID");
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("work plan writes pass normalized input to the store", async () => {
+    const expected = {
+      workPlanItemCreate: { projectId: 7, item: { siteId: 9, teamId: 11, equipmentTypeCode: "split", workDate: "2027-01-04", qty: 4 } },
+      workPlanItemUpdate: { itemId: 15, expectedVersion: 1, changes: { qty: 3 } },
+      workPlanItemMove: { itemId: 15, expectedVersion: 2, changes: { workDate: "2027-01-05" }, reason: "سبب" },
+      workPlanItemWithdraw: { itemId: 15, expectedVersion: 2, reason: null },
+      workPlanApprove: { projectId: 7, itemIds: [15], from: null, to: null },
+    };
+    for (const [name, input] of Object.entries(expected)) {
+      const { service, calls } = harness();
+      await run(service, byName(name));
+      assert.deepEqual(calls.map(([, sent]) => sent), [{ actorUserId: 41, ...input, requestId: RID }], name);
+    }
+  });
+
+  it("work plan bodies are refused before the store", async () => {
+    const { service, calls } = harness();
+    const write = { expectedVersion: 1, clientRequestId: RID };
+    const ids = (count) => Array.from({ length: count }, (_, i) => i + 1);
+    const bad = [
+      ["workPlanItemCreate", PROJECT, { ...PLAN_ITEM, qty: 0 }],
+      ["workPlanItemCreate", PROJECT, { ...PLAN_ITEM, status: "approved" }],
+      ["workPlanItemCreate", PROJECT, { ...PLAN_ITEM, workDate: "2027-02-30" }],
+      ["workPlanItemUpdate", ITEM, { ...write, changes: {} }],
+      ["workPlanItemUpdate", ITEM, { ...write, changes: { status: "approved" } }],
+      ["workPlanItemUpdate", ITEM, { ...write, changes: { qty: 1 }, reason: "سبب" }],
+      ["workPlanItemMove", ITEM, { ...write, changes: { qty: 1 } }],
+      ["workPlanItemWithdraw", ITEM, { clientRequestId: RID }],
+      ["workPlanSuggest", PROJECT, { clientRequestId: RID }],
+      ["workPlanSuggest", PROJECT, { fromDate: "2027-01-04", days: 15, clientRequestId: RID }],
+      ["workPlanSuggest", PROJECT, { fromDate: "2027-01-04", includeFriday: "yes", clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { itemIds: [1], from: "2027-01-04", to: "2027-01-05", clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { itemIds: [], clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { itemIds: ids(501), clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { itemIds: [1, 1], clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { from: "2027-01-04", clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { from: "2027-01-05", to: "2027-01-04", clientRequestId: RID }],
+      ["workPlanApprove", PROJECT, { from: "2027-01-01", to: "2027-02-01", clientRequestId: RID }],
+    ];
+    for (const call of bad) {
+      const response = await run(service, call);
+      assert.equal(response.status, 400, `${call[0]} ${JSON.stringify(call[2]).slice(0, 120)}`);
+      assert.equal(response.body.code, "WORK_INPUT_INVALID");
+    }
+    assert.equal(calls.length, 0);
+    for (const body of [{ itemIds: ids(500) }, { from: "2027-01-01", to: "2027-01-31" }]) {
+      const response = await run(service, ["workPlanApprove", PROJECT, { ...body, clientRequestId: RID }]);
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+    }
+  });
+
+  const INPUTS = {
+    today: "2027-01-02",
+    targetDate: null,
+    sites: [{ id: 9, areaId: 3, latitude: null, longitude: null, workWindow: null, ready: true, blocked: false,
+      lines: [{ code: "split", unplanned: 6 }] }],
+    teams: [{ id: 11, managerTechnicianId: 5, capacities: { split: 4 }, load: {} }],
+  };
+
+  it("work plan suggest reads the inputs, drafts the module's items and returns the forecast", async () => {
+    const drafts = { items: [{ id: 1 }], withdrawnCount: 2 };
+    const { service, calls } = harness({ store: { readWorkPlanInputs: () => INPUTS, createWorkPlanDrafts: () => drafts } });
+    // 2027-01-08 is a Friday: skipped by the suggestion, still the end of the range.
+    const response = await run(service, ["workPlanSuggest", PROJECT, { fromDate: "2027-01-07", days: "٢", clientRequestId: RID }]);
+    const suggestion = suggestWorkPlan(INPUTS, { fromDate: "2027-01-07", days: 2, includeFriday: false });
+    assert.deepEqual(calls, [
+      ["readWorkPlanInputs", { actorUserId: 41, projectId: 7, from: "2027-01-07", days: 2 }],
+      ["createWorkPlanDrafts", { actorUserId: 41, projectId: 7, from: "2027-01-07", to: "2027-01-08",
+        items: suggestion.items, requestId: RID }],
+    ]);
+    assert.equal(suggestion.items.length, 1);
+    assert.deepEqual(response, { status: 200, body: {
+      ...drafts, unplacedSiteIds: [9], forecast: { remainingTeamDays: 0.5, workDaysToTarget: null, onTrack: null },
+    } });
+  });
+
+  it("work plan suggest defaults to 7 days and honors includeFriday", async () => {
+    const { service, calls } = harness({ store: { readWorkPlanInputs: () => INPUTS } });
+    await run(service, byName("workPlanSuggest"));
+    assert.equal(calls[0][1].days, 7);
+    assert.equal(calls[1][1].to, "2027-01-10");
+    await run(service, ["workPlanSuggest", PROJECT, { fromDate: "2027-01-08", days: 1, includeFriday: true, clientRequestId: RID }]);
+    assert.deepEqual(calls.at(-1)[1].items.map((item) => item.workDate), ["2027-01-08"]);
   });
 });
 
@@ -356,6 +489,22 @@ describe("work projects adapter", () => {
         ["p_actor_user_id", "p_site_id", "p_delivery", "p_request_id"]],
       ["updateWorkDelivery", { ...write, deliveryId: 13, expectedVersion: 1, changes: {} }, "update_work_delivery",
         ["p_actor_user_id", "p_delivery_id", "p_expected_version", "p_changes", "p_request_id"]],
+      ["readWorkPlan", { ...actor, projectId: 7, from: null, days: 7 }, "read_work_plan",
+        ["p_actor_user_id", "p_project_id", "p_from", "p_days"]],
+      ["readWorkPlanInputs", { ...actor, projectId: 7, from: "2027-01-04", days: 7 }, "read_work_plan_inputs",
+        ["p_actor_user_id", "p_project_id", "p_from", "p_days"]],
+      ["createWorkPlanItem", { ...write, projectId: 7, item: {} }, "create_work_plan_item",
+        ["p_actor_user_id", "p_project_id", "p_item", "p_request_id"]],
+      ["createWorkPlanDrafts", { ...write, projectId: 7, from: "2027-01-04", to: "2027-01-10", items: [] }, "create_work_plan_drafts",
+        ["p_actor_user_id", "p_project_id", "p_from", "p_to", "p_items", "p_request_id"]],
+      ["updateWorkPlanItem", { ...write, itemId: 15, expectedVersion: 1, changes: {} }, "update_work_plan_item",
+        ["p_actor_user_id", "p_item_id", "p_expected_version", "p_changes", "p_request_id"]],
+      ["approveWorkPlan", { ...write, projectId: 7, itemIds: [15], from: null, to: null }, "approve_work_plan",
+        ["p_actor_user_id", "p_project_id", "p_item_ids", "p_from", "p_to", "p_request_id"]],
+      ["moveWorkPlanItem", { ...write, itemId: 15, expectedVersion: 1, changes: {}, reason: "r" }, "move_work_plan_item",
+        ["p_actor_user_id", "p_item_id", "p_expected_version", "p_changes", "p_reason", "p_request_id"]],
+      ["withdrawWorkPlanItem", { ...write, itemId: 15, expectedVersion: 1, reason: null }, "withdraw_work_plan_item",
+        ["p_actor_user_id", "p_item_id", "p_expected_version", "p_reason", "p_request_id"]],
     ];
     for (const [method, input, rpc, keys] of cases) {
       assert.deepEqual(await store[method](input), { ok: true }, method);

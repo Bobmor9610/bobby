@@ -18,6 +18,12 @@ import {
   normalizeDeliveryUpdateBody,
   normalizeLineBody,
   normalizeOverrideBody,
+  normalizePlanApproveBody,
+  normalizePlanChanges,
+  normalizePlanItemBody,
+  normalizePlanQuery,
+  normalizePlanSuggestBody,
+  normalizePlanWithdrawBody,
   normalizeReadinessBody,
   normalizeReasonBody,
   normalizeSettingsBody,
@@ -29,6 +35,7 @@ import {
   WORK_LIMITS,
   WorkProjectsError,
 } from "./workProjectsInput.js";
+import { addDays, suggestWorkPlan } from "./workPlanSuggest.js";
 import { previewWorkSiteImport, workNormalizeName } from "./workSiteImport.js";
 
 export const WORK_PROJECT_ROLES = Object.freeze(["admin", "operations_manager"]);
@@ -45,6 +52,9 @@ const STATUS_BY_CODE = Object.freeze({
   WORK_REQUEST_CONFLICT: 409,
   WORK_TEAM_EXISTS: 409,
   WORK_DELIVERY_STATUS_INVALID: 409,
+  WORK_PLAN_QTY_EXCEEDED: 409,
+  WORK_PLAN_STATUS_INVALID: 409,
+  WORK_TEAM_HAS_PLAN: 409,
 });
 
 const workerRequestId = (request) => String(request.headers.get("x-request-id") || "").slice(0, 200);
@@ -266,5 +276,29 @@ export function createWorkProjectsService({ getDatabase, requireRoles, json }) {
     workDeliveryAdd: command(201, "addWorkDelivery", "siteId", ({ clientRequestId: _id, ...delivery }) =>
       ({ delivery: normalizeDeliveryInput(delivery, { partial: false }) })),
     workDeliveryUpdate: command(200, "updateWorkDelivery", "deliveryId", normalizeDeliveryUpdateBody),
+
+    workPlanRead: route(200, (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      return a.store.readWorkPlan({ actorUserId: a.actorUserId, projectId, ...normalizePlanQuery(new URL(request.url).searchParams) });
+    }),
+    workPlanItemCreate: command(201, "createWorkPlanItem", "projectId", normalizePlanItemBody),
+    workPlanItemUpdate: command(200, "updateWorkPlanItem", "itemId", normalizePlanChanges),
+    workPlanItemMove: command(200, "moveWorkPlanItem", "itemId", (body) => normalizePlanChanges(body, { move: true })),
+    workPlanItemWithdraw: command(200, "withdrawWorkPlanItem", "itemId", normalizePlanWithdrawBody),
+    workPlanApprove: command(200, "approveWorkPlan", "projectId", normalizePlanApproveBody),
+    // The forecast and the unplaced sites are computed here and are not part of the stored receipt.
+    workPlanSuggest: route(200, async (a, request, params) => {
+      const projectId = pathId(params.projectId);
+      const { body, requestId } = await readCommand(request);
+      const { fromDate, days, includeFriday } = normalizePlanSuggestBody(body);
+      const scope = { actorUserId: a.actorUserId, projectId };
+      const inputs = await a.store.readWorkPlanInputs({ ...scope, from: fromDate, days });
+      const { items, unplacedSiteIds, forecast } = suggestWorkPlan(inputs, { fromDate, days, includeFriday });
+      // The range replaced is the range the inputs were read for, a skipped last Friday included.
+      const drafts = await a.store.createWorkPlanDrafts({
+        ...scope, from: fromDate, to: addDays(fromDate, days - 1), items, requestId,
+      });
+      return { ...drafts, unplacedSiteIds, forecast };
+    }),
   };
 }
