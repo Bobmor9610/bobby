@@ -118,7 +118,7 @@ declare
   res jsonb; again jsonb; r jsonb; it jsonb; q text; n int; v int; d date; notes0 int; notes1 int;
   p bigint; p2 bigint; a bigint; s1 bigint; s2 bigint; s3 bigint; s4 bigint; s5 bigint; sx bigint; split bigint;
   m1 bigint; m2 bigint; m3 bigint; t1 bigint; t2 bigint; t3 bigint; tx bigint;
-  i1 bigint; i2 bigint; i3 bigint; i4 bigint; ipast bigint; inew bigint;
+  i1 bigint; i2 bigint; i3 bigint; i4 bigint; ipast bigint; inew bigint; s6 bigint; s7 bigint; ia bigint; ib bigint;
   one jsonb;
 begin
   m1 := current_setting('wp.team_manager')::bigint;
@@ -189,7 +189,6 @@ begin
   begin perform public.read_work_plan(990103, p, d, 7); assert false, 'technician read the board';
   exception when raise_exception then assert sqlerrm = 'WORK_ACTOR_INVALID', sqlerrm; end;
   -- An inactive team.
-  v := (public.read_work_teams(990102, p)->'teams'->0->>'version')::int;
   perform public.set_work_team_active(990102, t3, (select version from public.work_project_teams where id = t3), false,
     'away', 'pl3-team-off1');
   begin perform public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s1, 'teamId', t3,
@@ -408,6 +407,54 @@ begin
   select x into it from jsonb_array_elements(r->'teams') x where (x->>'id')::bigint = t1;
   assert it->'capacities' = '{"split": 4, "window": 7}' and (it->>'managerTechnicianId')::bigint = m1
     and (it->'load'->>((d + 1)::text))::numeric = 1, it::text;
+
+  -- Past approved items stay for history: no move, no withdraw.
+  begin perform public.move_work_plan_item(990102, ipast, 1, jsonb_build_object('workDate', d + 1), 'late',
+      'pl3-move-bad3'); assert false, 'moved a past item';
+  exception when raise_exception then assert sqlerrm = 'WORK_PLAN_STATUS_INVALID', sqlerrm; end;
+  begin perform public.withdraw_work_plan_item(990102, ipast, 1, 'late', 'pl3-wd-bad3'); assert false, 'withdrew a past item';
+  exception when raise_exception then assert sqlerrm = 'WORK_PLAN_STATUS_INVALID', sqlerrm; end;
+  assert (select status = 'approved' and version = 1 from public.work_plan_items where id = ipast), 'past item changed';
+
+  -- Suggested drafts on a site of another project are refused.
+  begin perform public.create_work_plan_drafts(990102, p, d + 1, d + 2, jsonb_build_array(
+      jsonb_build_object('siteId', sx, 'teamId', t1, 'equipmentTypeCode', 'split', 'workDate', d + 1, 'qty', 1)),
+      'pl3-sugg-bad2'); assert false, 'site of another project';
+  exception when raise_exception then assert sqlerrm = 'WORK_INPUT_INVALID', sqlerrm; end;
+
+  -- Approval counts approved items and this call's items against what is left, not other drafts.
+  res := public.add_work_sites(990102, p, jsonb_build_array(one, one), 'manual', 'pl3-sites-03');
+  s6 := (res->'created'->0->>'id')::bigint; s7 := (res->'created'->1->>'id')::bigint;
+  ia := (public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s6, 'teamId', t1,
+    'equipmentTypeCode', 'split', 'workDate', d + 1, 'qty', 4), 'pl3-item-0013')->'item'->>'id')::bigint;
+  ib := (public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s6, 'teamId', t2,
+    'equipmentTypeCode', 'split', 'workDate', d + 2, 'qty', 8), 'pl3-item-0014')->'item'->>'id')::bigint;
+  perform public.set_work_site_line(990102, s6, (select version from public.work_sites where id = s6), 'split', 8,
+    'fewer units', 'pl3-line-0002');
+  begin perform public.approve_work_plan(990102, p, array[ib, ia], null, null, 'pl3-appr-bad2');
+    assert false, 'approved 12 of 8';
+  exception when raise_exception then assert sqlerrm = 'WORK_PLAN_QTY_EXCEEDED', sqlerrm; end;
+  assert (select bool_and(status = 'draft' and version = 1) from public.work_plan_items where id in (ia, ib)),
+    'failed approval changed items';
+  res := public.approve_work_plan(990102, p, array[ia], null, null, 'pl3-appr-0006');
+  assert res->'items'->0->>'status' = 'approved', res::text;
+  -- A approved, then B over what is left: nothing changes.
+  ia := (public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s7, 'teamId', t1,
+    'equipmentTypeCode', 'split', 'workDate', d + 1, 'qty', 6), 'pl3-item-0015')->'item'->>'id')::bigint;
+  perform public.approve_work_plan(990102, p, array[ia], null, null, 'pl3-appr-0007');
+  ib := (public.create_work_plan_item(990102, p, jsonb_build_object('siteId', s7, 'teamId', t2,
+    'equipmentTypeCode', 'split', 'workDate', d + 2, 'qty', 6), 'pl3-item-0016')->'item'->>'id')::bigint;
+  perform public.set_work_site_line(990102, s7, (select version from public.work_sites where id = s7), 'split', 10,
+    'fewer units', 'pl3-line-0003');
+  n := (select count(*) from public.work_site_events where site_id = s7);
+  begin perform public.approve_work_plan(990102, p, array[ib], null, null, 'pl3-appr-bad3');
+    assert false, 'approved 12 of 10';
+  exception when raise_exception then assert sqlerrm = 'WORK_PLAN_QTY_EXCEEDED', sqlerrm; end;
+  assert (select status = 'draft' and version = 1 from public.work_plan_items where id = ib)
+    and (select status = 'approved' from public.work_plan_items where id = ia)
+    and (select count(*) from public.work_site_events where site_id = s7) = n
+    and not exists (select 1 from public.work_command_receipts where request_id like 'pl3-appr-bad%'),
+    'failed approval changed something';
 end $$;
 reset role;
 

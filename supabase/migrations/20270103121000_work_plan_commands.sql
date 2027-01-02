@@ -9,7 +9,9 @@
 --     approved item replacing it, and the old one withdrawn, in one transaction.
 --   * Unplanned per (site, type) = greatest(0, planned - cancelled - installed - qty of draft and
 --     approved items dated today or later). Past items hold nothing. Going over it is
---     WORK_PLAN_QTY_EXCEEDED, also when approval re-checks it.
+--     WORK_PLAN_QTY_EXCEEDED. Approval re-checks approved future items plus the ones it approves
+--     (other drafts excluded) against planned - cancelled - installed, with the same code.
+--   * A past approved item stays for history: moving or withdrawing it is WORK_PLAN_STATUS_INVALID.
 --   * Warnings are codes, never blocks: over_capacity (the manager's load that day > 1 team-day,
 --     counting approved items of every active project and this project's drafts), not_ready,
 --     blocked, over_remaining (approved future items now exceed what is left). They are computed
@@ -468,6 +470,11 @@ begin
     raise exception 'WORK_INPUT_INVALID';
   end if;
 
+  -- Only this project's sites are locked: a site of another project is refused before any lock on it.
+  if exists (select 1 from jsonb_array_elements(p_items) x where not exists (select 1 from public.work_sites s
+    where s.id = (x->>'siteId')::bigint and s.project_id = p_project_id)) then
+    raise exception 'WORK_INPUT_INVALID';
+  end if;
   -- Sites in id order, then items in id order: no deadlock with another plan command.
   select array_agg(distinct v order by v) into site_ids from (
     select (x->>'siteId')::bigint as v from jsonb_array_elements(p_items) x
@@ -476,7 +483,8 @@ begin
     where i.project_id = p_project_id and i.source = 'suggested' and i.status = 'draft'
       and i.work_date between p_from and p_to
   ) ids;
-  perform 1 from public.work_sites s where s.id = any (coalesce(site_ids, '{}')) order by s.id for no key update;
+  perform 1 from public.work_sites s where s.id = any (coalesce(site_ids, '{}')) and s.project_id = p_project_id
+  order by s.id for no key update;
   for item_id in
     select i.id from public.work_plan_items i
     where i.project_id = p_project_id and i.source = 'suggested' and i.status = 'draft'
@@ -609,8 +617,8 @@ begin
   if not public.work_actor_is_manager(p_actor_user_id) then
     raise exception 'WORK_ACTOR_INVALID';
   end if;
-  hash := md5('approve_work_plan|' || jsonb_build_object('projectId', p_project_id, 'itemIds', p_item_ids,
-    'from', p_from, 'to', p_to)::text);
+  hash := md5('approve_work_plan|' || jsonb_build_object('projectId', p_project_id, 'itemIds',
+    (select array_agg(x order by x) from unnest(p_item_ids) x), 'from', p_from, 'to', p_to)::text);
   result := public.work_receipt(p_request_id, p_actor_user_id, 'approve_work_plan', hash);
   if result is not null then
     return result;
@@ -668,10 +676,16 @@ begin
     where i.id = any (ids) and not w.active) then
     raise exception 'WORK_INPUT_INVALID';
   end if;
-  -- Under the site locks: what every item holds fits what is left, per site and type.
+  -- Under the site locks, per site and type: approved items dated today or later plus the items
+  -- approved here fit what is left (planned - cancelled - installed; no line leaves 0). Other drafts
+  -- do not count: they are re-checked when they are approved.
   if exists (select 1 from (select distinct i.site_id, i.equipment_type_id from public.work_plan_items i
       where i.id = any (ids)) x
-    where public.work_plan_open_qty(x.site_id, x.equipment_type_id, null) < 0) then
+    where (select coalesce(sum(o.qty), 0) from public.work_plan_items o
+        where o.site_id = x.site_id and o.equipment_type_id = x.equipment_type_id and o.work_date >= today
+          and (o.status = 'approved' or o.id = any (ids)))
+      > coalesce((select l.planned_qty - l.cancelled_qty - public.work_line_installed_qty(l.site_id, l.equipment_type_id)
+        from public.work_site_lines l where l.site_id = x.site_id and l.equipment_type_id = x.equipment_type_id), 0)) then
     raise exception 'WORK_PLAN_QTY_EXCEEDED';
   end if;
 
@@ -748,7 +762,8 @@ begin
   if old_item.version <> p_expected_version then
     raise exception 'WORK_REQUEST_CONFLICT';
   end if;
-  if old_item.status <> 'approved' then
+  -- A past approved item stays for history.
+  if old_item.status <> 'approved' or old_item.work_date < public.work_project_today(old_item.project_id) then
     raise exception 'WORK_PLAN_STATUS_INVALID';
   end if;
   if (locked.site).lifecycle <> 'open' then
@@ -830,6 +845,11 @@ begin
   select * into locked from public.work_plan_lock_item(p_item_id);
   if (locked.item).version <> p_expected_version then
     raise exception 'WORK_REQUEST_CONFLICT';
+  end if;
+  -- A past approved item stays for history.
+  if (locked.item).status = 'approved'
+    and (locked.item).work_date < public.work_project_today((locked.item).project_id) then
+    raise exception 'WORK_PLAN_STATUS_INVALID';
   end if;
   before_json := public.work_plan_item_json(p_item_id);
   if public.work_plan_withdraw(p_item_id, p_actor_user_id, p_reason, true) = 'approved' then
