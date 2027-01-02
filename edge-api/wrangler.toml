@@ -111,6 +111,15 @@ X_FRAME_OPTIONS = "DENY"
 X_CONTENT_TYPE_OPTIONS = "nosniff"
 X_XSS_PROTECTION = "1; mode=block"
 REFERRER_POLICY = "strict-origin-when-cross-origin"
+# Zamil sync alerts (src/services/zamilSyncStaleAlert.js): stale run and Full overdue, email + in-app admin
+# notice. Owner approved Production on 2027-01-02.
+SYNC_STALE_ALERT_ENABLED = "true"
+OPS_ALERT_EMAIL_FROM = "noreply@alerts.trkeebpro.app"
+OPS_ALERT_EMAIL_TO = "bobkumeel@gmail.com"
+
+[[send_email]]
+name = "OPS_ALERT_EMAIL"
+destination_address = "bobkumeel@gmail.com"
 
 [secrets]
 required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "SUPABASE_STORAGE_S3_ACCESS_KEY_ID", "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY", "FIREBASE_SERVICE_ACCOUNT_JSON"]
