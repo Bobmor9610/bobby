@@ -89,6 +89,25 @@ ul.work-error { padding-inline-start: var(--space-5); }
 .work-capacity-form { display: grid; gap: var(--space-3); }
 .work-check { display: flex; align-items: center; gap: var(--space-2); }
 
+/* Planning board (Plan 3). */
+.work-plan-sites { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.work-plan-site, .work-plan-item { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-2); font-size: var(--text-xs); }
+.work-plan-site { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.work-plan-site[draggable="true"], .work-plan-item[draggable="true"] { cursor: grab; }
+.work-plan-grid table { table-layout: fixed; min-width: 900px; }
+.work-plan-grid thead th:first-child { width: 150px; }
+.work-plan-grid td { border: 1px dashed var(--line); height: 74px; }
+.work-plan-grid tbody th { color: var(--fg); }
+.work-plan-grid tbody th small { display: block; color: var(--muted); font-weight: 400; }
+.work-plan-load { display: block; color: var(--muted); font-size: var(--text-xs); }
+.work-plan-load.is-over { color: var(--bad-fg); font-weight: 700; }
+.work-plan-item { display: grid; gap: 2px; margin-bottom: var(--space-1); border-inline-start: 4px solid var(--ok-fg); justify-items: start; }
+.work-plan-item--draft { border-style: dashed; }
+.work-plan-item--approved { border-style: solid; }
+.work-plan-item.is-split { border-inline-start-color: var(--info-fg); }
+.work-plan-item.is-warn { border-inline-start-color: var(--warn-fg); }
+.work-plan-item.is-bad { border-inline-start-color: var(--bad-fg); }
+
 @media (max-width: 820px) {
   .work-projects.work-shell { grid-template-columns: minmax(0, 1fr); }
   .work-side { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }

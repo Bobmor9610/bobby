@@ -6,6 +6,7 @@ import apiClient from './api';
 export const SITE_STATUS_LABELS = Object.freeze({
   new: 'جديد',
   ready: 'جاهز',
+  planned: 'مخطط',
   in_progress: 'قيد التنفيذ',
   installed: 'مركّب',
   cancelled: 'ملغى',
@@ -33,6 +34,14 @@ export const DELIVERY_STATUS_LABELS = Object.freeze({
   cancelled: 'ملغى',
 });
 
+export const PLAN_STATUS_LABELS = Object.freeze({ draft: 'مسودة', approved: 'معتمد', withdrawn: 'مسحوب' });
+export const PLAN_WARNING_LABELS = Object.freeze({
+  over_capacity: 'فوق طاقة الفريق',
+  not_ready: 'الموقع غير جاهز',
+  blocked: 'ينقص الموقع شرط إلزامي',
+  over_remaining: 'الكمية أكبر من المتبقي',
+});
+
 const ERROR_MESSAGES = Object.freeze({
   WORK_DISABLED: 'قسم المشاريع غير مفعّل في هذه البيئة.',
   WORK_ACTOR_INVALID: 'لا تملك صلاحية هذا الإجراء.',
@@ -47,6 +56,9 @@ const ERROR_MESSAGES = Object.freeze({
   WORK_REQUEST_CONFLICT: 'عدّل شخص آخر هذه البيانات، وتم تحديثها',
   WORK_TEAM_EXISTS: 'مدير الفنيين مضاف لهذا المشروع من قبل.',
   WORK_DELIVERY_STATUS_INVALID: 'لا يمكن نقل التوريد إلى هذه الحالة.',
+  WORK_PLAN_QTY_EXCEEDED: 'الكمية أكبر من المتبقي للتخطيط في هذا الموقع.',
+  WORK_PLAN_STATUS_INVALID: 'لا يمكن تنفيذ هذا على المهمة بحالتها الحالية.',
+  WORK_TEAM_HAS_PLAN: 'للفريق مهام قادمة؛ اسحبها أو انقلها أولاً.',
   WORK_UNAVAILABLE: 'الخدمة غير متاحة حاليًا. حاول بعد قليل.',
 });
 
@@ -83,6 +95,7 @@ export function createWorkProjectsApi(client = apiClient) {
   const projectPath = (projectId) => `/work-projects/${encodeURIComponent(projectId)}`;
   const sitePath = (siteId) => `/work-sites/${encodeURIComponent(siteId)}`;
   const teamPath = (teamId) => `/work-teams/${encodeURIComponent(teamId)}`;
+  const planItemPath = (itemId) => `/work-plan-items/${encodeURIComponent(itemId)}`;
   const read = async (path) => (await client.get(path)).data;
   const write = async (verb, path, body, { clientRequestId } = {}) =>
     (await client[verb](path, { ...body, clientRequestId: clientRequestId || newRequestId() })).data;
@@ -130,6 +143,20 @@ export function createWorkProjectsApi(client = apiClient) {
     addDelivery: (siteId, body, options) => write('post', `${sitePath(siteId)}/deliveries`, body, options),
     updateDelivery: (deliveryId, body, options) =>
       write('patch', `/work-deliveries/${encodeURIComponent(deliveryId)}`, body, options),
+    // Without `from` the server starts at the project's today.
+    readPlan: (projectId, from, days) => {
+      const query = new URLSearchParams();
+      if (from) query.set('from', from);
+      if (days) query.set('days', days);
+      const text = query.toString();
+      return read(`${projectPath(projectId)}/plan${text ? `?${text}` : ''}`);
+    },
+    createPlanItem: (projectId, body, options) => write('post', `${projectPath(projectId)}/plan/items`, body, options),
+    updatePlanItem: (itemId, body, options) => write('patch', planItemPath(itemId), body, options),
+    movePlanItem: (itemId, body, options) => write('post', `${planItemPath(itemId)}/move`, body, options),
+    withdrawPlanItem: (itemId, body, options) => write('post', `${planItemPath(itemId)}/withdraw`, body, options),
+    suggestPlan: (projectId, body, options) => write('post', `${projectPath(projectId)}/plan/suggest`, body, options),
+    approvePlan: (projectId, body, options) => write('post', `${projectPath(projectId)}/plan/approve`, body, options),
   };
 }
 

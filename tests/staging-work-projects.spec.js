@@ -166,8 +166,9 @@ test.describe('Work projects on Staging (operations manager)', () => {
     await page.getByLabel('المناطق (منطقة في كل سطر)').fill(AREA);
     await page.getByRole('button', { name: 'إنشاء المشروع' }).click();
 
-    await page.waitForURL(new RegExp(`${BASE}/(\\d+)$`), { timeout: 20_000 });
-    projectId = Number(new URL(page.url()).pathname.split('/').pop());
+    // The project root opens the planning board, so the URL may already end in /plan.
+    await page.waitForURL(new RegExp(`${BASE}/(\\d+)(/plan)?$`), { timeout: 20_000 });
+    projectId = Number(new URL(page.url()).pathname.match(/work-projects\/(\d+)/)[1]);
     expect(projectId).toBeGreaterThan(0);
     await expect(page.getByRole('heading', { level: 1, name: PROJECT_NAME })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);

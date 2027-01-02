@@ -13,7 +13,7 @@ jest.mock('react-router-dom', () => {
 jest.mock('../../services/workProjectsApi', () => ({
   ...jest.requireActual('../../services/workProjectsApi'),
   workProjectsApi: { read: jest.fn(), listSites: jest.fn(), readSite: jest.fn(), listDeliveries: jest.fn(),
-    listTeams: jest.fn(), updateSettings: jest.fn() },
+    listTeams: jest.fn(), updateSettings: jest.fn(), readPlan: jest.fn() },
 }));
 
 const DATA = {
@@ -31,11 +31,22 @@ beforeEach(() => {
   jest.setSystemTime(new Date('2027-01-12T09:00:00Z'));
   workProjectsApi.read.mockReset().mockResolvedValue(DATA);
   workProjectsApi.listSites.mockReset().mockResolvedValue({ sites: [] });
+  workProjectsApi.readPlan.mockReset().mockResolvedValue({
+    today: '2027-01-12', days: ['2027-01-12'], teams: [], unplanned: [], counts: { draft: 0, approved: 0 },
+  });
 });
 afterEach(() => { jest.useRealTimers(); document.body.innerHTML = ''; });
 
-it('shows the header, the totals and the mockup sidebar with the shipped entries live', async () => {
+it('opens the planning board by default', async () => {
   const { container, unmount } = await open('/admin/work-projects/7');
+  expect(container.querySelector('.work-side a.active').textContent).toBe('لوحة التخطيط');
+  expect(container.querySelector('main h2').textContent).toBe('لوحة التخطيط');
+  expect(workProjectsApi.readPlan).toHaveBeenCalledWith(7, null, 7);
+  await unmount();
+});
+
+it('shows the header, the totals and the mockup sidebar with the shipped entries live', async () => {
+  const { container, unmount } = await open('/admin/work-projects/7/home');
   expect(workProjectsApi.read).toHaveBeenCalledWith('7');
   expect(container.querySelector('h1').textContent).toBe('مشروع مدارس القطيف');
   expect(container.querySelector('.work-head').textContent)
@@ -44,18 +55,18 @@ it('shows the header, the totals and the mockup sidebar with the shipped entries
     .toEqual(['122المواقع', '820الوحدات المخططة', '312الوحدات المركبة']);
   const side = container.querySelector('.work-side');
   expect(Array.from(side.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]))
-    .toEqual([['الرئيسية', '/admin/work-projects/7'], ['المواقع122', '/admin/work-projects/7/sites'],
-      ['التوريد', '/admin/work-projects/7/deliveries'], ['الفرق', '/admin/work-projects/7/teams'],
+    .toEqual([['الرئيسية', '/admin/work-projects/7/home'], ['المواقع122', '/admin/work-projects/7/sites'],
+      ['لوحة التخطيط', '/admin/work-projects/7/plan'], ['التوريد', '/admin/work-projects/7/deliveries'], ['الفرق', '/admin/work-projects/7/teams'],
       ['الإعدادات', '/admin/work-projects/7/settings']]);
   expect(side.querySelector('a.active').textContent).toBe('الرئيسية');
   expect(Array.from(side.querySelectorAll('.work-side-soon')).map((entry) => entry.firstChild.textContent))
-    .toEqual(['لوحة التخطيط', 'اليوم', 'المشاكل والملاحظات', 'الفحص والشهادات', 'التقارير']);
-  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(5);
+    .toEqual(['اليوم', 'المشاكل والملاحظات', 'الفحص والشهادات', 'التقارير']);
+  expect(side.querySelectorAll('.work-side-soon small')).toHaveLength(4);
   await unmount();
 });
 
 it('routes to the site pages without reading the project again', async () => {
-  const { container, unmount } = await open('/admin/work-projects/7');
+  const { container, unmount } = await open('/admin/work-projects/7/home');
   await click(container.querySelector('a[href="/admin/work-projects/7/sites"]'));
   expect(container.querySelector('.work-side a.active').textContent).toBe('المواقع122');
   expect(container.querySelector('main h2').textContent).toBe('المواقع');
