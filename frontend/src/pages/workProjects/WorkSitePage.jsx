@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  DELIVERY_STATUS_LABELS, newRequestId, READINESS_LABELS, READINESS_STATE_LABELS, SITE_STATUS_LABELS, workProjectsApi,
-  workProjectsErrorMessage,
+  DELIVERY_STATUS_LABELS, newRequestId, PLAN_STATUS_LABELS, READINESS_LABELS, READINESS_STATE_LABELS, SITE_STATUS_LABELS,
+  workProjectsApi, workProjectsErrorMessage,
 } from '../../services/workProjectsApi';
 import { PRECISION_LABELS, riyadhTime, SITE_STATUS_TONES, SITE_TYPE_LABELS } from './labels';
 import ReasonDialog from './ReasonDialog';
@@ -26,6 +26,9 @@ const ACTION_LABELS = Object.freeze({
   readiness_override_cleared: 'إلغاء تجاوز الجاهزية',
   delivery_added: 'إضافة توريد',
   delivery_updated: 'تعديل توريد',
+  plan_approved: 'اعتماد الخطة',
+  plan_moved: 'تعديل مهمة',
+  plan_withdrawn: 'سحب مهمة',
 });
 const FIELD_LABELS = Object.freeze({
   areaId: 'المنطقة',
@@ -114,12 +117,15 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
   if (error && !detail) return <p className="panel work-error" role="alert">{error}</p>;
   if (!detail) return <p className="panel work-muted" role="status">جارٍ التحميل...</p>;
 
-  const { site, contacts = [], lines = [], events = [], readiness, deliveries = [] } = detail;
+  const { site, contacts = [], lines = [], events = [], readiness, deliveries = [], planItems = [] } = detail;
   const active = project.status === 'active';
   const writable = active && site.lifecycle === 'open';
   const areaName = areas.find((area) => area.id === site.areaId)?.name || '—';
   const hasMap = hasValue(site.latitude) && hasValue(site.longitude);
   const installedLines = lines.filter((line) => line.installedQty > 0);
+  // The server sends the newest first; the section reads as a schedule.
+  const schedule = [...planItems]
+    .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.teamId - b.teamId || a.id - b.id);
 
   const eventDetail = (event) => {
     if (event.action === 'qty_changed' && event.after) {
@@ -285,6 +291,29 @@ export default function WorkSitePage({ project, areas, equipmentTypes }) {
         readOnly={!writable}
         siteId={site.id}
       />
+
+      <section className="panel work-table work-site-plan">
+        <h3>الخطة</h3>
+        {schedule.length ? (
+          <table>
+            <thead>
+              <tr><th>التاريخ</th><th>الفريق</th><th>الكمية</th><th>النوع</th><th>الحالة</th><th>الجزء</th></tr>
+            </thead>
+            <tbody>
+              {schedule.map((item) => (
+                <tr key={item.id}>
+                  <td><span dir="ltr">{item.workDate}</span></td>
+                  <td>{item.managerName}</td>
+                  <td>{item.qty}</td>
+                  <td>{item.labelAr}</td>
+                  <td>{PLAN_STATUS_LABELS[item.status] || item.status}</td>
+                  <td>{item.part ? <span dir="ltr">({item.part.no}/{item.part.count})</span> : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="work-muted">لا توجد مهام مخططة.</p>}
+      </section>
 
       <section className="panel">
         <h3>السجل</h3>

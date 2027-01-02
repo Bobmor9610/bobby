@@ -2,6 +2,8 @@ import {
   createWorkProjectsApi,
   DELIVERY_STATUS_LABELS,
   newRequestId,
+  PLAN_STATUS_LABELS,
+  PLAN_WARNING_LABELS,
   READINESS_LABELS,
   READINESS_STATE_LABELS,
   SITE_STATUS_LABELS,
@@ -38,6 +40,9 @@ describe('work projects client reads', () => {
     ['teamCandidates', [7], '/work-projects/7/team-candidates'],
     ['listDeliveries', [7], '/work-projects/7/deliveries'],
     ['listDeliveries', [7, 'problem'], '/work-projects/7/deliveries?status=problem'],
+    ['readPlan', [7, '2027-01-05', 7], '/work-projects/7/plan?from=2027-01-05&days=7'],
+    ['readPlan', [7, null, 7], '/work-projects/7/plan?days=7'],
+    ['readPlan', [7], '/work-projects/7/plan'],
   ])('%s gets %s and returns the body', async (method, args, path) => {
     const client = fakeClient();
     await expect(createWorkProjectsApi(client)[method](...args)).resolves.toEqual({ ok: true });
@@ -83,6 +88,17 @@ const writes = [
     { equipmentTypeCode: 'split', qty: 2 }],
   ['updateDelivery', [5, { expectedVersion: 2, changes: { status: 'in_transit' } }], 'patch', '/work-deliveries/5',
     { expectedVersion: 2, changes: { status: 'in_transit' } }],
+  ['createPlanItem', [7, { siteId: 9, teamId: 2, equipmentTypeCode: 'split', workDate: '2027-01-05', qty: 4 }], 'post',
+    '/work-projects/7/plan/items', { siteId: 9, teamId: 2, equipmentTypeCode: 'split', workDate: '2027-01-05', qty: 4 }],
+  ['updatePlanItem', [11, { expectedVersion: 1, changes: { teamId: 3 } }], 'patch', '/work-plan-items/11',
+    { expectedVersion: 1, changes: { teamId: 3 } }],
+  ['movePlanItem', [11, { expectedVersion: 2, changes: { qty: 2 }, reason: 'سبب' }], 'post', '/work-plan-items/11/move',
+    { expectedVersion: 2, changes: { qty: 2 }, reason: 'سبب' }],
+  ['withdrawPlanItem', [11, { expectedVersion: 2 }], 'post', '/work-plan-items/11/withdraw', { expectedVersion: 2 }],
+  ['suggestPlan', [7, { fromDate: '2027-01-05', days: 7 }], 'post', '/work-projects/7/plan/suggest',
+    { fromDate: '2027-01-05', days: 7 }],
+  ['approvePlan', [7, { from: '2027-01-05', to: '2027-01-11' }], 'post', '/work-projects/7/plan/approve',
+    { from: '2027-01-05', to: '2027-01-11' }],
 ];
 
 describe('work projects client writes', () => {
@@ -236,7 +252,7 @@ describe('site draft validation', () => {
 });
 
 it('labels every site status', () => {
-  expect(SITE_STATUS_LABELS).toEqual({ new: 'جديد', ready: 'جاهز', in_progress: 'قيد التنفيذ', installed: 'مركّب', cancelled: 'ملغى', closed: 'مغلق' });
+  expect(SITE_STATUS_LABELS).toEqual({ new: 'جديد', ready: 'جاهز', planned: 'مخطط', in_progress: 'قيد التنفيذ', installed: 'مركّب', cancelled: 'ملغى', closed: 'مغلق' });
 });
 
 describe('work projects plan 2 texts', () => {
@@ -254,5 +270,17 @@ describe('work projects plan 2 texts', () => {
       .toBe('مدير الفنيين مضاف لهذا المشروع من قبل.');
     expect(workProjectsErrorMessage({ response: { data: { code: 'WORK_DELIVERY_STATUS_INVALID' } } }))
       .toBe('لا يمكن نقل التوريد إلى هذه الحالة.');
+  });
+});
+
+describe('work projects plan 3 texts', () => {
+  it('labels plan statuses, warnings and the new codes in Arabic', () => {
+    expect(PLAN_STATUS_LABELS).toEqual({ draft: 'مسودة', approved: 'معتمد', withdrawn: 'مسحوب' });
+    expect(PLAN_WARNING_LABELS).toEqual({ over_capacity: 'فوق طاقة الفريق', not_ready: 'الموقع غير جاهز',
+      blocked: 'ينقص الموقع شرط إلزامي', over_remaining: 'الكمية أكبر من المتبقي' });
+    const message = (code) => workProjectsErrorMessage({ response: { data: { code } } });
+    expect(message('WORK_PLAN_QTY_EXCEEDED')).toBe('الكمية أكبر من المتبقي للتخطيط في هذا الموقع.');
+    expect(message('WORK_PLAN_STATUS_INVALID')).toBe('لا يمكن تنفيذ هذا على المهمة بحالتها الحالية.');
+    expect(message('WORK_TEAM_HAS_PLAN')).toBe('للفريق مهام قادمة؛ اسحبها أو انقلها أولاً.');
   });
 });

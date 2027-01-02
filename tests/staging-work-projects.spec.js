@@ -5,6 +5,7 @@
 // afterAll cancels this run's project, and any active «[E2E] مشروع ميداني» left by an earlier run, with a reason.
 // Plan 2 (readiness, deliveries, teams, settings) runs on the manually added site, which no later test reads; the
 // technician-manager readiness write also needs the seeded [E2E] technician manager (helper role `technician`).
+// Plan 3 (planning board) reactivates that team and plans the same manual site; the project cancel withdraws the plan.
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { expect, installStagingEdgeWindow, test } from './staging-test.js';
@@ -360,6 +361,98 @@ test.describe('Work projects on Staging (operations manager)', () => {
       expect(refused.status, JSON.stringify(refused.body)).toBe(403);
       expect(refused.body.code).toBe('WORK_ACTOR_INVALID');
     }
+  });
+
+  test('the planning board: a site is planned and approved, the manager is notified, then the item is moved and withdrawn', async ({ page }) => {
+    test.setTimeout(240_000);
+    skipUnlessReady();
+    await signInAs(page, 'operationsManager');
+    const readTeam = async () => {
+      const { teams = [] } = await expectOk(await api(page, 'GET', `/work-projects/${projectId}/teams`));
+      return teams.find((entry) => entry.managerName === E2E_MANAGER.name);
+    };
+    let team = await readTeam();
+    if (!team) {
+      const why = `the project has no team of «${E2E_MANAGER.name}»; planning board steps not run.`;
+      console.log(`[E2E] SKIP ${why}`);
+      test.info().annotations.push({ type: 'skipped-no-team', description: why });
+    }
+    test.skip(!team, 'No [E2E] team from the earlier test.');
+    // The teams test leaves its team inactive, and only an active team can be planned.
+    if (!team.active) {
+      await expectOk(await api(page, 'POST', `/work-teams/${team.id}/active`,
+        { expectedVersion: team.version, active: true, clientRequestId: rid('team-on') }));
+    }
+
+    const site = await manualSiteOf(page);
+    const qty = site.lines.find((line) => line.code === 'split').plannedQty;
+    const readPlan = async () => expectOk(await api(page, 'GET', `/work-projects/${projectId}/plan`));
+    const itemsOn = (plan, date) => plan.teams.find((entry) => entry.id === team.id)?.days[date]?.items || [];
+    const { today, days: [, tomorrow, dayAfter] } = await readPlan();
+
+    await page.goto(`${BASE}/${projectId}`);
+    await page.getByRole('link', { name: 'لوحة التخطيط', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'لوحة التخطيط', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: `تخطيط… ${MANUAL_SITE}`, exact: true }).click();
+    const planDialog = page.getByRole('dialog', { name: `تخطيط: ${MANUAL_SITE}` });
+    await planDialog.locator('select[name="teamId"]').selectOption(String(team.id));
+    await planDialog.locator('select[name="workDate"]').selectOption(tomorrow);
+    await planDialog.locator('input[name="qty-split"]').fill(String(qty));
+    await planDialog.getByRole('button', { name: 'حفظ', exact: true }).click();
+    await expect(planDialog).toHaveCount(0, { timeout: 20_000 });
+
+    const cell = page.locator(`td[data-team="${team.id}"][data-date="${tomorrow}"]`);
+    const draft = cell.locator('.work-plan-item--draft');
+    await expect(draft).toContainText(MANUAL_SITE);
+    await expect(draft).toHaveCSS('border-top-style', 'dashed');
+
+    await page.getByRole('button', { name: 'اعتماد الخطة (1 مسودة)', exact: true }).click();
+    await page.getByRole('dialog', { name: 'اعتماد الخطة' }).getByRole('button', { name: 'تأكيد', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'اعتُمدت 1 مهمة' })).toBeVisible({ timeout: 20_000 });
+    await expect(cell.locator('.work-plan-item--approved')).toContainText(MANUAL_SITE);
+
+    const table = await openSites(page);
+    await expect(table.getByRole('row').filter({ hasText: MANUAL_SITE }).getByText('مخطط', { exact: true })).toBeVisible();
+    expect(await manualSiteOf(page)).toMatchObject({ status: 'planned', plan: { approvedFuture: 1, nextDate: tomorrow } });
+
+    if (hasCredentials('technician')) {
+      await signInAs(page, 'technician');
+      const { notifications } = await expectOk(await api(page, 'GET', '/notifications'));
+      expect(notifications).toContainEqual(expect.objectContaining({
+        title: 'خطة عمل جديدة', body: expect.stringContaining(PROJECT_NAME),
+      }));
+      await signInAs(page, 'operationsManager');
+    } else {
+      console.log('[E2E] SKIP technician-manager plan notification: credentials are missing.');
+    }
+
+    const [approved] = itemsOn(await readPlan(), tomorrow);
+    expect(approved).toMatchObject({ siteId: site.id, status: 'approved', qty });
+    const moved = await expectOk(await api(page, 'POST', `/work-plan-items/${approved.id}/move`, {
+      expectedVersion: approved.version, changes: { workDate: dayAfter }, reason: `[E2E] نقل تجريبي ${RUN}`,
+      clientRequestId: rid('move'),
+    }));
+    expect(moved.withdrawn).toMatchObject({ id: approved.id, status: 'withdrawn' });
+    expect(moved.item).toMatchObject({ status: 'approved', workDate: dayAfter, replacesItemId: approved.id });
+    const afterMove = await readPlan();
+    expect(itemsOn(afterMove, tomorrow)).toEqual([]);
+    expect(itemsOn(afterMove, dayAfter).map((item) => item.id)).toEqual([moved.item.id]);
+
+    team = await readTeam();
+    const refused = await api(page, 'POST', `/work-teams/${team.id}/active`, {
+      expectedVersion: team.version, active: false, reason: `[E2E] تعطيل تجريبي ${RUN}`, clientRequestId: rid('team-off'),
+    });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.code).toBe('WORK_TEAM_HAS_PLAN');
+
+    const withdrawn = await expectOk(await api(page, 'POST', `/work-plan-items/${moved.item.id}/withdraw`,
+      { expectedVersion: moved.item.version, reason: `[E2E] سحب تجريبي ${RUN}`, clientRequestId: rid('withdraw') }));
+    expect(withdrawn.item).toMatchObject({ id: moved.item.id, status: 'withdrawn' });
+
+    // A replay would return the stored receipt without a forecast, so only `items` is asserted.
+    const suggested = await expectOk(await api(page, 'POST', `/work-projects/${projectId}/plan/suggest`,
+      { fromDate: today, days: 3, clientRequestId: rid('suggest') }));
+    expect(Array.isArray(suggested.items), JSON.stringify(suggested).slice(0, 400)).toBe(true);
   });
 
   test('API: project settings with a stale expectedVersion are refused with 409 WORK_REQUEST_CONFLICT', async ({ page }) => {

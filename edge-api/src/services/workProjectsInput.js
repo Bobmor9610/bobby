@@ -52,6 +52,15 @@ export const MANUAL_READINESS_KEYS = Object.freeze(
   READINESS_KEYS.filter((key) => key !== "ac_delivered" && key !== "no_blocking_issue"));
 export const READINESS_STATES = Object.freeze(["not_checked", "ok", "missing", "n_a"]);
 export const DELIVERY_STATUSES = Object.freeze(["scheduled", "in_transit", "delivered", "partial", "problem", "cancelled"]);
+export const PLAN_STATUSES = Object.freeze(["draft", "approved", "withdrawn"]);
+export const PLAN_WARNINGS = Object.freeze(["over_capacity", "not_ready", "blocked", "over_remaining"]);
+const PLAN_CHANGE_KEYS = Object.freeze(["teamId", "workDate", "qty"]);
+// The database's limits (work_plan_check_item, read_work_plan) and the route's own limits on approval.
+const MAX_PLAN_QTY = 10_000;
+const PLAN_DAYS = 7;
+const MAX_PLAN_DAYS = 14;
+const MAX_APPROVE_IDS = 500;
+const MAX_APPROVE_DAYS = 31;
 const MAX_CAPACITY = 100;
 const MAX_DELIVERY_QTY = 10_000;
 // An instant with its offset: the database session is UTC, so a bare local time would shift.
@@ -434,6 +443,82 @@ export function normalizeDeliveryUpdateBody(body) {
     expectedVersion: version(body.expectedVersion, "expectedVersion"),
     changes: normalizeDeliveryInput(body.changes, { partial: true }),
   };
+}
+
+// Work plan (20270103121000_work_plan_commands.sql). Dates against the project's today, states and
+// quantities left are the database's rules.
+const requiredDate = (value, field) => optionalDate(value, field) ?? invalid(`${field} is required`);
+
+const PLAN_FIELDS = Object.freeze({
+  siteId: positiveInteger,
+  teamId: positiveInteger,
+  equipmentTypeCode: (value, field) => (typeof value === "string" && EQUIPMENT_CODE.test(value)
+    ? value : invalid(`${field} is not allowed`)),
+  workDate: requiredDate,
+  qty: (value, field) => quantity(value, field, 1, MAX_PLAN_QTY),
+});
+
+const planDayCount = (value) => (value === undefined || value === null
+  ? PLAN_DAYS : quantity(value, "days", 1, MAX_PLAN_DAYS));
+
+export function normalizePlanItemBody(body) {
+  onlyKeys(body, [...Object.keys(PLAN_FIELDS), "clientRequestId"], "unknown fields");
+  return { item: Object.fromEntries(Object.entries(PLAN_FIELDS).map(([key, read]) => [key, read(body[key], key)])) };
+}
+
+// An edit of a draft, or with `move` of an approved item, which needs a reason.
+export function normalizePlanChanges(body, { move = false } = {}) {
+  onlyKeys(body, ["expectedVersion", "changes", "clientRequestId", ...(move ? ["reason"] : [])], "unknown fields");
+  const expectedVersion = version(body.expectedVersion, "expectedVersion");
+  onlyKeys(body.changes, PLAN_CHANGE_KEYS, "changes has unknown fields");
+  if (Object.keys(body.changes).length === 0) invalid("changes is empty");
+  const changes = Object.fromEntries(Object.entries(body.changes)
+    .map(([key, value]) => [key, PLAN_FIELDS[key](value, key)]));
+  if (!move) return { expectedVersion, changes };
+  return { expectedVersion, changes, reason: requiredText(body.reason, WORK_LIMITS.reason, "reason", { multiline: true }) };
+}
+
+// The reason is optional here: a draft is discarded without one, and the database asks for it otherwise.
+export function normalizePlanWithdrawBody(body) {
+  onlyKeys(body, ["expectedVersion", "reason", "clientRequestId"], "unknown fields");
+  return {
+    expectedVersion: version(body.expectedVersion, "expectedVersion"),
+    reason: optionalText(body.reason, WORK_LIMITS.reason, "reason", { multiline: true }),
+  };
+}
+
+export function normalizePlanSuggestBody(body) {
+  onlyKeys(body, ["fromDate", "days", "includeFriday", "clientRequestId"], "unknown fields");
+  const includeFriday = body.includeFriday ?? false;
+  if (typeof includeFriday !== "boolean") invalid("includeFriday must be true or false");
+  return { fromDate: requiredDate(body.fromDate, "fromDate"), days: planDayCount(body.days), includeFriday };
+}
+
+// Either the chosen items, or every draft of a bounded range of dates.
+export function normalizePlanApproveBody(body) {
+  onlyKeys(body, ["itemIds", "from", "to", "clientRequestId"], "unknown fields");
+  const itemIds = body.itemIds ?? null;
+  const from = optionalDate(body.from, "from");
+  const to = optionalDate(body.to, "to");
+  if (itemIds !== null) {
+    if (from || to) invalid("send itemIds or a range, not both");
+    if (!Array.isArray(itemIds) || itemIds.length < 1 || itemIds.length > MAX_APPROVE_IDS) {
+      invalid(`itemIds must hold 1 to ${MAX_APPROVE_IDS} items`);
+    }
+    itemIds.forEach((id, index) => positiveInteger(id, `itemIds[${index}]`));
+    if (new Set(itemIds).size !== itemIds.length) invalid("an item id is repeated");
+    return { itemIds, from, to };
+  }
+  if (!from || !to) invalid("send itemIds, or both from and to");
+  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+  if (days < 1 || days > MAX_APPROVE_DAYS) invalid(`the range must be 1 to ${MAX_APPROVE_DAYS} days`);
+  return { itemIds, from, to };
+}
+
+// The board query. A missing from stays null: the database takes the project's today.
+export function normalizePlanQuery(query) {
+  const from = query.get("from");
+  return { from: from === null ? null : requiredDate(from, "from"), days: planDayCount(query.get("days")) };
 }
 
 // The id the client repeats on a retry, so a command runs once (work_command_receipts).

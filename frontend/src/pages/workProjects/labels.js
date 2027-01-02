@@ -6,7 +6,7 @@ export const PRECISION_LABELS = Object.freeze({ exact: 'دقيقة', approximate
 export const asciiDigits = (text) => String(text ?? '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 0xF));
 
 export const SITE_STATUS_TONES = Object.freeze({
-  new: 'is-info', ready: 'is-ok', in_progress: 'is-warn', installed: 'is-ok', cancelled: 'is-bad', closed: 'is-muted',
+  new: 'is-info', ready: 'is-ok', planned: 'is-info', in_progress: 'is-warn', installed: 'is-ok', cancelled: 'is-bad', closed: 'is-muted',
 });
 
 const TIME_FORMAT = new Intl.DateTimeFormat('en-CA', {
@@ -27,3 +27,8 @@ export const capacityOf = (text) => {
   const value = /^\d+$/.test(digits) ? Number(digits) : 0;
   return value >= 1 && value <= 100 ? value : undefined;
 };
+
+// Plan dates are YYYY-MM-DD calendar days, so the arithmetic is done in UTC.
+const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+export const planDayLabel = (date) => `${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${date.slice(5)}`;
+export const addDays = (date, count) => new Date(Date.parse(`${date}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10);

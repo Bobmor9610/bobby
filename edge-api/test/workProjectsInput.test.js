@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {
   DELIVERY_STATUSES,
   MANUAL_READINESS_KEYS,
+  PLAN_STATUSES,
+  PLAN_WARNINGS,
   READINESS_KEYS,
   READINESS_STATES,
   WORK_LIMITS,
@@ -19,6 +21,11 @@ import {
   normalizeTeamBody,
   normalizeLineBody,
   normalizePhone,
+  normalizePlanApproveBody,
+  normalizePlanChanges,
+  normalizePlanItemBody,
+  normalizePlanQuery,
+  normalizePlanSuggestBody,
   normalizeReasonBody,
   normalizeSiteChanges,
   normalizeSiteInput,
@@ -309,4 +316,29 @@ test("work projects input: delivery changes keep only the keys sent", () => {
   assert.deepEqual(change({ plannedDate: null, deliveredAt: null, receivedQty: null, note: "" }),
     { plannedDate: null, deliveredAt: null, receivedQty: null, note: null });
   for (const bad of [{}, null, { equipmentTypeCode: "split" }, { qty: null }, { x: 1 }]) invalid(() => change(bad));
+});
+
+test("work plan input: statuses and warnings are the database's codes", () => {
+  assert.deepEqual(PLAN_STATUSES, ["draft", "approved", "withdrawn"]);
+  assert.deepEqual(PLAN_WARNINGS, ["over_capacity", "not_ready", "blocked", "over_remaining"]);
+});
+
+test("work plan input: Arabic-Indic digits in numbers", () => {
+  const item = normalizePlanItemBody({ siteId: 9, teamId: 11, equipmentTypeCode: "split", workDate: "2027-01-04", qty: "٤" });
+  assert.equal(item.item.qty, 4);
+  assert.deepEqual(normalizePlanChanges({ expectedVersion: 1, changes: { teamId: 2, qty: "۱۲" } }),
+    { expectedVersion: 1, changes: { teamId: 2, qty: 12 } });
+  assert.deepEqual(normalizePlanSuggestBody({ fromDate: "2027-01-04", days: "٣" }),
+    { fromDate: "2027-01-04", days: 3, includeFriday: false });
+  assert.deepEqual(normalizePlanQuery(new URLSearchParams({ days: "٥" })), { from: null, days: 5 });
+});
+
+test("work plan input: changes and approve targets", () => {
+  invalid(() => normalizePlanChanges({ expectedVersion: 1, changes: {} }), /empty/);
+  invalid(() => normalizePlanChanges({ expectedVersion: 1, changes: { status: "draft" } }), /unknown/);
+  invalid(() => normalizePlanChanges({ expectedVersion: 1, changes: { workDate: null } }));
+  invalid(() => normalizePlanChanges({ expectedVersion: 1, changes: { qty: 1 } }, { move: true }), /reason/);
+  assert.deepEqual(normalizePlanApproveBody({ from: "2027-01-04", to: "2027-01-04" }),
+    { itemIds: null, from: "2027-01-04", to: "2027-01-04" });
+  invalid(() => normalizePlanApproveBody({ itemIds: [1], to: "2027-01-04" }));
 });

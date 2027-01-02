@@ -3,6 +3,7 @@ import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom
 import { workProjectsApi, workProjectsErrorMessage } from '../../services/workProjectsApi';
 import { PROJECT_STATUS_LABELS } from './labels';
 import WorkDeliveriesPage from './WorkDeliveriesPage';
+import WorkPlanBoard from './WorkPlanBoard';
 import WorkSitePage from './WorkSitePage';
 import WorkProjectSettings from './WorkProjectSettings';
 import WorkSitesPage from './WorkSitesPage';
@@ -10,7 +11,7 @@ import WorkTeamsPage from './WorkTeamsPage';
 import './workProjects.css';
 
 // The entries of the approved mockup (screen 1) after «المواقع»; one without a route has not shipped yet.
-const NAV = [['لوحة التخطيط'], ['اليوم'], ['المشاكل والملاحظات'], ['التوريد', 'deliveries'], ['الفحص والشهادات'], ['الفرق', 'teams'], ['التقارير'], ['الإعدادات', 'settings']];
+const NAV = [['لوحة التخطيط', 'plan'], ['اليوم'], ['المشاكل والملاحظات'], ['التوريد', 'deliveries'], ['الفحص والشهادات'], ['الفرق', 'teams'], ['التقارير'], ['الإعدادات', 'settings']];
 const DAY_MS = 86_400_000;
 
 export const riyadhDate = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
@@ -110,6 +111,7 @@ export default function WorkProjectShell() {
         {current.reloadError ? <p className="work-error" role="alert">{current.reloadError}</p> : null}
         <Routes>
           <Route index element={<Totals totals={totals} />} />
+          <Route path="plan" element={<WorkPlanBoard project={project} />} />
           <Route path="sites" element={<WorkSitesPage areas={areas} equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="deliveries" element={<WorkDeliveriesPage equipmentTypes={equipmentTypes} project={project} />} />
           <Route path="teams" element={<WorkTeamsPage equipmentTypes={equipmentTypes} project={project} />} />
